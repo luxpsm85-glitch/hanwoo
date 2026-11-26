@@ -192,6 +192,11 @@
     </div>
     <div class="mut" id="sheetMsg" style="margin-top:6px">비어 있으면 기록은 휴대폰에만 저장됩니다.</div>
   </div>
+  <div class="card hide" id="moveCard">
+    <div class="lbl"><span>현장용 새 주소로 옮기기</span></div>
+    <div class="mut" style="margin-bottom:8px">전송 안 된 기록을 시트에 보낸 뒤, 새 주소(https)를 열고 연결 설정과 기록을 자동으로 옮깁니다. 새 주소에서는 GPS와 인터넷 없이 열기가 됩니다.</div>
+    <button class="btn1" id="moveBtn" style="width:100%">새 주소로 옮기기</button>
+  </div>
   <div class="card">
     <div class="lbl"><span>목록 정보</span></div>
     <div id="dataInfo" class="mut"></div>
@@ -748,9 +753,36 @@ async function pullRecords() {
 }
 $('sheetPull').addEventListener('click', pullRecords);
 
-// 집 와이파이에서 PC 앱에 접속하면 연결 설정을 자동으로 채움 (설정이 비어 있을 때만)
+// 현장용 주소 (GitHub Pages)
+const PUBLIC_URL = 'https://luxpsm85-glitch.github.io/hanwoo/';
+const isPublic = location.origin === new URL(PUBLIC_URL).origin;
+// 와이파이 주소 앱 → 새 주소로 설정 옮기기. 설정은 주소의 # 뒤에 담아 넘김 (# 뒤는 서버로 전송되지 않음)
+$('moveBtn').addEventListener('click', async () => {
+  $('moveBtn').disabled = true; $('moveBtn').textContent = '기록 보내는 중…';
+  await sync();
+  const left = records().filter((r) => !r.synced).length;
+  if (left) { $('moveBtn').disabled = false; $('moveBtn').textContent = '새 주소로 옮기기'; return toast(`전송 안 된 기록 ${left}건이 있어 옮기지 않았습니다. 인터넷 확인 후 다시 눌러 주세요.`); }
+  const s = btoa(JSON.stringify({ url: LS.get('sheetUrl', ''), key: LS.get('sheetKey', '') }));
+  location.href = PUBLIC_URL + '#setup=' + encodeURIComponent(s);
+});
+function setupFromHash() {
+  const m = location.hash.match(/setup=([^&]+)/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search); // 주소창에서 바로 지움
+  try { return JSON.parse(atob(decodeURIComponent(m[1]))); } catch (e) { return null; }
+}
+
+// 연결 설정 자동 채우기 (설정이 비어 있을 때만): ① 새 주소로 옮기기 링크 ② 집 와이파이 PC 앱
 async function autoSetup() {
+  const h = setupFromHash();
   if (LS.get('sheetUrl', '') && LS.get('sheetKey', '')) return false;
+  if (h && h.url && h.key) {
+    LS.set('sheetUrl', h.url); LS.set('sheetKey', h.key);
+    $('sheetUrl').value = h.url; $('sheetKey').value = h.key;
+    toast('연결 설정을 옮겨 왔습니다');
+    return true;
+  }
+  if (isPublic) return false;
   try {
     const ctl = new AbortController(); setTimeout(() => ctl.abort(), 3000);
     const c = await fetch('setup.json', { cache: 'no-store', signal: ctl.signal }).then((r) => (r.ok ? r.json() : null));
@@ -784,6 +816,7 @@ function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = '
   initDate(); $('listDate').value = today(); $('sheetUrl').value = LS.get('sheetUrl', ''); $('sheetKey').value = LS.get('sheetKey', '');
   setSeg('priceType', '60000');
   const setupNow = await autoSetup();
+  if (!isPublic && LS.get('sheetUrl', '')) $('moveCard').classList.remove('hide');
   await loadData();
   renderFarms(); renderCows(); renderKpn(); initGps(); updateSyncInfo();
   if (setupNow) {
