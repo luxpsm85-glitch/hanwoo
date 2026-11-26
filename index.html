@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2f5d3a">
+<link rel="manifest" href="manifest.json">
+<title>수정 기록</title>
+<style>
+  :root { --g:#2f5d3a; --g2:#e7f0e9; --line:#d6dbd7; --warn:#b4541a; --warnbg:#fdf0e6; --red:#b3261e; --tx:#1d211e; --mut:#69736b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Malgun Gothic","Noto Sans KR",sans-serif; color:var(--tx); background:#f6f7f5; font-size:17px; }
+  header { position:sticky; top:0; z-index:5; background:var(--g); color:#fff; padding:10px 14px; display:flex; align-items:center; gap:10px; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  #net { font-size:13px; padding:3px 8px; border-radius:10px; background:rgba(255,255,255,.18); }
+  .bottom { position:fixed; left:0; right:0; bottom:0; z-index:6; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav { display:flex; max-width:560px; margin:0 auto; }
+  nav button { flex:1; border:0; background:none; padding:11px 0 12px; font-size:15px; white-space:nowrap; color:var(--mut); border-top:3px solid transparent; }
+  nav button.on { color:var(--g); border-color:var(--g); font-weight:700; }
+  main { padding:8px 12px 140px; max-width:560px; margin:0 auto; }
+  .daterow { display:flex; align-items:center; gap:8px; margin:2px 2px 6px; font-size:14px; }
+  .daterow input { width:auto; flex:0 0 auto; padding:4px 8px !important; font-size:15px !important; border-radius:8px; }
+  .daterow #gps { margin-left:auto; font-size:12px; }
+  .dd { position:relative; }
+  .ddlist { position:absolute; left:0; right:0; top:100%; margin-top:4px; background:#fff; border:1px solid var(--g); border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.15); max-height:250px; overflow-y:auto; z-index:8; }
+  .ddlist button { display:flex; width:100%; justify-content:space-between; border:0; border-bottom:1px solid var(--line); background:#fff; padding:11px 12px; font-size:17px; text-align:left; color:var(--tx); }
+  .ddlist button:last-child { border-bottom:0; }
+  .ddlist button small { color:var(--mut); font-size:13px; }
+  .ddlist .head { padding:6px 12px; font-size:12px; color:var(--mut); background:#f6f7f5; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .lbl { font-size:13px; color:var(--mut); margin-bottom:6px; display:flex; justify-content:space-between; }
+  input, select, textarea { width:100%; font-size:18px; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--tx); }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--g); border-color:var(--g); }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .seg button { flex:1; border:0; background:#fff; padding:11px 4px; font-size:16px; color:var(--tx); }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on { background:var(--g); color:#fff; font-weight:700; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:18px; padding:8px 12px; font-size:15px; }
+  .chip.on { background:var(--g); color:#fff; border-color:var(--g); }
+  .chip small { color:inherit; opacity:.7; margin-left:4px; }
+  .sel { margin-top:8px; padding:10px 12px; background:var(--g2); border-radius:10px; font-size:16px; display:none; }
+  .sel b { font-size:18px; }
+  .warn { background:var(--warnbg); color:var(--warn); border-radius:10px; padding:10px 12px; font-size:15px; margin-top:8px; display:none; }
+  .mut { color:var(--mut); font-size:14px; }
+  .save { padding:8px 12px 0; }
+  .save button { width:100%; max-width:560px; display:block; margin:0 auto; font-size:19px; font-weight:700; padding:13px; border:0; border-radius:12px; background:var(--g); color:#fff; }
+  .save button:disabled { background:#aab3ac; }
+  .rec { display:flex; gap:10px; align-items:flex-start; }
+  .rec .m { flex:1; }
+  .rec .t { font-weight:700; }
+  .badge { font-size:12px; padding:2px 7px; border-radius:8px; background:var(--g2); color:var(--g); white-space:nowrap; }
+  .badge.wait { background:var(--warnbg); color:var(--warn); }
+  .x { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; color:var(--red); font-size:14px; }
+  .toast { position:fixed; left:50%; bottom:140px; transform:translateX(-50%); background:#222; color:#fff; padding:12px 18px; border-radius:10px; font-size:16px; z-index:9; display:none; max-width:90%; }
+  .sum { display:flex; gap:8px; }
+  .sum div { flex:1; text-align:center; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 4px; }
+  .sum b { display:block; font-size:20px; }
+  .hide { display:none !important; }
+  /* 입력 화면은 한 화면에 들어가도록 촘촘하게 */
+  #tab-input .card { padding:8px 10px; margin-bottom:6px; }
+  #tab-input .lbl { margin-bottom:4px; }
+  #tab-input input, #tab-input select, #tab-input textarea { padding:8px 10px; font-size:17px; }
+  #tab-input .seg button { padding:8px 4px; font-size:15px; line-height:1.15; }
+  #tab-input .chips { margin-top:6px; gap:5px; }
+  #tab-input .chip { padding:6px 10px; font-size:14px; }
+  #tab-input .sel { margin-top:6px; padding:6px 10px; }
+  #tab-input .sel .mut { font-size:12px; }
+  #tab-input .warn { margin-top:6px; padding:6px 10px; font-size:14px; }
+  #tab-input textarea { height:40px; }
+  .sheet-bg { position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:10; display:flex; align-items:flex-end; }
+  .sheet { background:#fff; width:100%; max-width:560px; margin:0 auto; border-radius:16px 16px 0 0; padding:16px 14px calc(16px + env(safe-area-inset-bottom)); }
+  .sheet .t { font-size:18px; font-weight:700; }
+  .btn1, .btn2 { font-size:17px; padding:13px; border-radius:10px; border:1px solid var(--g); }
+  .btn1 { background:var(--g); color:#fff; font-weight:700; }
+  .btn2 { background:#fff; color:var(--g); }
+  .pay { border:1px solid var(--g); background:#fff; color:var(--g); border-radius:8px; padding:6px 10px; font-size:14px; font-weight:700; }
+  .badge.paid { background:var(--g); color:#fff; }
+  .badge.due { background:#fde8e6; color:var(--red); }
+  .frow { display:flex; align-items:center; gap:10px; }
+  .frow .m { flex:1; }
+  button { font-family:inherit; cursor:pointer; }
+</style>
+</head>
+<body>
+<header><h1>수정 기록</h1><span id="net">확인 중</span></header>
+
+<main>
+<!-- 입력 -->
+<section id="tab-input">
+  <div class="daterow">
+    <span class="mut">수정일</span>
+    <input type="date" id="date">
+    <span id="gps" class="mut">GPS 확인 중</span>
+  </div>
+  <div class="warn" id="dateWarn"></div>
+
+  <div class="card">
+    <div class="lbl"><span>농가</span><span class="mut" id="farmHint"></span></div>
+    <input id="farmQ" placeholder="농가명·농장주 검색 (GPS로 자동 선택)" autocomplete="off">
+    <div class="chips" id="farmChips"></div>
+    <div class="sel" id="farmSel"></div>
+  </div>
+
+  <div class="card">
+    <div class="lbl"><span>개체번호 (뒤 4자리, 앞자리만 쳐도 추천)</span></div>
+    <input id="cowQ" inputmode="numeric" placeholder="예: 7 → 7로 시작하는 소 추천" autocomplete="off">
+    <div class="chips" id="cowChips"></div>
+    <div class="hide" id="cowManual">
+      <div class="mut" style="margin:8px 0 6px">목록에 없는 소입니다. 9자리 전체를 입력하세요.</div>
+      <div class="row">
+        <select id="cowMid" style="flex:0 0 90px"><option>002</option><option>001</option><option>000</option></select>
+        <input id="cowNine" inputmode="numeric" maxlength="9" placeholder="9자리">
+      </div>
+    </div>
+    <div class="sel" id="cowSel"></div>
+    <div class="warn" id="dupWarn"></div>
+  </div>
+
+  <div class="card">
+    <div class="lbl"><span>정액</span><span class="mut" id="kpnHint"></span></div>
+    <div class="dd">
+      <input id="kpnQ" placeholder="눌러서 선택 또는 번호 입력" autocomplete="off" inputmode="numeric">
+      <div class="ddlist hide" id="kpnList"></div>
+    </div>
+    <div class="lbl" style="margin-top:12px"><span>단가</span><span class="mut" id="priceHint"></span></div>
+    <div class="seg" id="priceType"><button data-v="60000">60,000</button><button data-v="50000">50,000</button><button data-v="R">책임수정<br><small>감정 후 100,000</small></button></div>
+  </div>
+
+  <div class="card">
+    <div class="lbl"><span>메모</span></div>
+    <textarea id="memo" rows="2"></textarea>
+  </div>
+</section>
+
+<!-- 오늘 기록 -->
+<section id="tab-list" class="hide">
+  <div class="row" style="margin-bottom:10px"><input type="date" id="listDate"></div>
+  <div class="sum" style="margin-bottom:10px">
+    <div><span class="mut">건수</span><b id="sCnt">0</b></div>
+    <div><span class="mut">수금</span><b id="sRecv">0</b></div>
+    <div><span class="mut">미수</span><b id="sCredit">0</b></div>
+  </div>
+  <div id="list"></div>
+</section>
+
+<!-- 미수 -->
+<!-- 감정대기 -->
+<section id="tab-preg" class="hide">
+  <div class="dd" id="pregSearchBox" style="margin-bottom:10px">
+    <input id="pregSearch" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
+    <div class="ddlist hide" id="pregSearchList"></div>
+  </div>
+  <div id="pregFarms"></div>
+  <div id="pregDetail" class="hide">
+    <button class="chip" id="pregBack" style="margin-bottom:10px">← 농가 목록</button>
+    <div class="card" id="pregHead"></div>
+    <div id="pregList"></div>
+  </div>
+</section>
+
+<section id="tab-unpaid" class="hide">
+  <div class="dd" id="unpaidSearchBox" style="margin-bottom:10px">
+    <input id="unpaidSearch" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
+    <div class="ddlist hide" id="unpaidSearchList"></div>
+  </div>
+  <div id="unpaidFarms"></div>
+  <div id="unpaidDetail" class="hide">
+    <button class="chip" id="unpaidBack" style="margin-bottom:10px">← 농가 목록</button>
+    <div class="card" id="unpaidHead"></div>
+    <div id="unpaidList"></div>
+  </div>
+</section>
+
+<!-- 설정 -->
+<section id="tab-settings" class="hide">
+  <div class="card">
+    <div class="lbl"><span>전송 상태</span></div>
+    <div id="syncInfo" class="mut"></div>
+    <button class="chip" style="margin-top:8px" id="syncNow">지금 전송</button>
+  </div>
+  <div class="card">
+    <div class="lbl"><span>구글 시트 연결 주소</span></div>
+    <input id="sheetUrl" placeholder="https://script.google.com/macros/s/.../exec">
+    <div class="lbl" style="margin-top:10px"><span>비밀 코드</span></div>
+    <input id="sheetKey" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="row" style="margin-top:8px">
+      <button class="btn2" id="sheetTest">연결 확인</button>
+      <button class="btn2" id="sheetPull">시트에서 받기</button>
+    </div>
+    <div class="mut" id="sheetMsg" style="margin-top:6px">비어 있으면 기록은 휴대폰에만 저장됩니다.</div>
+  </div>
+  <div class="card">
+    <div class="lbl"><span>목록 정보</span></div>
+    <div id="dataInfo" class="mut"></div>
+  </div>
+</section>
+</main>
+
+<div class="bottom">
+  <div class="save" id="saveBar"><button id="saveBtn" disabled>저장</button></div>
+  <nav>
+    <button data-tab="settings">설정</button>
+    <button data-tab="preg">감정대기</button>
+    <button data-tab="unpaid">미수</button>
+    <button data-tab="list">기록</button>
+    <button data-tab="input" class="on">입력</button>
+  </nav>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- 수금 확인 창 -->
+<div class="sheet-bg hide" id="payBg">
+  <div class="sheet">
+    <div class="t" id="payTitle"></div>
+    <div class="mut" id="payDesc" style="margin:4px 0 12px"></div>
+    <div class="row">
+      <div><div class="lbl"><span>할인</span></div><input id="payDiscount" inputmode="numeric" placeholder="0"></div>
+      <div><div class="lbl"><span>받은 금액</span></div><input id="payAmount" inputmode="numeric"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn2" id="payCancel">닫기</button>
+      <button class="btn1" id="payOk">수금 확인</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
+const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
+const RESP_NAMES = ['웅이농장', '김창기']; // 책임수정 농가 → 책임수정 자동 선택
+const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
+const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
+const LS = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+};
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const daysAgo = (s) => Math.round((new Date(today()) - new Date(s)) / 864e5);
+const fmtTag = (mid, nine) => `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
+
+let FARMS = [], SEMEN = [], pos = null;
+const st = { farm: null, cow: null, kpn: null, priceType: '60000', farmAuto: false };
+
+// ---------- 데이터 ----------
+// 시트에 요청 보내기 (본문은 글자로 보내야 구글이 받아 줌)
+async function sheetCall(action, extra = {}) {
+  const url = LS.get('sheetUrl', ''), key = LS.get('sheetKey', '');
+  if (!url || !key) throw new Error('시트 미연결');
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key, action, ...extra }) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error === 'key' ? '비밀 코드가 맞지 않습니다' : (j.error || '시트 오류'));
+  return j;
+}
+// 농가·소·정액 목록: 시트 → (실패하면) 휴대폰에 저장해 둔 것 → (PC 미리보기용) 앱 폴더 파일
+async function loadLists() {
+  if (navigator.onLine && LS.get('sheetUrl', '')) {
+    try { const j = await sheetCall('lists'); if (j.farms.length) { LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() }); return j; } } catch (e) { /* 아래로 */ }
+  }
+  const c = LS.get('lists', null);
+  if (c && c.farms && c.farms.length) return c;
+  try {
+    const [farms, semen] = await Promise.all([fetch('data/farms.json').then((r) => r.json()), fetch('data/semen.json').then((r) => r.json())]);
+    return { farms, semen };
+  } catch (e) { return { farms: [], semen: [] }; }
+}
+async function loadData() {
+  const { farms: f, semen: s } = await loadLists();
+  FARMS = f; SEMEN = s;
+  // 과거 기록: 처음 열 때 한 번 자동으로 넣는다 (같은 id는 건너뜀)
+  if (LS.get('histVer', 0) < HIST_VER) {
+    try {
+      // (PC 미리보기용) 과거 기록은 PC에서 tools/upload_to_sheet.mjs로 시트에 직접 올리므로 synced:true 그대로
+      const h = await fetch('data/history.json').then((r) => r.json());
+      const all = records(), have = new Set(all.map((r) => r.id));
+      const add = h.filter((r) => !have.has(r.id));
+      saveRecords([...add, ...all]);
+      LS.set('histVer', HIST_VER);
+      if (add.length) toast(`과거 기록 ${add.length.toLocaleString()}건을 불러왔습니다`);
+    } catch (e) { /* 다음에 다시 시도 */ }
+  }
+  const geo = LS.get('farmGeo', {});
+  for (const x of FARMS) if (geo[x.id]) Object.assign(x, geo[x.id]);
+  $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
+}
+const records = () => LS.get('records', []);
+const saveRecords = (r) => LS.set('records', r);
+
+// ---------- 날짜/시간 ----------
+function initDate() {
+  $('date').value = today(); $('date').max = today();
+  checkDate();
+}
+function checkDate() {
+  const d = $('date').value, n = daysAgo(d), w = $('dateWarn');
+  if (n < 0) { w.textContent = '미래 날짜입니다.'; w.style.display = 'block'; }
+  else if (n > 3) { w.textContent = `${n}일 전 기록입니다. 한우AI는 3일 이내만 등록할 수 있어 자동 등록이 안 됩니다.`; w.style.display = 'block'; }
+  else w.style.display = 'none';
+  checkDup();
+}
+$('date').addEventListener('change', checkDate);
+
+// ---------- 버튼 그룹 ----------
+function setSeg(id, v) {
+  for (const b of $(id).children) b.classList.toggle('on', b.dataset.v === v);
+  if (id === 'priceType') st.priceType = v;
+}
+for (const id of ['priceType'])
+  $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setSeg(id, b.dataset.v); });
+const defaultPrice = () => {
+  const r = st.farm && RESP_NAMES.includes(st.farm.name);
+  setSeg('priceType', r ? 'R' : '60000');
+  $('priceHint').textContent = r ? '책임수정 농가' : '';
+};
+
+// ---------- GPS ----------
+const dist = (a, b, c, d) => { const R = 6371, r = Math.PI / 180; const x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * R; };
+function initGps() {
+  if (!navigator.geolocation) { $('gps').textContent = 'GPS 없음'; return; }
+  navigator.geolocation.watchPosition((p) => {
+    pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
+    $('gps').textContent = `GPS ±${pos.acc}m`;
+    autoFarm();
+  }, () => { $('gps').textContent = 'GPS 꺼짐'; }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
+}
+
+// ---------- 농가 ----------
+// GPS: 농가가 아직 안 골라졌거나 자동으로 골라진 상태일 때, 300m 안의 가장 가까운 농가를 자동 선택
+function autoFarm() {
+  if (!pos || (st.farm && !st.farmAuto) || $('farmQ').value) return;
+  const near = FARMS.filter((f) => f.lat != null).map((f) => ({ f, d: dist(pos.lat, pos.lng, f.lat, f.lng) })).sort((a, b) => a.d - b.d)[0];
+  if (near && near.d <= AUTO_FARM_KM) {
+    if (!st.farm || st.farm.id !== near.f.id) pickFarm(near.f, true);
+    $('farmHint').textContent = `GPS 자동 선택 · ${Math.round(near.d * 1000)}m`;
+  }
+}
+// 검색어가 있을 때만 결과를 보여 준다 (추천 목록 없음)
+function renderFarms() {
+  const q = $('farmQ').value.trim();
+  const list = q ? FARMS.filter((f) => f.name.includes(q) || (f.owner || '').includes(q)).slice(0, 8) : [];
+  $('farmChips').innerHTML = q && !list.length ? '<span class="mut">검색 결과가 없습니다</span>'
+    : list.map((f) => `<button class="chip" data-id="${f.id}">${esc(f.name)}${f.owner && f.owner !== f.name ? `<small>${esc(f.owner)}</small>` : ''}</button>`).join('');
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('farmQ').addEventListener('input', renderFarms);
+$('farmChips').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) { pickFarm(FARMS.find((f) => f.id === b.dataset.id)); $('farmHint').textContent = ''; } });
+function pickFarm(f, auto = false) {
+  st.farm = f; st.cow = null; st.farmAuto = auto;
+  $('farmQ').value = ''; renderFarms(); defaultPrice();
+  $('farmSel').style.display = 'block';
+  $('farmSel').innerHTML = `<b>${esc(f.name)}</b> ${f.owner && f.owner !== f.name ? '· ' + esc(f.owner) : ''} <span class="mut">소 ${f.cows.length}두</span>`;
+  renderCows(); validate();
+}
+
+// ---------- 개체 ----------
+function renderCows() {
+  const q = $('cowQ').value.replace(/\D/g, '');
+  $('cowSel').style.display = 'none'; st.cow = null;
+  $('cowManual').classList.add('hide');
+  if (!st.farm || !q) { $('cowChips').innerHTML = st.farm ? '' : '<span class="mut">농가를 먼저 고르세요</span>'; validate(); return; }
+  if (q.length === 9) { pickCow({ mid: $('cowMid').value, nine: q, manual: true }); $('cowChips').innerHTML = ''; return; }
+  // 뒤 4자리(검증번호 포함 5자리까지)가 입력한 숫자로 시작하는 소, 최근 수정 순 3마리
+  const m = st.farm.cows.filter((c) => c.nine.slice(4).startsWith(q.slice(0, 5)));
+  const exact = q.length >= 4 ? m.filter((c) => c.nine.slice(4, 4 + Math.min(q.length, 5)) === q.slice(0, 5)) : [];
+  if (exact.length === 1) { pickCow(exact[0]); $('cowChips').innerHTML = ''; }
+  else if (m.length) $('cowChips').innerHTML = m.slice(0, 3).map((c) => `<button class="chip" data-i="${st.farm.cows.indexOf(c)}">${c.nine.slice(0, 4)} <b>${c.nine.slice(4, 8)}</b> ${c.nine.slice(8)}</button>`).join('') + (m.length > 3 ? `<span class="mut" style="align-self:center">외 ${m.length - 3}마리</span>` : '');
+  else if (q.length >= 4) { $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide'); }
+  else $('cowChips').innerHTML = '<span class="mut">이 농가에 해당하는 소가 없습니다</span>';
+  validate();
+}
+$('cowQ').addEventListener('input', renderCows);
+$('cowChips').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { const c = st.farm.cows[+b.dataset.i]; $('cowQ').value = c.nine.slice(4, 8); pickCow(c); $('cowChips').innerHTML = ''; } });
+function manualCow() {
+  const n = $('cowNine').value.replace(/\D/g, '');
+  if (n.length === 9) pickCow({ mid: $('cowMid').value, nine: n, manual: true });
+  else { st.cow = null; $('cowSel').style.display = 'none'; validate(); }
+}
+$('cowNine').addEventListener('input', manualCow);
+$('cowMid').addEventListener('change', manualCow);
+function pickCow(c) {
+  st.cow = c;
+  $('cowSel').style.display = 'block';
+  $('cowSel').innerHTML = `<b>KOR ${fmtTag(c.mid, c.nine)}</b>${c.manual ? ' <span class="badge wait">새 개체</span>' : ` <span class="mut">최근 ${c.last.slice(2)}</span>`}`;
+  checkDup(); validate();
+}
+function checkDup() {
+  const w = $('dupWarn');
+  if (!st.cow) { w.style.display = 'none'; return; }
+  const key = st.cow.mid + st.cow.nine, d = $('date').value;
+  const dup = records().find((r) => r.tag === key && r.date === d);
+  w.textContent = dup ? `이 소는 ${d}에 이미 기록이 있습니다 (${dup.time}).` : '';
+  w.style.display = dup ? 'block' : 'none';
+}
+
+// ---------- 정액 ----------
+// 누르면 드롭다운: 그 농가에서 쓴 정액(많이 쓴 순), 기록 없는 농가는 사장님이 자주 쓰는 정액.
+// 번호를 치면 걸러지고, 목록에 없는 번호는 직접 입력으로 추가.
+function farmKpns() {
+  const mine = LS.get('farmKpn', {})[st.farm?.id] || {}; // 앱에서 새로 쓴 것도 반영
+  const m = new Map(st.farm ? st.farm.kpns : []);
+  for (const [k, n] of Object.entries(mine)) m.set(k, (m.get(k) || 0) + n);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+function renderKpn() {
+  const raw = $('kpnQ').value.trim().toUpperCase().replace(/\s/g, '');
+  const q = raw.replace(/^KPN/, '');
+  const fk = farmKpns();
+  const useFarm = fk.length > 0;
+  let list = useFarm ? fk.map(([k, n]) => ({ kpn: k, note: `${n}회` }))
+    : SEMEN.map((s) => ({ kpn: s.kpn, note: '' }));
+  let head = useFarm ? `${esc(st.farm.name)}에서 쓴 정액 (많이 쓴 순)` : (st.farm ? '이 농가 기록 없음 · 자주 쓰는 정액' : '자주 쓰는 정액');
+  if (q) {
+    const inFarm = list.filter((s) => s.kpn.includes(q));
+    const others = SEMEN.filter((s) => s.kpn.includes(q) && !inFarm.some((x) => x.kpn === s.kpn)).map((s) => ({ kpn: s.kpn, note: '' }));
+    list = [...inFarm, ...others];
+    head = '검색 결과';
+  }
+  list = list.slice(0, 30);
+  let html = `<div class="head">${head}</div>` + list.map((s) => `<button data-k="${s.kpn}">${s.kpn}<small>${s.note}</small></button>`).join('');
+  if (/^\d{2,4}$/.test(q) && !list.some((s) => s.kpn === 'KPN' + q)) html += `<button data-k="KPN${q}">KPN${q}<small>직접 입력</small></button>`;
+  if (!list.length && !/^\d{2,4}$/.test(q)) html += '<div class="head">맞는 정액이 없습니다</div>';
+  $('kpnList').innerHTML = html;
+}
+function openKpn() { renderKpn(); $('kpnList').classList.remove('hide'); }
+function closeKpn() { $('kpnList').classList.add('hide'); }
+$('kpnQ').addEventListener('focus', () => { if (st.kpn) { $('kpnQ').value = ''; } openKpn(); });
+$('kpnQ').addEventListener('input', () => { st.kpn = null; validate(); openKpn(); });
+$('kpnQ').addEventListener('blur', () => setTimeout(() => { closeKpn(); if (!st.kpn) { const q = $('kpnQ').value.trim().toUpperCase().replace(/\s|^KPN/g, ''); if (/^\d{2,4}$/.test(q)) pickKpn('KPN' + q); } }, 150));
+$('kpnList').addEventListener('mousedown', (e) => e.preventDefault()); // 누르는 동안 입력칸이 닫히지 않게
+$('kpnList').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { pickKpn(b.dataset.k); $('kpnQ').blur(); } });
+function pickKpn(k) {
+  st.kpn = k; $('kpnQ').value = k; closeKpn();
+  const n = farmKpns().find(([x]) => x === k);
+  $('kpnHint').textContent = n ? `이 농가 ${n[1]}회` : '';
+  validate();
+}
+
+// ---------- 수금 확인 ----------
+// 기록마다 paid(수금 여부), discount(할인), received(받은 금액), paidAt(수금 확인 시각)
+// 책임수정(resp): 감정 전에는 청구 없음, 임신(preg='Y')이면 100,000원 청구, 공태(preg='N')면 청구 없음
+let payTarget = [];
+const billable = (r) => !r.resp || r.preg === 'Y';
+const due = (r) => (r.paid || !billable(r) ? 0 : r.price);
+// ---------- 농가 검색 드롭다운 (글자 포함 · 초성 · 오타 1글자) ----------
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const chosung = (s) => [...s].map((c) => { const k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join('');
+const isCho = (q) => /^[ㄱ-ㅎ]+$/.test(q);
+function lev(a, b) { // 글자 단위 편집 거리
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function farmScore(q, name) {
+  if (!name) return 0;
+  if (name.startsWith(q)) return 5;
+  if (name.includes(q)) return 4;
+  if (isCho(q)) { const c = chosung(name); return c.startsWith(q) ? 3 : c.includes(q) ? 2.5 : 0; }
+  if (q.length >= 2) { // 이름 안의 같은 길이 구간과 비교해 1글자 차이면 오타로 봄
+    for (let i = 0; i + q.length <= name.length; i++) if (lev(q, name.slice(i, i + q.length)) <= 1) return 1;
+    if (lev(q, name) <= 1) return 1;
+  }
+  return 0;
+}
+// getItems(): [{id, name, owner, meta}]  onPick(id)
+function farmSearch(inputId, listId, getItems, onPick) {
+  const inp = $(inputId), box = $(listId);
+  const render = () => {
+    const q = inp.value.trim().replace(/\s/g, '');
+    const items = getItems();
+    let list = q ? items.map((x) => ({ ...x, s: Math.max(farmScore(q, x.name), farmScore(q, x.owner) - 0.1) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s) : items;
+    // 2글자 검색에서 정확히 맞는 농가가 있으면 오타 후보는 빼서 헷갈리지 않게
+    if (q.length < 3 && list.some((x) => x.s >= 2)) list = list.filter((x) => x.s >= 2);
+    list = list.slice(0, 20);
+    box.innerHTML = list.length ? list.map((x) => `<button data-id="${x.id}"><span>${esc(x.name)}${x.owner && x.owner !== x.name ? ` <small>${esc(x.owner)}</small>` : ''}${x.s === 1 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${x.meta}</small></button>`).join('')
+      : `<div class="head">맞는 농가가 없습니다</div>`;
+    box.classList.remove('hide');
+  };
+  inp.addEventListener('focus', render);
+  inp.addEventListener('input', render);
+  inp.addEventListener('blur', () => setTimeout(() => box.classList.add('hide'), 150));
+  box.addEventListener('mousedown', (e) => e.preventDefault());
+  box.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; inp.value = ''; box.classList.add('hide'); inp.blur(); onPick(b.dataset.id); scrollTo(0, 0); });
+}
+
+// ---------- 임신감정 ----------
+// 감정 상태 (사장님 결정 2026-11-27):
+//  'Y' 임신 / 'N' 공태 : 직접 입력
+//  'R' 재수정으로 자동 공태 : 같은 소에 그 뒤 수정 기록이 있으면
+//  'O' 과거 기록 감정 생략 : 일반 농가 과거 기록 중 PREG_FROM 이전 (책임수정 농가는 제외)
+//  null 감정 대기
+// 돈: 책임수정 임신(Y)만 100,000원 미수. 일반 농가 감정은 기록만.
+const PREG_FROM = '2026-08-27';
+let LATER = new Map(); // 소별 마지막 수정일
+function refreshLater(rs = records()) { LATER = new Map(); for (const r of rs) if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); }
+const pstate = (r) => r.preg || (LATER.get(r.tag) > r.date ? 'R' : (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', O: '' };
+const priceLabel = (r) => {
+  const p = pstate(r);
+  if (!r.resp) return won(r.price);
+  return p === 'Y' ? `책임수정 임신 ${won(r.price)}` : p ? `책임수정 ${PLABEL[p]} · 청구 없음` : '책임수정 · 감정 대기';
+};
+function setPreg(id, v) {
+  const r = records().find((x) => x.id === id);
+  const tag = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
+  const label = v === 'Y' ? (r.resp ? `임신 → 책임수정 ${won(RESP_FEE)}원 미수로 등록` : '임신') : v === 'N' ? '공태' : '감정 결과 취소';
+  if (!confirm(`${tag}\n${label}할까요?`)) return;
+  saveRecords(records().map((x) => (x.id === id ? { ...x, preg: v, pregAt: v ? new Date().toISOString() : null, ...(x.resp ? { price: v === 'Y' ? RESP_FEE : 0 } : {}), synced: false } : x)));
+  renderList(); renderPregTab(); renderUnpaid(); sync();
+}
+
+// 감정대기 탭: 농가별 묶음 (책임수정 농가 맨 위)
+let pregFarm = null;
+function renderPregTab() {
+  const all = records(); refreshLater(all);
+  const rs = all.filter((r) => pstate(r) === null);
+  if (pregFarm) {
+    const fr = rs.filter((r) => r.farmId === pregFarm).sort((a, b) => a.date.localeCompare(b.date));
+    if (!fr.length) { pregFarm = null; return renderPregTab(); }
+    $('pregFarms').classList.add('hide'); $('pregDetail').classList.remove('hide');
+    const resp = fr[0].resp;
+    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fr[0].farm)} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두${resp ? ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수` : ''}</div>`;
+    $('pregList').innerHTML = fr.map((r) => `<div class="card frow"><div class="m"><div style="font-weight:700">${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div><div class="mut">${r.date} 수정 · ${r.kpn} · <b>${daysAgo(r.date)}일째</b></div></div>
+      <div style="display:flex;gap:6px"><button class="pay" data-preg="Y" data-id="${r.id}">임신</button><button class="x" style="color:var(--mut)" data-preg="N" data-id="${r.id}">공태</button></div></div>`).join('');
+    return;
+  }
+  $('pregFarms').classList.remove('hide'); $('pregDetail').classList.add('hide');
+  const g = new Map();
+  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, resp: r.resp, n: 0, first: r.date }; x.n++; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
+  const list = [...g.values()].sort((a, b) => (b.resp - a.resp) || a.first.localeCompare(b.first));
+  const respN = list.filter((x) => x.resp).reduce((a, x) => a + x.n, 0);
+  $('pregFarms').innerHTML = `<div class="sum" style="margin-bottom:10px"><div><span class="mut">감정 대기</span><b>${rs.length}</b></div><div><span class="mut">책임수정</span><b>${respN}</b></div><div><span class="mut">농가</span><b>${list.length}</b></div></div>` +
+    (list.length ? list.map((x) => `<div class="card frow" data-pfarm="${x.id}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(x.name)} ${x.resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">${x.first} 수정부터 · 가장 오래된 ${daysAgo(x.first)}일째</div></div><b>${x.n}두</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">감정 대기가 없습니다</div>');
+}
+$('pregFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-pfarm]'); if (c) { pregFarm = c.dataset.pfarm; renderPregTab(); scrollTo(0, 0); } });
+$('pregBack').addEventListener('click', () => { pregFarm = null; renderPregTab(); });
+$('pregList').addEventListener('click', (e) => { const b = e.target.closest('[data-preg]'); if (b) setPreg(b.dataset.id, b.dataset.preg); });
+// 감정대기 농가 검색: 대기 있는 농가만
+farmSearch('pregSearch', 'pregSearchList', () => {
+  const all = records(); refreshLater(all);
+  const g = new Map();
+  for (const r of all) if (pstate(r) === null) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, resp: r.resp }; x.n++; g.set(r.farmId, x); }
+  return [...g.values()].sort((a, b) => (b.resp - a.resp) || b.n - a.n).map((x) => ({ ...x, meta: `${x.resp ? '책임수정 ' : ''}${x.n}두` }));
+}, (id) => { pregFarm = id; renderPregTab(); });
+function openPay(ids) {
+  const rs = records().filter((r) => ids.includes(r.id) && !r.paid);
+  if (!rs.length) return;
+  payTarget = rs.map((r) => r.id);
+  const total = rs.reduce((a, r) => a + r.price, 0);
+  $('payTitle').textContent = rs.length === 1 ? `${rs[0].farm} · ${fmtTag(rs[0].tag.slice(0, 3), rs[0].tag.slice(3))}` : `${rs[0].farm} · ${rs.length}건 한꺼번에`;
+  $('payDesc').textContent = rs.length === 1 ? `${rs[0].date} · ${rs[0].kpn} · ${priceLabel(rs[0])}` : `정상 금액 합계 ${won(total)}원`;
+  $('payDiscount').value = ''; $('payAmount').value = total; $('payAmount').dataset.total = total;
+  $('payBg').classList.remove('hide');
+}
+$('payDiscount').addEventListener('input', () => { $('payAmount').value = Math.max(+$('payAmount').dataset.total - (Number($('payDiscount').value) || 0), 0); });
+$('payAmount').addEventListener('input', () => { $('payDiscount').value = Math.max(+$('payAmount').dataset.total - (Number($('payAmount').value) || 0), 0) || ''; });
+$('payCancel').addEventListener('click', () => $('payBg').classList.add('hide'));
+$('payBg').addEventListener('click', (e) => { if (e.target === $('payBg')) $('payBg').classList.add('hide'); });
+$('payOk').addEventListener('click', () => {
+  const totalDisc = Number($('payDiscount').value) || 0, now = new Date().toISOString();
+  // 여러 건이면 할인을 앞에서부터 나눠 적용
+  let left = totalDisc;
+  saveRecords(records().map((r) => {
+    if (!payTarget.includes(r.id)) return r;
+    const d = Math.min(left, r.price); left -= d;
+    return { ...r, paid: true, discount: d, received: r.price - d, paidAt: now, synced: false };
+  }));
+  $('payBg').classList.add('hide');
+  toast(`수금 확인 ${payTarget.length}건`);
+  renderList(); renderUnpaid(); sync();
+});
+function undoPay(id) {
+  const r = records().find((x) => x.id === id);
+  if (!confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} 수금 확인을 취소할까요?`)) return;
+  saveRecords(records().map((x) => (x.id === id ? { ...x, paid: false, discount: 0, received: 0, paidAt: null, synced: false } : x)));
+  renderList(); renderUnpaid(); sync();
+}
+
+// ---------- 농가별 미수 ----------
+let unpaidFarm = null;
+function renderUnpaid() {
+  const all = records(); refreshLater(all);
+  const rs = all.filter((r) => !r.paid && billable(r));
+  if (unpaidFarm) {
+    const fr = rs.filter((r) => r.farmId === unpaidFarm).sort((a, b) => a.date.localeCompare(b.date));
+    if (!fr.length) { unpaidFarm = null; return renderUnpaid(); }
+    $('unpaidFarms').classList.add('hide'); $('unpaidDetail').classList.remove('hide');
+    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fr[0].farm)}</div><div class="mut">미수 ${fr.length}건 · ${won(fr.reduce((a, r) => a + r.price, 0))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>`;
+    $('unpaidList').innerHTML = fr.map(recCard).join('');
+    return;
+  }
+  $('unpaidFarms').classList.remove('hide'); $('unpaidDetail').classList.add('hide');
+  const g = new Map();
+  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, n: 0, sum: 0, first: r.date }; x.n++; x.sum += r.price; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
+  const list = [...g.values()].sort((a, b) => a.first.localeCompare(b.first));
+  const tot = list.reduce((a, x) => a + x.sum, 0);
+  $('unpaidFarms').innerHTML = `<div class="sum" style="margin-bottom:10px"><div><span class="mut">미수 농가</span><b>${list.length}</b></div><div><span class="mut">미수 합계</span><b>${won(tot)}</b></div></div>` +
+    (list.length ? list.map((x) => `<div class="card frow" data-farm="${x.id}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(x.name)}</div><div class="mut">${x.n}건 · ${x.first}부터</div></div><b>${won(x.sum)}</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">미수가 없습니다</div>');
+}
+$('unpaidFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-farm]'); if (c) { unpaidFarm = c.dataset.farm; renderUnpaid(); } });
+$('unpaidBack').addEventListener('click', () => { unpaidFarm = null; renderUnpaid(); });
+// 미수 농가 검색: 미수 있는 농가만
+farmSearch('unpaidSearch', 'unpaidSearchList', () => {
+  const g = new Map();
+  for (const r of records()) if (!r.paid && billable(r)) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, sum: 0 }; x.n++; x.sum += r.price; g.set(r.farmId, x); }
+  return [...g.values()].sort((a, b) => b.sum - a.sum).map((x) => ({ ...x, meta: `${x.n}건 ${won(x.sum)}` }));
+}, (id) => { unpaidFarm = id; renderUnpaid(); });
+$('unpaidHead').addEventListener('click', (e) => { if (e.target.closest('[data-payall]')) openPay(records().filter((r) => !r.paid && billable(r) && r.farmId === unpaidFarm).map((r) => r.id)); });
+
+// ---------- 저장 ----------
+function validate() { $('saveBtn').disabled = !(st.farm && st.cow && st.kpn && $('date').value); }
+$('saveBtn').addEventListener('click', () => {
+  const d = $('date').value;
+  if (daysAgo(d) < 0) return toast('미래 날짜는 저장할 수 없습니다.');
+  const now = new Date();
+  const resp = st.priceType === 'R';
+  const price = resp ? 0 : Number(st.priceType);
+  const r = {
+    id: now.getTime().toString(36) + Math.random().toString(36).slice(2, 6),
+    created: now.toISOString(), date: d, time: now.toTimeString().slice(0, 5),
+    ampm: now.getHours() < 12 ? '01' : '02', // 한우AI용 오전(01)/오후(02): 저장 시각으로 자동
+    lat: pos ? +pos.lat.toFixed(6) : null, lng: pos ? +pos.lng.toFixed(6) : null, acc: pos ? pos.acc : null,
+    farmId: st.farm.id, farm: st.farm.name, owner: st.farm.owner || '',
+    tag: st.cow.mid + st.cow.nine, newCow: !!st.cow.manual,
+    kpn: st.kpn, kpnGb: '1', // 한우AI에는 항상 수정사용으로 등록
+    resp, preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
+    memo: $('memo').value.trim(),
+    over3: daysAgo(d) > 3, synced: false,
+  };
+  const all = records(); all.push(r); saveRecords(all);
+  // 학습: 농가 위치·최근 농가·수금 방식·정액 사용
+  if (pos && pos.acc < 200) {
+    const geo = LS.get('farmGeo', {}); const g = geo[r.farmId] || { lat: pos.lat, lng: pos.lng, n: 0 };
+    g.lat = (g.lat * g.n + pos.lat) / (g.n + 1); g.lng = (g.lng * g.n + pos.lng) / (g.n + 1); g.n = Math.min(g.n + 1, 20);
+    geo[r.farmId] = g; LS.set('farmGeo', geo); Object.assign(st.farm, g);
+  }
+  LS.set('recentFarms', [r.farmId, ...LS.get('recentFarms', []).filter((x) => x !== r.farmId)].slice(0, 10));
+  const fk = LS.get('farmKpn', {}); fk[r.farmId] = fk[r.farmId] || {}; fk[r.farmId][r.kpn] = (fk[r.farmId][r.kpn] || 0) + 1; LS.set('farmKpn', fk);
+  if (st.cow.manual) { st.farm.cows.unshift({ mid: st.cow.mid, nine: st.cow.nine, last: d }); }
+  toast(`저장했습니다 · ${r.farm} ${fmtTag(st.cow.mid, st.cow.nine)}`);
+  // 다음 소 입력 준비 (농가·정액·날짜는 유지)
+  $('cowQ').value = ''; $('cowNine').value = ''; $('memo').value = '';
+  st.cow = null; $('cowSel').style.display = 'none'; $('dupWarn').style.display = 'none';
+  defaultPrice(); // 단가는 다시 기본값(책임수정 농가면 책임수정, 아니면 60,000)
+  renderCows(); validate(); renderList(); sync();
+  $('cowQ').focus();
+});
+
+// ---------- 목록 ----------
+function renderList() {
+  const d = $('listDate').value || today();
+  const all = records(); refreshLater(all);
+  const rs = all.filter((r) => r.date === d).sort((a, b) => b.created.localeCompare(a.created));
+  $('sCnt').textContent = rs.length;
+  $('sRecv').textContent = won(rs.reduce((a, r) => a + (r.received || 0), 0));
+  $('sCredit').textContent = won(rs.reduce((a, r) => a + due(r), 0));
+  $('list').innerHTML = rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>';
+}
+function recCard(r) {
+  return `
+    <div class="card rec">
+      <div class="m">
+        <div class="t">${esc(r.farm)} · ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div>
+        <div class="mut">${r.date.slice(5)} ${r.time} · ${r.kpn} · ${priceLabel(r)}</div>
+        <div class="mut">${r.paid ? `<span class="badge paid">수금 ${won(r.received)}</span>${r.discount ? ' 할인 ' + won(r.discount) : ''} · ${new Date(r.paidAt).toLocaleDateString('ko-KR')}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
+          ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${PLABEL[p]}</span>` : ''; })()}</div>
+        ${r.memo ? `<div class="mut">${esc(r.memo)}</div>` : ''}
+        ${r.over3 ? '<div class="mut" style="color:var(--warn)">3일 지남 · 한우AI 직접 등록 필요</div>' : ''}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        ${r.paid ? `<button class="x" style="color:var(--mut)" data-undo="${r.id}">수금 취소</button>` : billable(r) ? `<button class="pay" data-pay="${r.id}">수금 확인</button>` : ''}
+        ${r.preg && !r.paid ? `<button class="x" style="color:var(--mut)" data-pregundo="${r.id}">감정 취소</button>` : ''}
+        ${r.hist ? `<span class="badge">${r.src === 'AI' ? '한우AI' : '관리파일'}</span>` : `<span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>`}
+        <button class="x" data-del="${r.id}">삭제</button>
+      </div>
+    </div>`;
+}
+$('listDate').addEventListener('change', renderList);
+function recClick(e) {
+  const p = e.target.closest('[data-pay]'); if (p) return openPay([p.dataset.pay]);
+  const u = e.target.closest('[data-undo]'); if (u) return undoPay(u.dataset.undo);
+  const pu = e.target.closest('[data-pregundo]'); if (pu) return setPreg(pu.dataset.pregundo, null);
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  const r = records().find((x) => x.id === b.dataset.del);
+  if (!confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} 기록을 삭제할까요?${r.synced ? '\n(이미 구글 시트로 전송된 기록입니다. 시트에서는 따로 지워야 합니다.)' : ''}`)) return;
+  saveRecords(records().filter((x) => x.id !== r.id)); renderList(); renderUnpaid(); updateSyncInfo();
+}
+$('list').addEventListener('click', recClick);
+$('unpaidList').addEventListener('click', recClick);
+
+// ---------- 전송 (구글 시트) ----------
+let syncing = false;
+// 전송 대기 기록을 300건씩 시트로 보냄. 보내는 동안 바뀐 기록은 다음 번에 다시 보냄.
+async function sync() {
+  updateSyncInfo();
+  if (!LS.get('sheetUrl', '') || !LS.get('sheetKey', '') || !navigator.onLine || syncing) return;
+  syncing = true;
+  try {
+    for (let i = 0; i < 20; i++) {
+      const pending = records().filter((r) => !r.synced).slice(0, 300);
+      if (!pending.length) break;
+      const sent = new Map(pending.map((r) => [r.id, JSON.stringify(r)]));
+      const j = await sheetCall('upsert', { records: pending });
+      const ok = new Set(j.saved);
+      saveRecords(records().map((r) => (ok.has(r.id) && sent.get(r.id) === JSON.stringify(r) ? { ...r, synced: true } : r)));
+      LS.set('lastSync', new Date().toISOString());
+      updateSyncInfo();
+    }
+  } catch (e) { $('sheetMsg').textContent = '전송 실패: ' + e.message + ' (다음에 다시 시도)'; }
+  syncing = false; updateSyncInfo();
+  if (!$('tab-list').classList.contains('hide')) renderList();
+}
+function updateSyncInfo() {
+  const n = records().filter((r) => !r.synced).length, last = LS.get('lastSync', null), url = LS.get('sheetUrl', '') && LS.get('sheetKey', '');
+  $('net').textContent = navigator.onLine ? (n ? `전송 대기 ${n}` : '온라인') : `오프라인${n ? ' · 대기 ' + n : ''}`;
+  $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>전송 대기 ${n}건${last ? '<br>마지막 전송 ' + new Date(last).toLocaleString('ko-KR') : ''}`;
+}
+$('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
+$('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
+$('sheetTest').addEventListener('click', async () => {
+  LS.set('sheetUrl', $('sheetUrl').value.trim()); LS.set('sheetKey', $('sheetKey').value.trim());
+  $('sheetMsg').textContent = '확인 중…';
+  try {
+    const j = await sheetCall('lists');
+    LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
+    $('sheetMsg').textContent = `연결됨 · 농가 ${j.farms.length}곳, 정액 ${j.semen.length}종 받음`;
+    await loadData(); sync();
+  } catch (e) { $('sheetMsg').textContent = '연결 실패: ' + e.message; }
+});
+// 시트에 있는데 휴대폰에 없는 기록을 받아 옴 (휴대폰을 바꿨을 때)
+async function pullRecords() {
+  $('sheetMsg').textContent = '받는 중…';
+  try {
+    const j = await sheetCall('records');
+    const all = records(), have = new Set(all.map((r) => r.id));
+    const add = j.records.filter((r) => !have.has(r.id));
+    saveRecords([...add, ...all]);
+    LS.set('histVer', HIST_VER);
+    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음`;
+    updateSyncInfo();
+    return add.length;
+  } catch (e) { $('sheetMsg').textContent = '받기 실패: ' + e.message; return -1; }
+}
+$('sheetPull').addEventListener('click', pullRecords);
+
+// 집 와이파이에서 PC 앱에 접속하면 연결 설정을 자동으로 채움 (설정이 비어 있을 때만)
+async function autoSetup() {
+  if (LS.get('sheetUrl', '') && LS.get('sheetKey', '')) return false;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 3000);
+    const c = await fetch('setup.json', { cache: 'no-store', signal: ctl.signal }).then((r) => (r.ok ? r.json() : null));
+    if (!c || !c.url || !c.key) return false;
+    LS.set('sheetUrl', c.url); LS.set('sheetKey', c.key);
+    $('sheetUrl').value = c.url; $('sheetKey').value = c.key;
+    toast('PC에서 시트 연결 설정을 받았습니다');
+    return true;
+  } catch (e) { return false; }
+}
+$('syncNow').addEventListener('click', sync);
+addEventListener('online', sync); addEventListener('offline', updateSyncInfo);
+setInterval(sync, 60000);
+
+// ---------- 탭 ----------
+document.querySelector('nav').addEventListener('click', (e) => {
+  const t = e.target.dataset.tab; if (!t) return;
+  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === t);
+  for (const s of ['input', 'list', 'unpaid', 'preg', 'settings']) $('tab-' + s).classList.toggle('hide', s !== t);
+  if (t === 'preg') renderPregTab();
+  $('saveBar').classList.toggle('hide', t !== 'input');
+  scrollTo(0, 0);
+  if (t === 'list') renderList();
+  if (t === 'unpaid') renderUnpaid();
+});
+
+function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 2500); }
+
+// ---------- 시작 ----------
+(async () => {
+  initDate(); $('listDate').value = today(); $('sheetUrl').value = LS.get('sheetUrl', ''); $('sheetKey').value = LS.get('sheetKey', '');
+  setSeg('priceType', '60000');
+  const setupNow = await autoSetup();
+  await loadData();
+  renderFarms(); renderCows(); renderKpn(); initGps(); updateSyncInfo();
+  if (setupNow) {
+    const n = await pullRecords();
+    if (n >= 0) toast(`시트 연결 완료 · 기록 ${n.toLocaleString()}건 새로 받음`);
+  }
+  sync();
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "수정 기록",
+  "short_name": "수정기록",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f7f5",
+  "theme_color": "#2f5d3a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
