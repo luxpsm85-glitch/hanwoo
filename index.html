@@ -336,9 +336,9 @@ async function loadData() {
     try {
       // (PC 미리보기용) 과거 기록은 PC에서 tools/upload_to_sheet.mjs로 시트에 직접 올리므로 synced:true 그대로
       const h = await fetch('data/history.json').then((r) => r.json());
-      const all = records(), have = new Set(all.map((r) => r.id));
+      const all = allRecs(), have = new Set(all.map((r) => r.id));
       const add = h.filter((r) => !have.has(r.id));
-      saveRecords([...add, ...all]);
+      saveAll([...add, ...all]);
       LS.set('histVer', HIST_VER);
       if (add.length) toast(`과거 기록 ${add.length.toLocaleString()}건을 불러왔습니다`);
     } catch (e) { /* 다음에 다시 시도 */ }
@@ -347,8 +347,15 @@ async function loadData() {
   for (const x of FARMS) if (geo[x.id]) Object.assign(x, geo[x.id]);
   $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
 }
-const records = () => LS.get('records', []);
-const saveRecords = (r) => LS.set('records', r);
+// 지운 기록은 없애지 않고 deleted:true 로 남김 (시트·한우AI에서도 지워야 하므로 시트로 보냄)
+const allRecs = () => LS.get('records', []); // 지운 기록 포함
+const saveAll = (r) => LS.set('records', r);
+const records = () => allRecs().filter((r) => !r.deleted); // 화면·계산용 (지운 기록 빠짐)
+// records()로 고친 목록을 저장할 때 지운 기록은 그대로 붙여 둠
+const saveRecords = (live) => { const ids = new Set(live.map((r) => r.id)); saveAll([...live, ...allRecs().filter((r) => r.deleted && !ids.has(r.id))]); };
+// 한우AI상태 표시 (시트가 정해서 돌려줌)
+const AI_BADGE = { 미등록: ['한우AI 등록 전', 'wait'], 등록완료: ['한우AI 등록됨', ''], 수정필요: ['한우AI 수정 필요', 'due'], 삭제필요: ['한우AI 삭제 필요', 'due'], 삭제완료: ['한우AI 삭제됨', ''], 한우AI없음: ['한우AI에 없음', 'wait'], 기한지남: ['한우AI 직접 등록', 'due'] };
+const AI_ON = new Set(['등록완료', '수정필요', '삭제필요']); // 한우AI에 올라가 있는 상태
 
 // ---------- 날짜/시간 ----------
 function initDate() {
@@ -896,7 +903,28 @@ function renderList() {
   // 수금 = 그날 [수금 확인]한 돈 (수정한 날이 아니라 돈 받은 날 기준)
   $('sRecv').textContent = won(all.reduce((a, r) => a + (r.paid && r.paidAt && localDay(r.paidAt) === d ? r.received || 0 : 0), 0));
   $('sCredit').textContent = won(rs.reduce((a, r) => a + due(r), 0));
-  $('list').innerHTML = rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>';
+  const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
+  $('list').innerHTML = (rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>')
+    + (gone.length ? `<div class="mut" style="margin:14px 2px 6px">지운 기록 ${gone.length}건</div>` + gone.map(delCard).join('') : '');
+}
+function aiBadge(r) {
+  const b = AI_BADGE[r.aiState];
+  return b ? `<span class="badge ${b[1]}">${b[0]}</span>` : '';
+}
+// 지운 기록: 회색, [되살리기]
+function delCard(r) {
+  return `
+    <div class="card rec" style="opacity:.55">
+      <div class="m">
+        <div class="t" style="text-decoration:line-through">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div>
+        <div class="mut">${r.date.slice(5)} ${r.time || ''} · ${r.kpn} · 지움 ${r.deletedAt ? new Date(r.deletedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</div>
+        <div class="mut">${aiBadge(r)}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        <span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>
+        <button class="pay" data-revive="${r.id}">되살리기</button>
+      </div>
+    </div>`;
 }
 function recCard(r) {
   return `
@@ -907,7 +935,8 @@ function recCard(r) {
         <div class="mut">${r.paid ? `<span class="badge paid">수금 ${won(r.received)}</span>${r.discount ? ' 할인 ' + won(r.discount) : ''} · ${new Date(r.paidAt).toLocaleDateString('ko-KR')}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${PLABEL[p]}</span>` : ''; })()}</div>
         ${r.memo ? `<div class="mut">${esc(r.memo)}</div>` : ''}
-        ${r.over3 ? '<div class="mut" style="color:var(--warn)">3일 지남 · 한우AI 직접 등록 필요</div>' : ''}
+        ${r.over3 && !AI_ON.has(r.aiState) ? '<div class="mut" style="color:var(--warn)">3일 지남 · 한우AI 직접 등록 필요</div>' : ''}
+        ${aiBadge(r) ? `<div class="mut">${aiBadge(r)}</div>` : ''}
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         ${r.paid ? `<button class="x" style="color:var(--mut)" data-undo="${r.id}">수금 취소</button>` : billable(r) ? `<button class="pay" data-pay="${r.id}">수금 확인</button>` : ''}
@@ -922,10 +951,18 @@ function recClick(e) {
   const p = e.target.closest('[data-pay]'); if (p) return openPay([p.dataset.pay]);
   const u = e.target.closest('[data-undo]'); if (u) return undoPay(u.dataset.undo);
   const pu = e.target.closest('[data-pregundo]'); if (pu) return setPreg(pu.dataset.pregundo, null);
+  const rv = e.target.closest('[data-revive]');
+  if (rv) { // 지운 기록 되살리기
+    saveAll(allRecs().map((x) => (x.id === rv.dataset.revive ? { ...x, deleted: false, deletedAt: null, synced: false } : x)));
+    toast('기록을 되살렸습니다'); renderList(); renderUnpaid(); sync(); return;
+  }
   const b = e.target.closest('[data-del]'); if (!b) return;
   const r = records().find((x) => x.id === b.dataset.del);
-  if (!confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} 기록을 삭제할까요?${r.synced ? '\n(이미 구글 시트로 전송된 기록입니다. 시트에서는 따로 지워야 합니다.)' : ''}`)) return;
-  saveRecords(records().filter((x) => x.id !== r.id)); renderList(); renderUnpaid(); updateSyncInfo();
+  const tag = fmtTag(r.tag.slice(0, 3), r.tag.slice(3));
+  const warn = AI_ON.has(r.aiState) ? '\n\n⚠ 한우AI에 이미 등록된 기록입니다. 한우AI에서도 지워야 합니다 (시트에 \'삭제필요\'로 표시됩니다).' : '';
+  if (!confirm(`${r.farm} ${tag} 기록을 삭제할까요?${warn}\n\n지운 기록은 그날 목록 맨 아래에서 되살릴 수 있습니다.`)) return;
+  saveAll(allRecs().map((x) => (x.id === r.id ? { ...x, deleted: true, deletedAt: new Date().toISOString(), synced: false } : x)));
+  renderList(); renderUnpaid(); updateSyncInfo(); sync();
 }
 $('list').addEventListener('click', recClick);
 $('unpaidList').addEventListener('click', recClick);
@@ -939,12 +976,15 @@ async function sync() {
   syncing = true;
   try {
     for (let i = 0; i < 20; i++) {
-      const pending = records().filter((r) => !r.synced).slice(0, 300);
+      const pending = allRecs().filter((r) => !r.synced).slice(0, 300);
       if (!pending.length) break;
       const sent = new Map(pending.map((r) => [r.id, JSON.stringify(r)]));
       const j = await sheetCall('upsert', { records: pending });
-      const ok = new Set(j.saved);
-      saveRecords(records().map((r) => (ok.has(r.id) && sent.get(r.id) === JSON.stringify(r) ? { ...r, synced: true } : r)));
+      const ok = new Set(j.saved), states = j.states || {};
+      saveAll(allRecs().map((r) => {
+        const o = states[r.id] ? { ...r, aiState: states[r.id] } : r; // 한우AI상태는 시트가 정한 값으로
+        return ok.has(r.id) && sent.get(r.id) === JSON.stringify(r) ? { ...o, synced: true } : o;
+      }));
       syncGen++;
       LS.set('lastSync', new Date().toISOString());
       updateSyncInfo();
@@ -954,7 +994,7 @@ async function sync() {
   if (!$('tab-list').classList.contains('hide')) renderList();
 }
 function updateSyncInfo() {
-  const n = records().filter((r) => !r.synced).length, last = LS.get('lastSync', null), url = LS.get('sheetUrl', '') && LS.get('sheetKey', '');
+  const n = allRecs().filter((r) => !r.synced).length, last = LS.get('lastSync', null), url = LS.get('sheetUrl', '') && LS.get('sheetKey', '');
   $('net').textContent = navigator.onLine ? (n ? `전송 대기 ${n}` : '온라인') : `오프라인${n ? ' · 대기 ' + n : ''}`;
   $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>전송 대기 ${n}건${last ? '<br>마지막 전송 ' + new Date(last).toLocaleString('ko-KR') : ''}`;
 }
@@ -976,23 +1016,29 @@ async function pullRecords() {
   try {
     const gen0 = syncing ? -1 : syncGen;
     const j = await sheetCall('records');
-    const all = records(), have = new Set(all.map((r) => r.id));
+    const all = allRecs(), have = new Set(all.map((r) => r.id)); // 지운 기록도 포함 (다시 살아나지 않게)
     const fresh = !syncing && gen0 === syncGen; // 받는 사이에 이 폰이 시트로 보낸 게 있으면 받은 내용이 옛것일 수 있어 덮어쓰지 않음
     const add = j.records.filter((r) => !have.has(r.id));
     // 이미 있는 기록: 이 폰에 안 보낸 변경이 없으면 시트(다른 폰이 바꾼 수금·감정·메모)를 따름
     const MERGE = ['preg', 'pregAt', 'price', 'paid', 'discount', 'received', 'paidAt', 'memo'];
     const norm = (v) => (v === undefined || v === '' ? null : v);
     const byId = new Map(j.records.map((r) => [r.id, r]));
-    let upd = 0;
+    let upd = 0, del = 0;
     const merged = all.map((r) => {
       const s = byId.get(r.id);
-      if (!fresh || !s || !r.synced || s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return r;
-      upd++; const o = { ...r }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]); return o;
+      if (!s) return r;
+      // 한우AI상태는 시트가 정하므로 늘 시트 값을 따름
+      let o = s.aiState && s.aiState !== r.aiState ? { ...r, aiState: s.aiState } : r;
+      if (!fresh || !r.synced) return o;
+      // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
+      if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
+      if (s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
+      upd++; o = { ...o }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]); return o;
     });
-    saveRecords([...add, ...merged]);
+    saveAll([...add, ...merged]);
     LS.set('histVer', HIST_VER);
-    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}`;
-    updateSyncInfo();
+    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}`;
+    updateSyncInfo(); renderList(); renderUnpaid();
     return add.length;
   } catch (e) { $('sheetMsg').textContent = '받기 실패: ' + e.message; return -1; }
 }
@@ -1005,7 +1051,7 @@ const isPublic = location.origin === new URL(PUBLIC_URL).origin;
 $('moveBtn').addEventListener('click', async () => {
   $('moveBtn').disabled = true; $('moveBtn').textContent = '기록 보내는 중…';
   await sync();
-  const left = records().filter((r) => !r.synced).length;
+  const left = allRecs().filter((r) => !r.synced).length;
   if (left) { $('moveBtn').disabled = false; $('moveBtn').textContent = '새 주소로 옮기기'; return toast(`전송 안 된 기록 ${left}건이 있어 옮기지 않았습니다. 인터넷 확인 후 다시 눌러 주세요.`); }
   const s = btoa(JSON.stringify({ url: LS.get('sheetUrl', ''), key: LS.get('sheetKey', '') }));
   location.href = PUBLIC_URL + '#setup=' + encodeURIComponent(s);
