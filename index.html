@@ -353,19 +353,22 @@ function autoFarm() {
 }
 // 검색어가 있을 때만 결과를 보여 준다 (추천 목록 없음)
 function renderFarms() {
-  const q = $('farmQ').value.trim();
-  const list = q ? FARMS.filter((f) => f.name.includes(q) || (f.owner || '').includes(q)).slice(0, 8) : [];
+  const q = $('farmQ').value.trim().replace(/\s/g, '');
+  const list = q ? rankFarms(q, FARMS).slice(0, 8) : [];
   $('farmChips').innerHTML = q && !list.length ? '<span class="mut">검색 결과가 없습니다</span>'
-    : list.map((f) => `<button class="chip" data-id="${f.id}">${esc(f.name)}${f.owner && f.owner !== f.name ? `<small>${esc(f.owner)}</small>` : ''}</button>`).join('');
+    : list.map((f) => `<button class="chip" data-id="${f.id}">${esc(fl(f.name, f.owner))}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}</button>`).join('');
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 농가명 (농장주) — 같으면 한 번만
+const fl = (name, owner) => (owner && owner !== name ? `${name} (${owner})` : name);
+const ownerOf = (farmId, fallback) => (FARMS.find((f) => f.id === farmId) || {}).owner || fallback || '';
 $('farmQ').addEventListener('input', renderFarms);
 $('farmChips').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) { pickFarm(FARMS.find((f) => f.id === b.dataset.id)); $('farmHint').textContent = ''; } });
 function pickFarm(f, auto = false) {
   st.farm = f; st.cow = null; st.farmAuto = auto;
   $('farmQ').value = ''; renderFarms(); defaultPrice();
   $('farmSel').style.display = 'block';
-  $('farmSel').innerHTML = `<b>${esc(f.name)}</b> ${f.owner && f.owner !== f.name ? '· ' + esc(f.owner) : ''} <span class="mut">소 ${f.cows.length}두</span>`;
+  $('farmSel').innerHTML = `<b>${esc(fl(f.name, f.owner))}</b> <span class="mut">소 ${f.cows.length}두</span>`;
   renderCows(); validate();
 }
 
@@ -481,17 +484,21 @@ function farmScore(q, name) {
   }
   return 0;
 }
+// 농가명·농장주 양쪽으로 찾고 점수 순 정렬 (입력·미수·감정대기 공통)
+function rankFarms(q, items) {
+  let list = items.map((x) => ({ ...x, s: Math.max(farmScore(q, x.name), farmScore(q, x.owner) - 0.1) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+  // 2글자 검색에서 정확히 맞는 농가가 있으면 오타 후보는 빼서 헷갈리지 않게
+  if (q.length < 3 && list.some((x) => x.s >= 2)) list = list.filter((x) => x.s >= 2);
+  return list;
+}
 // getItems(): [{id, name, owner, meta}]  onPick(id)
 function farmSearch(inputId, listId, getItems, onPick) {
   const inp = $(inputId), box = $(listId);
   const render = () => {
     const q = inp.value.trim().replace(/\s/g, '');
     const items = getItems();
-    let list = q ? items.map((x) => ({ ...x, s: Math.max(farmScore(q, x.name), farmScore(q, x.owner) - 0.1) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s) : items;
-    // 2글자 검색에서 정확히 맞는 농가가 있으면 오타 후보는 빼서 헷갈리지 않게
-    if (q.length < 3 && list.some((x) => x.s >= 2)) list = list.filter((x) => x.s >= 2);
-    list = list.slice(0, 20);
-    box.innerHTML = list.length ? list.map((x) => `<button data-id="${x.id}"><span>${esc(x.name)}${x.owner && x.owner !== x.name ? ` <small>${esc(x.owner)}</small>` : ''}${x.s === 1 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${x.meta}</small></button>`).join('')
+    const list = (q ? rankFarms(q, items) : items).slice(0, 20);
+    box.innerHTML = list.length ? list.map((x) => `<button data-id="${x.id}"><span>${esc(fl(x.name, x.owner))}${x.s < 1.5 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${x.meta}</small></button>`).join('')
       : `<div class="head">맞는 농가가 없습니다</div>`;
     box.classList.remove('hide');
   };
@@ -538,18 +545,18 @@ function renderPregTab() {
     if (!fr.length) { pregFarm = null; return renderPregTab(); }
     $('pregFarms').classList.add('hide'); $('pregDetail').classList.remove('hide');
     const resp = fr[0].resp;
-    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fr[0].farm)} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두${resp ? ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수` : ''}</div>`;
+    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두${resp ? ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수` : ''}</div>`;
     $('pregList').innerHTML = fr.map((r) => `<div class="card frow"><div class="m"><div style="font-weight:700">${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div><div class="mut">${r.date} 수정 · ${r.kpn} · <b>${daysAgo(r.date)}일째</b></div></div>
       <div style="display:flex;gap:6px"><button class="pay" data-preg="Y" data-id="${r.id}">임신</button><button class="x" style="color:var(--mut)" data-preg="N" data-id="${r.id}">공태</button></div></div>`).join('');
     return;
   }
   $('pregFarms').classList.remove('hide'); $('pregDetail').classList.add('hide');
   const g = new Map();
-  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, resp: r.resp, n: 0, first: r.date }; x.n++; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
+  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), resp: r.resp, n: 0, first: r.date }; x.n++; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
   const list = [...g.values()].sort((a, b) => (b.resp - a.resp) || a.first.localeCompare(b.first));
   const respN = list.filter((x) => x.resp).reduce((a, x) => a + x.n, 0);
   $('pregFarms').innerHTML = `<div class="sum" style="margin-bottom:10px"><div><span class="mut">감정 대기</span><b>${rs.length}</b></div><div><span class="mut">책임수정</span><b>${respN}</b></div><div><span class="mut">농가</span><b>${list.length}</b></div></div>` +
-    (list.length ? list.map((x) => `<div class="card frow" data-pfarm="${x.id}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(x.name)} ${x.resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">${x.first} 수정부터 · 가장 오래된 ${daysAgo(x.first)}일째</div></div><b>${x.n}두</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">감정 대기가 없습니다</div>');
+    (list.length ? list.map((x) => `<div class="card frow" data-pfarm="${x.id}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(fl(x.name, x.owner))} ${x.resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">${x.first} 수정부터 · 가장 오래된 ${daysAgo(x.first)}일째</div></div><b>${x.n}두</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">감정 대기가 없습니다</div>');
 }
 $('pregFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-pfarm]'); if (c) { pregFarm = c.dataset.pfarm; renderPregTab(); scrollTo(0, 0); } });
 $('pregBack').addEventListener('click', () => { pregFarm = null; renderPregTab(); });
@@ -566,7 +573,7 @@ function openPay(ids) {
   if (!rs.length) return;
   payTarget = rs.map((r) => r.id);
   const total = rs.reduce((a, r) => a + r.price, 0);
-  $('payTitle').textContent = rs.length === 1 ? `${rs[0].farm} · ${fmtTag(rs[0].tag.slice(0, 3), rs[0].tag.slice(3))}` : `${rs[0].farm} · ${rs.length}건 한꺼번에`;
+  $('payTitle').textContent = rs.length === 1 ? `${fl(rs[0].farm, ownerOf(rs[0].farmId, rs[0].owner))} · ${fmtTag(rs[0].tag.slice(0, 3), rs[0].tag.slice(3))}` : `${fl(rs[0].farm, ownerOf(rs[0].farmId, rs[0].owner))} · ${rs.length}건 한꺼번에`;
   $('payDesc').textContent = rs.length === 1 ? `${rs[0].date} · ${rs[0].kpn} · ${priceLabel(rs[0])}` : `정상 금액 합계 ${won(total)}원`;
   $('payDiscount').value = ''; $('payAmount').value = total; $('payAmount').dataset.total = total;
   $('payBg').classList.remove('hide');
@@ -604,17 +611,17 @@ function renderUnpaid() {
     const fr = rs.filter((r) => r.farmId === unpaidFarm).sort((a, b) => a.date.localeCompare(b.date));
     if (!fr.length) { unpaidFarm = null; return renderUnpaid(); }
     $('unpaidFarms').classList.add('hide'); $('unpaidDetail').classList.remove('hide');
-    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fr[0].farm)}</div><div class="mut">미수 ${fr.length}건 · ${won(fr.reduce((a, r) => a + r.price, 0))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>`;
+    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))}</div><div class="mut">미수 ${fr.length}건 · ${won(fr.reduce((a, r) => a + r.price, 0))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>`;
     $('unpaidList').innerHTML = fr.map(recCard).join('');
     return;
   }
   $('unpaidFarms').classList.remove('hide'); $('unpaidDetail').classList.add('hide');
   const g = new Map();
-  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, n: 0, sum: 0, first: r.date }; x.n++; x.sum += r.price; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
+  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), n: 0, sum: 0, first: r.date }; x.n++; x.sum += r.price; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
   const list = [...g.values()].sort((a, b) => a.first.localeCompare(b.first));
   const tot = list.reduce((a, x) => a + x.sum, 0);
   $('unpaidFarms').innerHTML = `<div class="sum" style="margin-bottom:10px"><div><span class="mut">미수 농가</span><b>${list.length}</b></div><div><span class="mut">미수 합계</span><b>${won(tot)}</b></div></div>` +
-    (list.length ? list.map((x) => `<div class="card frow" data-farm="${x.id}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(x.name)}</div><div class="mut">${x.n}건 · ${x.first}부터</div></div><b>${won(x.sum)}</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">미수가 없습니다</div>');
+    (list.length ? list.map((x) => `<div class="card frow" data-farm="${x.id}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(fl(x.name, x.owner))}</div><div class="mut">${x.n}건 · ${x.first}부터</div></div><b>${won(x.sum)}</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">미수가 없습니다</div>');
 }
 $('unpaidFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-farm]'); if (c) { unpaidFarm = c.dataset.farm; renderUnpaid(); } });
 $('unpaidBack').addEventListener('click', () => { unpaidFarm = null; renderUnpaid(); });
@@ -682,7 +689,7 @@ function renderRecent() {
       const p = pstate(r);
       return `<div class="mut">${r.date} · ${r.kpn} · ${p === null ? '감정 대기' : PLABEL[p] || '과거'}${r.resp ? ' · 책임수정' : ''}</div>`;
     }).join('') || '<div class="mut">수정 이력 없음</div>';
-    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(x.farm)} · ${fmtTag(x.mid, x.nine)}</div>
+    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(x.farm, ownerOf(x.farmId)))} · ${fmtTag(x.mid, x.nine)}</div>
       <div class="mut">${new Date(x.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 선택 ${saved ? '<span class="badge">저장됨</span>' : '<span class="badge wait">미저장</span>'}</div></div>
       <button class="pay" data-ri="${i}">선택</button></div>
       <div style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px">${rows}</div></div>`;
@@ -752,7 +759,7 @@ function recCard(r) {
   return `
     <div class="card rec">
       <div class="m">
-        <div class="t">${esc(r.farm)} · ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div>
+        <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div>
         <div class="mut">${r.date.slice(5)} ${r.time} · ${r.kpn} · ${priceLabel(r)}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">수금 ${won(r.received)}</span>${r.discount ? ' 할인 ' + won(r.discount) : ''} · ${new Date(r.paidAt).toLocaleDateString('ko-KR')}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${PLABEL[p]}</span>` : ''; })()}</div>
