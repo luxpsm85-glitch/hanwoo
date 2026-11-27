@@ -768,6 +768,8 @@ function saveDraft() {
     t: Date.now(), date: $('date').value, farmId: st.farm ? st.farm.id : null,
     cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value, cow: st.cow, cowSire: $('cowSire').value,
     kpn: st.kpn, priceType: st.priceType, memo: $('memo').value,
+    // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
+    tab: curTab, pregFarm, unpaidFarm, listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
   });
 }
 function restoreDraft() {
@@ -785,12 +787,19 @@ function restoreDraft() {
     if (d.kpn) pickKpn(d.kpn);
     if (d.priceType) setSeg('priceType', d.priceType);
     $('memo').value = d.memo || '';
+    // 화면이 꺼지기 전 보고 있던 탭·농가·스크롤 위치로 그대로 되돌림
+    if (d.listDate) $('listDate').value = d.listDate;
+    if (d.pregFarm) pregFarm = d.pregFarm;
+    if (d.unpaidFarm) unpaidFarm = d.unpaidFarm;
+    if (d.tab && d.tab !== 'input') { setActiveTab(d.tab); renderTab(d.tab); }
+    if (d.scrollY) setTimeout(() => scrollTo(0, d.scrollY), 60);
   }
   restoring = false; saveDraft();
 }
 $('memo').addEventListener('input', saveDraft);
 $('date').addEventListener('change', saveDraft);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); });
+addEventListener('pagehide', saveDraft); // 화면 잠금/앱 전환 때 마지막 자리 저장 (일부 폰은 이쪽만 옴)
 
 // ---------- 최근 고른 개체 (5마리) ----------
 function addRecentCow(c) {
@@ -1009,15 +1018,21 @@ addEventListener('online', sync); addEventListener('offline', updateSyncInfo);
 setInterval(sync, 60000);
 
 // ---------- 탭 ----------
-document.querySelector('nav').addEventListener('click', (e) => {
-  const t = e.target.dataset.tab; if (!t) return;
+let curTab = 'input';
+function setActiveTab(t) {
+  curTab = t;
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === t);
   for (const s of ['input', 'list', 'unpaid', 'preg', 'settings']) $('tab-' + s).classList.toggle('hide', s !== t);
-  if (t === 'preg') renderPregTab();
   $('saveBar').classList.toggle('hide', t !== 'input');
-  scrollTo(0, 0);
+}
+function renderTab(t) {
+  if (t === 'preg') renderPregTab();
   if (t === 'list') renderList();
   if (t === 'unpaid') renderUnpaid();
+}
+function showTab(t) { setActiveTab(t); renderTab(t); scrollTo(0, 0); saveDraft(); }
+document.querySelector('nav').addEventListener('click', (e) => {
+  const t = e.target.dataset.tab; if (t) showTab(t);
 });
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 2500); }
@@ -1025,6 +1040,8 @@ function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = '
 // ---------- 시작 ----------
 (async () => {
   initDate(); $('listDate').value = today(); $('sheetUrl').value = LS.get('sheetUrl', ''); $('sheetKey').value = LS.get('sheetKey', '');
+  // 꺼지기 전 보던 탭을 데이터 불러오기 전에 먼저 띄워서 '입력 화면이 깜빡 떴다 바뀌는' 현상 제거
+  { const d0 = LS.get('draft', null); if (d0 && Date.now() - d0.t < DRAFT_MS && d0.tab && d0.tab !== 'input') setActiveTab(d0.tab); }
   setSeg('priceType', '60000');
   const setupNow = await autoSetup();
   if (!isPublic && LS.get('sheetUrl', '')) $('moveCard').classList.remove('hide');
