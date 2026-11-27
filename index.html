@@ -116,6 +116,12 @@
       </div>
     </div>
     <div class="sel" id="cowSel"></div>
+    <div class="hide" id="sireBox" style="margin-top:6px">
+      <div class="row" style="align-items:center">
+        <span class="mut" style="flex:0 0 auto">아비 KPN</span>
+        <input id="cowSire" inputmode="numeric" placeholder="모르면 비워 두세요 (예: 1449)" autocomplete="off">
+      </div>
+    </div>
     <div class="warn" id="dupWarn"></div>
   </div>
 
@@ -281,9 +287,49 @@ async function loadLists() {
     return { farms, semen };
   } catch (e) { return { farms: [], semen: [] }; }
 }
+// ---------- 근친계수 ----------
+// 근친계수(정액 B, 소) = T[B, 아비] + ½·T[B, 외조부] + ¼·T[B, 외증조부] + ⅛·T[B, 외고조부]
+// T는 한우AI 계획교배 계산값(씨수소끼리 표, inb.json). 3대가 있으면 한우AI 등록 값과 거의 같음.
+// 기준(사장님 결정): 3.125% 이상 주황(주의), 6.25% 이상 빨강(경고)
+let INB = null, INB_IDX = new Map();
+// 표는 한우AI 자료라 공개 주소에 두지 않고, 비밀 코드로 잠긴 구글 시트에서 받아 휴대폰에 보관(오프라인 사용)
+async function loadInb() {
+  const use = (t) => { INB = t; INB_IDX = new Map(t.c.map((k, i) => [k, i])); };
+  const cached = LS.get('inb', null);
+  if (cached && cached.c) use(cached);
+  const fresh = !cached || Date.now() - (cached.at || 0) > 7 * 864e5; // 7일마다 새로 받기
+  if (fresh && navigator.onLine && LS.get('sheetUrl', '')) {
+    try { const j = await sheetCall('stashGet', { name: 'inbtable' }); if (j.data) { const t = JSON.parse(j.data); t.at = Date.now(); LS.set('inb', t); use(t); } } catch (e) { /* 다음에 */ }
+  }
+  if (!INB) { try { use(await fetch('inb.json').then((r) => r.json())); } catch (e) { /* PC 미리보기에만 있음 */ } }
+}
+function cowChain() {
+  if (!st.cow) return [];
+  const a = (st.cow.a || []).slice();
+  const s = ($('cowSire').value || '').trim().toUpperCase().replace(/\s/g, '');
+  if (s) a[0] = /^\d+$/.test(s) ? 'KPN' + s : s; // 직접 입력한 아비가 있으면 그걸로
+  return a;
+}
+function inbFor(kpn, a = cowChain()) {
+  if (!INB || !a[0]) return null;
+  const i = INB_IDX.get(kpn);
+  if (i === undefined) { // 표에 없는 정액: 소의 조상과 같은 정액이면 대략값(아비 25%, 외조부 12.5%, 외증조부 6.25%)
+    let s = 0, w = 1; for (const x of a) { if (x === kpn) s += 25 * w; w /= 2; }
+    return s ? { v: s, gens: 0, approx: true } : null;
+  }
+  let s = 0, w = 1, gens = 0;
+  for (const x of a) { const row = x && INB.t[x]; if (row && row[i] >= 0) { s += w * row[i]; gens++; } else if (gens === 0) return null; w /= 2; }
+  return { v: Math.round(s * 100) / 100, gens };
+}
+const inbColor = (v) => (v >= 6.25 ? 'var(--red)' : v >= 3.125 ? '#c27a00' : 'var(--g)');
+const inbText = (r) => (r ? `<b style="color:${inbColor(r.v)}">근친 ${r.v.toFixed(2)}%</b>` : '');
+
 async function loadData() {
   const { farms: f, semen: s } = await loadLists();
+  // 시트에서 받은 소 목록은 짧은 형태 [개체번호12, 마지막수정일, '아비|외조부|…'] → 풀어서 씀
+  for (const x of f) x.cows = (x.cows || []).map((c) => (Array.isArray(c) ? { mid: c[0].slice(0, 3), nine: c[0].slice(3), last: c[1] || '', a: c[2] ? c[2].split('|') : undefined } : c));
   FARMS = f; SEMEN = s;
+  loadInb();
   // 과거 기록: 처음 열 때 한 번 자동으로 넣는다 (같은 id는 건너뜀)
   if (LS.get('histVer', 0) < HIST_VER) {
     try {
@@ -376,7 +422,7 @@ function pickFarm(f, auto = false) {
 function renderCows() {
   const q = $('cowQ').value.replace(/\D/g, '');
   $('cowSel').style.display = 'none'; st.cow = null;
-  $('cowManual').classList.add('hide');
+  $('cowManual').classList.add('hide'); $('sireBox').classList.add('hide');
   if (!st.farm || !q) { $('cowChips').innerHTML = st.farm ? '' : '<span class="mut">농가를 먼저 고르세요</span>'; validate(); return; }
   if (q.length === 9) { pickCow({ mid: $('cowMid').value, nine: q, manual: true }); $('cowChips').innerHTML = ''; return; }
   // 뒤 4자리(검증번호 포함 5자리까지)가 입력한 숫자로 시작하는 소, 최근 수정 순 3마리
@@ -401,8 +447,22 @@ function pickCow(c) {
   st.cow = c;
   addRecentCow(c);
   $('cowSel').style.display = 'block';
-  $('cowSel').innerHTML = `<b>KOR ${fmtTag(c.mid, c.nine)}</b>${c.manual ? ' <span class="badge wait">새 개체</span>' : ` <span class="mut">최근 ${c.last.slice(2)}</span>`}`;
-  checkDup(); validate();
+  const sire = c.a && c.a[0];
+  $('cowSel').innerHTML = `<b>KOR ${fmtTag(c.mid, c.nine)}</b>${c.manual ? ' <span class="badge wait">새 개체</span>' : c.last ? ` <span class="mut">최근 ${c.last.slice(2)}</span>` : ''}${sire ? ` <span class="mut">· 아비 ${sire}</span>` : ''}`;
+  // 아비 KPN을 모르는 소(사 온 소 등)는 직접 입력할 칸을 보여 줌
+  $('cowSire').value = '';
+  $('sireBox').classList.toggle('hide', !!sire);
+  checkDup(); validate(); showInb();
+}
+$('cowSire').addEventListener('input', () => { showInb(); saveDraft(); });
+// 고른 정액의 근친계수를 정액 칸 위에 표시
+function showInb() {
+  if (!st.kpn) return;
+  const r = inbFor(st.kpn);
+  const n = farmKpns().find(([x]) => x === st.kpn);
+  const warn = r && r.v >= 6.25 ? ' ⚠ 근친 경고' : r && r.v >= 3.125 ? ' 주의' : '';
+  $('kpnHint').innerHTML = (r ? inbText(r) + `<span style="color:${inbColor(r.v)}">${warn}</span>` + (r.approx ? ' <span class="mut">(조상과 같은 정액, 대략값)</span>' : r.gens < 3 ? ` <span class="mut">(${r.gens}대 기준)</span>` : '') : st.cow ? '<span class="mut">근친 정보없음</span>' : '') + (n ? ` · 이 농가 ${n[1]}회` : '');
+  if (st.kpn) $('kpnQ').style.borderColor = r ? (r.v >= 6.25 ? 'var(--red)' : r.v >= 3.125 ? '#c27a00' : '') : '';
 }
 function checkDup() {
   const w = $('dupWarn');
@@ -437,7 +497,11 @@ function renderKpn() {
     head = '검색 결과';
   }
   list = list.slice(0, 30);
-  let html = `<div class="head">${head}</div>` + list.map((s) => `<button data-k="${s.kpn}">${s.kpn}<small>${s.note}</small></button>`).join('');
+  const a = cowChain();
+  let html = `<div class="head">${head}${st.cow ? (a[0] ? ' · 근친계수' : ' · 아비 KPN 없음(근친 계산 불가)') : ''}</div>` + list.map((s) => {
+    const r = st.cow ? inbFor(s.kpn, a) : null;
+    return `<button data-k="${s.kpn}"><span>${s.kpn}${r ? ` <small style="color:${inbColor(r.v)};font-weight:700">${r.v.toFixed(2)}%${r.v >= 6.25 ? ' ⚠' : ''}</small>` : ''}</span><small>${s.note}</small></button>`;
+  }).join('');
   if (/^\d{2,4}$/.test(q) && !list.some((s) => s.kpn === 'KPN' + q)) html += `<button data-k="KPN${q}">KPN${q}<small>직접 입력</small></button>`;
   if (!list.length && !/^\d{2,4}$/.test(q)) html += '<div class="head">맞는 정액이 없습니다</div>';
   $('kpnList').innerHTML = html;
@@ -451,8 +515,7 @@ $('kpnList').addEventListener('mousedown', (e) => e.preventDefault()); // 누르
 $('kpnList').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { pickKpn(b.dataset.k); $('kpnQ').blur(); } });
 function pickKpn(k) {
   st.kpn = k; $('kpnQ').value = k; closeKpn();
-  const n = farmKpns().find(([x]) => x === k);
-  $('kpnHint').textContent = n ? `이 농가 ${n[1]}회` : '';
+  showInb();
   validate();
 }
 
@@ -645,7 +708,7 @@ function saveDraft() {
   if (restoring) return;
   LS.set('draft', {
     t: Date.now(), date: $('date').value, farmId: st.farm ? st.farm.id : null,
-    cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value, cow: st.cow,
+    cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value, cow: st.cow, cowSire: $('cowSire').value,
     kpn: st.kpn, priceType: st.priceType, memo: $('memo').value,
   });
 }
@@ -659,7 +722,7 @@ function restoreDraft() {
       $('farmHint').textContent = '입력 중이던 내용';
       $('cowMid').value = d.cowMid || '002'; $('cowNine').value = d.cowNine || '';
       $('cowQ').value = d.cowQ || ''; renderCows();
-      if (d.cow) { pickCow(d.cow); $('cowChips').innerHTML = ''; }
+      if (d.cow) { pickCow(d.cow); $('cowChips').innerHTML = ''; $('cowSire').value = d.cowSire || ''; }
     }
     if (d.kpn) pickKpn(d.kpn);
     if (d.priceType) setSeg('priceType', d.priceType);
@@ -722,6 +785,7 @@ $('saveBtn').addEventListener('click', () => {
     farmId: st.farm.id, farm: st.farm.name, owner: st.farm.owner || '',
     tag: st.cow.mid + st.cow.nine, newCow: !!st.cow.manual,
     kpn: st.kpn, kpnGb: '1', // 한우AI에는 항상 수정사용으로 등록
+    inb: (inbFor(st.kpn) || {}).v ?? null, inbGens: (inbFor(st.kpn) || {}).gens || 0, sireIn: $('cowSire').value.trim() || null, // 현장 근친 추정값
     resp, preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
     memo: $('memo').value.trim(),
     over3: daysAgo(d) > 3, synced: false,
