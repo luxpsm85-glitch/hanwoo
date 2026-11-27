@@ -604,12 +604,13 @@ function renderPregTab() {
   const all = records(); refreshLater(all);
   const rs = all.filter((r) => pstate(r) === null);
   if (pregFarm) {
-    const fr = rs.filter((r) => r.farmId === pregFarm).sort((a, b) => a.date.localeCompare(b.date));
+    const fr = pregListOf(rs, pregFarm);
     if (!fr.length) { pregFarm = null; return renderPregTab(); }
     $('pregFarms').classList.add('hide'); $('pregDetail').classList.remove('hide');
-    const resp = fr[0].resp;
-    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두${resp ? ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수` : ''}</div>`;
-    $('pregList').innerHTML = fr.map((r) => `<div class="card frow"><div class="m"><div style="font-weight:700">${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div><div class="mut">${r.date} 수정 · ${r.kpn} · <b>${daysAgo(r.date)}일째</b></div></div>
+    const resp = fr[0].resp, rd = cowRounds(all);
+    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두 · 최근 수정일 순${resp ? ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수` : ''}</div>
+      <div class="row" style="margin-top:10px"><button class="btn1" data-pcopy="1">📋 감정리스트 복사</button>${navigator.share ? '<button class="btn2" data-pshare="1">카톡·문자 보내기</button>' : ''}</div>`;
+    $('pregList').innerHTML = fr.map((r) => `<div class="card frow"><div class="m"><div style="font-weight:700">${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} <span class="badge">${rd.get(r.id) || 1}회차</span></div><div class="mut">${r.date} 수정 · ${kpnName(r.kpn)}${r.dupKpn ? ' 외 ' + r.dupKpn.map(kpnName).join(', ') : ''} · <b>${daysAgo(r.date)}일째</b></div></div>
       <div style="display:flex;gap:6px"><button class="pay" data-preg="Y" data-id="${r.id}">임신</button><button class="x" style="color:var(--mut)" data-preg="N" data-id="${r.id}">공태</button></div></div>`).join('');
     return;
   }
@@ -623,6 +624,63 @@ function renderPregTab() {
 }
 $('pregFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-pfarm]'); if (c) { pregFarm = c.dataset.pfarm; renderPregTab(); scrollTo(0, 0); } });
 $('pregBack').addEventListener('click', () => { pregFarm = null; renderPregTab(); });
+// ---------- 감정리스트 (카톡·문자 복붙용) ----------
+// 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
+//  · 3일 안에 다시 한 수정은 같은 발정(같은 회차)
+//  · 임신(Y) 확인 뒤나 200일 넘게 비었으면 분만한 것으로 보고 1회차부터 다시
+const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
+function cowRounds(all) {
+  const by = new Map(), out = new Map();
+  for (const r of all) { if (!by.has(r.tag)) by.set(r.tag, []); by.get(r.tag).push(r); }
+  for (const rs of by.values()) {
+    rs.sort((a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || '')));
+    let n = 0, prev = null;
+    for (const r of rs) {
+      const gap = prev ? Math.round((new Date(r.date) - new Date(prev.date)) / 864e5) : null;
+      if (!prev || prev.preg === 'Y' || gap > 200) n = 1; else if (gap > 3) n++;
+      out.set(r.id, n); prev = r;
+    }
+  }
+  return out;
+}
+// 한 농가의 감정 대기: 같은 소는 가장 최근 수정 1건만, 최근 수정일 순
+function pregListOf(rs, farmId) {
+  const m = new Map();
+  const fr = rs.filter((r) => r.farmId === farmId).sort((a, b) => b.date.localeCompare(a.date) || String(b.created || '').localeCompare(String(a.created || '')));
+  for (const r of fr) {
+    const k = m.get(r.tag);
+    if (!k) m.set(r.tag, { ...r });
+    else if (r.kpn !== k.kpn && !(k.dupKpn || []).includes(r.kpn)) k.dupKpn = [...(k.dupKpn || []), r.kpn]; // 같은 날 두 번 수정
+  }
+  return [...m.values()];
+}
+function pregText(farmId) {
+  const all = records(); refreshLater(all);
+  const fr = pregListOf(all.filter((r) => pstate(r) === null), farmId);
+  if (!fr.length) return '';
+  const rd = cowRounds(all), t = today();
+  const lines = fr.map((r, i) => {
+    const n = r.tag.slice(3);
+    return `${i + 1}. ${n.slice(4, 8)} (${fmtTag(r.tag.slice(0, 3), n)})\n   ${rd.get(r.id) || 1}회차 · ${kpnName(r.kpn)}${r.dupKpn ? '+' + r.dupKpn.map(kpnName).join('+') : ''} · ${r.date} 수정 (${daysAgo(r.date)}일)`;
+  });
+  return `[${fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner))}] 임신감정 리스트\n${t.slice(5).replace('-', '/')} 기준 · ${fr.length}두 · 최근 수정일 순\n\n${lines.join('\n')}`;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* 아래 방법으로 */ }
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove(); return ok;
+}
+$('pregHead').addEventListener('click', async (e) => {
+  const text = pregText(pregFarm); if (!text) return;
+  if (e.target.closest('[data-pcopy]')) {
+    if (await copyText(text)) toast('복사됨 · 카톡/문자 창에 길게 눌러 붙여넣기');
+    else prompt('아래 글을 길게 눌러 복사하세요', text);
+  } else if (e.target.closest('[data-pshare]')) {
+    try { await navigator.share({ text }); } catch (err) { /* 취소 */ }
+  }
+});
 $('pregList').addEventListener('click', (e) => { const b = e.target.closest('[data-preg]'); if (b) setPreg(b.dataset.id, b.dataset.preg); });
 // 감정대기 농가 검색: 대기 있는 농가만
 farmSearch('pregSearch', 'pregSearchList', () => {
