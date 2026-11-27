@@ -258,6 +258,7 @@ const LS = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
 };
+const localDay = (iso) => { const d = new Date(iso); if (isNaN(d)) return String(iso).slice(0, 10); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const daysAgo = (s) => Math.round((new Date(today()) - new Date(s)) / 864e5);
 const fmtTag = (mid, nine) => `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
@@ -370,10 +371,12 @@ function setSeg(id, v) {
 }
 for (const id of ['priceType'])
   $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setSeg(id, b.dataset.v); });
+const farmKey = (f) => `${f.id}|${f.name}`; // 목록을 다시 만들어 농가 번호가 바뀌어도 다른 농가와 섞이지 않게 이름까지
 const defaultPrice = () => {
   const r = st.farm && RESP_NAMES.includes(st.farm.name);
-  setSeg('priceType', r ? 'R' : '60000');
-  $('priceHint').textContent = r ? '책임수정 농가' : '';
+  const last = !r && st.farm ? LS.get('farmPrice', {})[farmKey(st.farm)] : null; // 그 농가에서 마지막에 고른 단가
+  setSeg('priceType', r ? 'R' : last || '60000');
+  $('priceHint').textContent = r ? '책임수정 농가' : last === '50000' ? '지난번 단가 50,000' : '';
 };
 
 // ---------- GPS ----------
@@ -699,12 +702,19 @@ function openPay(ids) {
   $('payDiscount').value = ''; $('payAmount').value = total; $('payAmount').dataset.total = total;
   $('payBg').classList.remove('hide');
 }
-$('payDiscount').addEventListener('input', () => { $('payAmount').value = Math.max(+$('payAmount').dataset.total - (Number($('payDiscount').value) || 0), 0); });
-$('payAmount').addEventListener('input', () => { $('payDiscount').value = Math.max(+$('payAmount').dataset.total - (Number($('payAmount').value) || 0), 0) || ''; });
+// 금액 칸: '50,000원'·'-5000' 같은 입력도 숫자만 골라 읽음 (음수 없음)
+const numIn = (v) => Number(String(v || '').replace(/[^0-9]/g, '')) || 0;
+$('payDiscount').addEventListener('input', () => { $('payAmount').value = Math.max(+$('payAmount').dataset.total - numIn($('payDiscount').value), 0); });
+$('payAmount').addEventListener('input', () => { const a = $('payAmount').value; $('payDiscount').value = String(a).trim() === '' ? '' : Math.max(+$('payAmount').dataset.total - numIn(a), 0) || ''; });
 $('payCancel').addEventListener('click', () => $('payBg').classList.add('hide'));
 $('payBg').addEventListener('click', (e) => { if (e.target === $('payBg')) $('payBg').classList.add('hide'); });
 $('payOk').addEventListener('click', () => {
-  const totalDisc = Number($('payDiscount').value) || 0, now = new Date().toISOString();
+  const total = +$('payAmount').dataset.total, now = new Date().toISOString();
+  let totalDisc = numIn($('payDiscount').value);
+  const amt = numIn($('payAmount').value);
+  if (totalDisc >= total && total > 0 && !confirm(`할인 ${won(totalDisc)}원이 청구액 ${won(total)}원 이상입니다.\n받은 돈 0원으로 수금 완료할까요?`)) return;
+  if (amt > total && !confirm(`받은 금액 ${won(amt)}원이 청구액 ${won(total)}원보다 많습니다.\n청구액 ${won(total)}원으로 기록할까요?`)) return;
+  totalDisc = Math.min(totalDisc, total);
   // 여러 건이면 할인을 앞에서부터 나눠 적용
   let left = totalDisc;
   saveRecords(records().map((r) => {
@@ -864,6 +874,7 @@ $('saveBtn').addEventListener('click', () => {
     g.lat = (g.lat * g.n + pos.lat) / (g.n + 1); g.lng = (g.lng * g.n + pos.lng) / (g.n + 1); g.n = Math.min(g.n + 1, 20);
     geo[r.farmId] = g; LS.set('farmGeo', geo); Object.assign(st.farm, g);
   }
+  if (!resp) { const fp = LS.get('farmPrice', {}); fp[farmKey(st.farm)] = st.priceType; LS.set('farmPrice', fp); }
   LS.set('recentFarms', [r.farmId, ...LS.get('recentFarms', []).filter((x) => x !== r.farmId)].slice(0, 10));
   const fk = LS.get('farmKpn', {}); fk[r.farmId] = fk[r.farmId] || {}; fk[r.farmId][r.kpn] = (fk[r.farmId][r.kpn] || 0) + 1; LS.set('farmKpn', fk);
   if (st.cow.manual) { st.farm.cows.unshift({ mid: st.cow.mid, nine: st.cow.nine, last: d }); }
@@ -871,7 +882,7 @@ $('saveBtn').addEventListener('click', () => {
   // 다음 소 입력 준비 (농가·정액·날짜는 유지)
   $('cowQ').value = ''; $('cowNine').value = ''; $('memo').value = '';
   st.cow = null; $('cowSel').style.display = 'none'; $('dupWarn').style.display = 'none';
-  defaultPrice(); // 단가는 다시 기본값(책임수정 농가면 책임수정, 아니면 60,000)
+  defaultPrice(); // 단가: 책임수정 농가면 책임수정, 아니면 그 농가에서 마지막에 고른 단가(없으면 60,000)
   renderCows(); validate(); renderList(); sync();
   $('cowQ').focus();
 });
@@ -882,7 +893,8 @@ function renderList() {
   const all = records(); refreshLater(all);
   const rs = all.filter((r) => r.date === d).sort((a, b) => b.created.localeCompare(a.created));
   $('sCnt').textContent = rs.length;
-  $('sRecv').textContent = won(rs.reduce((a, r) => a + (r.received || 0), 0));
+  // 수금 = 그날 [수금 확인]한 돈 (수정한 날이 아니라 돈 받은 날 기준)
+  $('sRecv').textContent = won(all.reduce((a, r) => a + (r.paid && r.paidAt && localDay(r.paidAt) === d ? r.received || 0 : 0), 0));
   $('sCredit').textContent = won(rs.reduce((a, r) => a + due(r), 0));
   $('list').innerHTML = rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>';
 }
@@ -919,7 +931,7 @@ $('list').addEventListener('click', recClick);
 $('unpaidList').addEventListener('click', recClick);
 
 // ---------- 전송 (구글 시트) ----------
-let syncing = false;
+let syncing = false, syncGen = 0; // syncGen: 시트로 보낸 횟수 (시트 받는 도중 보냈는지 확인용)
 // 전송 대기 기록을 300건씩 시트로 보냄. 보내는 동안 바뀐 기록은 다음 번에 다시 보냄.
 async function sync() {
   updateSyncInfo();
@@ -933,6 +945,7 @@ async function sync() {
       const j = await sheetCall('upsert', { records: pending });
       const ok = new Set(j.saved);
       saveRecords(records().map((r) => (ok.has(r.id) && sent.get(r.id) === JSON.stringify(r) ? { ...r, synced: true } : r)));
+      syncGen++;
       LS.set('lastSync', new Date().toISOString());
       updateSyncInfo();
     }
@@ -961,12 +974,24 @@ $('sheetTest').addEventListener('click', async () => {
 async function pullRecords() {
   $('sheetMsg').textContent = '받는 중…';
   try {
+    const gen0 = syncing ? -1 : syncGen;
     const j = await sheetCall('records');
     const all = records(), have = new Set(all.map((r) => r.id));
+    const fresh = !syncing && gen0 === syncGen; // 받는 사이에 이 폰이 시트로 보낸 게 있으면 받은 내용이 옛것일 수 있어 덮어쓰지 않음
     const add = j.records.filter((r) => !have.has(r.id));
-    saveRecords([...add, ...all]);
+    // 이미 있는 기록: 이 폰에 안 보낸 변경이 없으면 시트(다른 폰이 바꾼 수금·감정·메모)를 따름
+    const MERGE = ['preg', 'pregAt', 'price', 'paid', 'discount', 'received', 'paidAt', 'memo'];
+    const norm = (v) => (v === undefined || v === '' ? null : v);
+    const byId = new Map(j.records.map((r) => [r.id, r]));
+    let upd = 0;
+    const merged = all.map((r) => {
+      const s = byId.get(r.id);
+      if (!fresh || !s || !r.synced || s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return r;
+      upd++; const o = { ...r }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]); return o;
+    });
+    saveRecords([...add, ...merged]);
     LS.set('histVer', HIST_VER);
-    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음`;
+    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo();
     return add.length;
   } catch (e) { $('sheetMsg').textContent = '받기 실패: ' + e.message; return -1; }
