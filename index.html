@@ -15,7 +15,7 @@
   #net { font-size:13px; padding:3px 8px; border-radius:10px; background:rgba(255,255,255,.18); }
   .bottom { position:fixed; left:0; right:0; bottom:0; z-index:6; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   nav { display:flex; max-width:560px; margin:0 auto; }
-  nav button { flex:1; border:0; background:none; padding:11px 0 12px; font-size:15px; white-space:nowrap; color:var(--mut); border-top:3px solid transparent; }
+  nav button { flex:1; min-width:0; min-height:52px; border:0; background:none; padding:11px 0 12px; font-size:14px; white-space:nowrap; color:var(--mut); border-top:3px solid transparent; }
   nav button.on { color:var(--g); border-color:var(--g); font-weight:700; }
   main { padding:8px 12px 140px; max-width:560px; margin:0 auto; }
   .daterow { display:flex; align-items:center; gap:8px; margin:2px 2px 6px; font-size:14px; }
@@ -82,6 +82,22 @@
   .frow { display:flex; align-items:center; gap:10px; }
   .frow .m { flex:1; }
   button { font-family:inherit; cursor:pointer; }
+  .schedule-date { font-size:24px; margin:14px 0; }
+  .schedule-nav { display:flex; gap:6px; align-items:center; }
+  .schedule-nav button { min-height:48px; padding:10px; flex-shrink:0; }
+  .schedule-nav input { min-width:0; flex:1; }
+  .schedule-zone { min-height:84px; padding:6px; border:2px dashed var(--line); border-radius:10px; }
+  .schedule-zone.over { border-color:var(--g); background:var(--g2); }
+  .schedule-item { display:flex; gap:6px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 6px; margin:4px 0; }
+  .schedule-body { flex:1; min-width:0; }
+  .schedule-text { overflow-wrap:anywhere; margin-bottom:6px; }
+  .schedule-item.done .schedule-text { color:var(--mut); text-decoration:line-through; opacity:.6; }
+  .schedule-actions { display:flex; gap:6px; }
+  .schedule-actions button { min-height:44px; min-width:48px; }
+  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; min-width:44px; min-height:64px; font-size:26px; cursor:grab; }
+  .schedule-item.dragging { opacity:.35; }
+  .schedule-drop { height:8px; background:var(--g); border-radius:4px; margin:6px 0; pointer-events:none; }
+  body.schedule-drag { user-select:none; -webkit-user-select:none; cursor:grabbing; }
 </style>
 </head>
 <body>
@@ -208,6 +224,28 @@
     <div id="dataInfo" class="mut"></div>
   </div>
 </section>
+<!-- 일정 -->
+<section id="tab-schedule" class="hide">
+  <div class="schedule-nav">
+    <button class="btn2" id="scheduleToday">오늘</button>
+    <button class="btn2" id="scheduleTomorrow">내일</button>
+    <input type="date" id="scheduleDate" aria-label="일정 날짜선택">
+  </div>
+  <h2 class="schedule-date" id="scheduleTitle"></h2>
+  <form class="card" id="scheduleForm">
+    <label class="lbl" for="scheduleAddDate">일정 날짜</label>
+    <input type="date" id="scheduleAddDate" required>
+    <div class="seg" id="scheduleHalf" style="margin:10px 0" aria-label="오전 또는 오후">
+      <button type="button" data-half="am" class="on" aria-pressed="true">오전</button>
+      <button type="button" data-half="pm" aria-pressed="false">오후</button>
+    </div>
+    <label class="lbl" for="scheduleText">세부내용</label>
+    <input id="scheduleText" placeholder="농가명, 개체번호, 점심 약속 등" required autocomplete="off">
+    <button class="btn1" style="width:100%;margin-top:10px">일정 저장</button>
+  </form>
+  <p class="mut">≡ 손잡이를 끌어 순서나 오전·오후를 바꾸세요.</p>
+  <div id="scheduleList"></div>
+</section>
 </main>
 
 <div class="bottom">
@@ -217,6 +255,7 @@
     <button data-tab="preg">감정대기</button>
     <button data-tab="unpaid">미수</button>
     <button data-tab="list">기록</button>
+    <button data-tab="schedule">일정</button>
     <button data-tab="input" class="on">입력</button>
   </nav>
 </div>
@@ -774,6 +813,126 @@ $('unpaidHead').addEventListener('click', (e) => { if (e.target.closest('[data-p
 // ---------- 저장 ----------
 function validate() { $('saveBtn').disabled = !(st.farm && st.cow && st.kpn && $('date').value); saveDraft(); }
 
+// ---------- 일정 (시트 전송 없이 휴대폰에 저장) ----------
+let scheduleHalf = 'am', scheduleDrag = null;
+const schedules = () => LS.get('schedule', []);
+const scheduleSorted = (all, date, half) => all.filter((r) => r.date === date && r.half === half).sort((a, b) => a.order - b.order || String(a.created).localeCompare(String(b.created)));
+function setScheduleHalf(half) {
+  scheduleHalf = half === 'pm' ? 'pm' : 'am';
+  for (const b of $('scheduleHalf').children) { b.classList.toggle('on', b.dataset.half === scheduleHalf); b.setAttribute('aria-pressed', String(b.dataset.half === scheduleHalf)); }
+}
+function selectScheduleDate(date) {
+  if (!date) return;
+  $('scheduleDate').value = date; $('scheduleAddDate').value = date;
+  renderSchedule(); saveDraft();
+}
+function renderSchedule() {
+  const date = $('scheduleDate').value || today();
+  $('scheduleDate').value = date;
+  if (!$('scheduleAddDate').value) $('scheduleAddDate').value = date;
+  $('scheduleTitle').textContent = `${date} ${new Date(date + 'T12:00:00').toLocaleDateString('ko-KR', { weekday: 'long' })}`;
+  const all = schedules();
+  $('scheduleList').innerHTML = ['am', 'pm'].map((half) => {
+    const rows = scheduleSorted(all, date, half);
+    return `<h3>${half === 'am' ? '오전' : '오후'} ${rows.length}건</h3><div class="schedule-zone" data-half="${half}">${rows.map((r) => `<div class="schedule-item${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
+      <button type="button" class="chip schedule-handle" aria-label="일정 순서 이동" title="끌어서 이동">≡</button>
+      <div class="schedule-body"><div class="schedule-text">${esc(r.text)}</div><div class="schedule-actions">
+        <button class="chip" data-action="done" aria-pressed="${!!r.done}">${r.done ? '완료 취소' : '완료'}</button>
+        <button class="chip" data-action="input">입력</button><button class="x" data-action="delete">삭제</button>
+      </div></div></div>`).join('') || '<div class="mut" style="padding:18px 6px">일정 없음 · 여기에 놓으세요</div>'}</div>`;
+  }).join('');
+}
+$('scheduleToday').onclick = () => selectScheduleDate(today());
+$('scheduleTomorrow').onclick = () => { const d = new Date(); d.setDate(d.getDate() + 1); selectScheduleDate(localDay(d)); };
+$('scheduleDate').onchange = () => selectScheduleDate($('scheduleDate').value || today());
+$('scheduleHalf').onclick = (e) => { const b = e.target.closest('[data-half]'); if (b) { setScheduleHalf(b.dataset.half); saveDraft(); } };
+$('scheduleText').addEventListener('input', saveDraft);
+$('scheduleAddDate').addEventListener('change', saveDraft);
+$('scheduleForm').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('scheduleText').value.trim(), date = $('scheduleAddDate').value;
+  if (!text || !date) return;
+  const all = schedules(), rows = scheduleSorted(all, date, scheduleHalf);
+  all.push({ id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`, date, half: scheduleHalf, text, done: false, order: rows.length ? Math.max(...rows.map((r) => r.order)) + 1 : 0, created: new Date().toISOString() });
+  LS.set('schedule', all); $('scheduleText').value = ''; selectScheduleDate(date); toast('일정을 저장했습니다');
+};
+$('scheduleList').onclick = (e) => {
+  const b = e.target.closest('[data-action]'), row = b && b.closest('[data-id]');
+  if (!row || scheduleDrag) return;
+  const all = schedules(), r = all.find((x) => x.id === row.dataset.id);
+  if (!r) return;
+  if (b.dataset.action === 'input') {
+    const f = FARMS.find((x) => x.name === r.text.trim().split(/\s+/)[0]);
+    showTab('input'); if (f) { pickFarm(f, false); $('farmHint').textContent = '일정에서 선택'; } return;
+  }
+  if (b.dataset.action === 'done') r.done = !r.done;
+  else { if (!confirm('이 일정을 삭제할까요?')) return; all.splice(all.indexOf(r), 1); }
+  LS.set('schedule', all); renderSchedule(); saveDraft();
+};
+// 손잡이는 처음부터 touch-action:none. 나머지 영역에서는 평소처럼 스크롤한다.
+function placeScheduleDrop() {
+  const d = scheduleDrag;
+  if (!d) return;
+  const hit = document.elementFromPoint(d.x, d.y), zone = hit && hit.closest('.schedule-zone');
+  document.querySelectorAll('.schedule-zone.over').forEach((z) => z.classList.remove('over'));
+  d.zone = zone; d.before = null;
+  if (!zone) { d.marker.remove(); return; }
+  zone.classList.add('over');
+  const before = [...zone.querySelectorAll('.schedule-item')].find((row) => row !== d.row && d.y < row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2);
+  d.before = before ? before.dataset.id : null;
+  zone.insertBefore(d.marker, before || null);
+}
+function scheduleDragFrame() {
+  const d = scheduleDrag;
+  if (!d) return;
+  // 긴 목록에서는 가장자리에서만 자동 이동. 손가락의 기본 페이지 스크롤은 차단한다.
+  const bottom = innerHeight - document.querySelector('.bottom').getBoundingClientRect().height;
+  if (d.y < 90) scrollBy(0, -8);
+  else if (d.y > bottom - 45) scrollBy(0, 8);
+  placeScheduleDrop(); d.frame = requestAnimationFrame(scheduleDragFrame);
+}
+function finishScheduleDrag(commit) {
+  const d = scheduleDrag;
+  if (!d) return;
+  scheduleDrag = null; cancelAnimationFrame(d.frame);
+  d.row.classList.remove('dragging'); d.marker.remove(); document.body.classList.remove('schedule-drag');
+  document.querySelectorAll('.schedule-zone.over').forEach((z) => z.classList.remove('over'));
+  if (d.handle.hasPointerCapture(d.pointer)) d.handle.releasePointerCapture(d.pointer);
+  if (commit && d.zone) {
+    const all = schedules(), r = all.find((x) => x.id === d.row.dataset.id);
+    if (r) {
+      const oldHalf = r.half, half = d.zone.dataset.half;
+      const rows = scheduleSorted(all, r.date, half).filter((x) => x.id !== r.id);
+      const at = rows.findIndex((x) => x.id === d.before);
+      rows.splice(at < 0 ? rows.length : at, 0, r); r.half = half;
+      rows.forEach((x, i) => { x.order = i; });
+      if (oldHalf !== half) scheduleSorted(all, r.date, oldHalf).forEach((x, i) => { x.order = i; });
+      LS.set('schedule', all);
+    }
+  }
+  renderSchedule(); saveDraft();
+}
+$('scheduleList').addEventListener('pointerdown', (e) => {
+  const handle = e.target.closest('.schedule-handle');
+  if (!handle || !e.isPrimary || e.button !== 0 || scheduleDrag) return;
+  e.preventDefault();
+  const row = handle.closest('.schedule-item'), marker = document.createElement('div'); marker.className = 'schedule-drop';
+  scheduleDrag = { row, handle, marker, pointer: e.pointerId, x: e.clientX, y: e.clientY, zone: null, before: null };
+  handle.setPointerCapture(e.pointerId); row.classList.add('dragging'); document.body.classList.add('schedule-drag');
+  placeScheduleDrop(); scheduleDrag.frame = requestAnimationFrame(scheduleDragFrame);
+});
+$('scheduleList').addEventListener('pointermove', (e) => {
+  if (!scheduleDrag || e.pointerId !== scheduleDrag.pointer) return;
+  e.preventDefault(); scheduleDrag.x = e.clientX; scheduleDrag.y = e.clientY; placeScheduleDrop();
+});
+$('scheduleList').addEventListener('pointerup', (e) => { if (scheduleDrag && e.pointerId === scheduleDrag.pointer) { scheduleDrag.x = e.clientX; scheduleDrag.y = e.clientY; placeScheduleDrop(); finishScheduleDrag(true); } });
+$('scheduleList').addEventListener('pointercancel', () => finishScheduleDrag(false));
+$('scheduleList').addEventListener('lostpointercapture', () => finishScheduleDrag(false));
+$('scheduleList').addEventListener('contextmenu', (e) => { if (e.target.closest('.schedule-handle')) e.preventDefault(); });
+addEventListener('blur', () => finishScheduleDrag(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') finishScheduleDrag(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) finishScheduleDrag(false); });
+
 // ---------- 입력 중 내용 임시 저장 ----------
 // 휴대폰 화면이 꺼졌다 켜지면 크롬이 앱을 새로 불러오면서 입력이 지워지므로,
 // 바뀔 때마다 휴대폰에 저장해 두고 2시간 안에 다시 열면 그대로 복구한다.
@@ -787,6 +946,7 @@ function saveDraft() {
     kpn: st.kpn, priceType: st.priceType, memo: $('memo').value,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
     tab: curTab, pregFarm, unpaidFarm, listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
+    tabScroll, scheduleDate: $('scheduleDate').value, scheduleAddDate: $('scheduleAddDate').value, scheduleHalf, scheduleText: $('scheduleText').value,
   });
 }
 function restoreDraft() {
@@ -808,6 +968,10 @@ function restoreDraft() {
     if (d.listDate) $('listDate').value = d.listDate;
     if (d.pregFarm) pregFarm = d.pregFarm;
     if (d.unpaidFarm) unpaidFarm = d.unpaidFarm;
+    if (d.tabScroll) Object.assign(tabScroll, d.tabScroll);
+    if (d.scheduleDate) $('scheduleDate').value = d.scheduleDate;
+    $('scheduleAddDate').value = d.scheduleAddDate || d.scheduleDate || today();
+    $('scheduleText').value = d.scheduleText || ''; setScheduleHalf(d.scheduleHalf);
     if (d.tab && d.tab !== 'input') { setActiveTab(d.tab); renderTab(d.tab); }
     if (d.scrollY) setTimeout(() => scrollTo(0, d.scrollY), 60);
   }
@@ -1090,18 +1254,20 @@ setInterval(sync, 60000);
 
 // ---------- 탭 ----------
 let curTab = 'input';
+const tabScroll = {};
 function setActiveTab(t) {
   curTab = t;
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === t);
-  for (const s of ['input', 'list', 'unpaid', 'preg', 'settings']) $('tab-' + s).classList.toggle('hide', s !== t);
+  for (const s of ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule']) $('tab-' + s).classList.toggle('hide', s !== t);
   $('saveBar').classList.toggle('hide', t !== 'input');
 }
 function renderTab(t) {
+  if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
   if (t === 'list') renderList();
   if (t === 'unpaid') renderUnpaid();
 }
-function showTab(t) { setActiveTab(t); renderTab(t); scrollTo(0, 0); saveDraft(); }
+function showTab(t) { finishScheduleDrag(false); tabScroll[curTab] = window.scrollY; setActiveTab(t); renderTab(t); scrollTo(0, tabScroll[t] || 0); saveDraft(); }
 document.querySelector('nav').addEventListener('click', (e) => {
   const t = e.target.dataset.tab; if (t) showTab(t);
 });
