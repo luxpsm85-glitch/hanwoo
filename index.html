@@ -1450,14 +1450,18 @@ async function backupNow() {
       const snap = backupSnapshot(); if (!snap) break;
       const text = JSON.stringify(snap);
       const hash = text.length + ':' + [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
-      if (LS.get('bkHash', '') === hash) break;
-      const j = await sheetCall('backupPut', { ver: APP_VER, data: text });
+      if (bkLastHash === hash || LS.get('bkHash', '') === hash) break;
+      let tm; // 시트가 답하지 않아도 백업이 멈춰 있지 않게 30초 제한
+      const j = await Promise.race([sheetCall('backupPut', { ver: APP_VER, data: text }),
+        new Promise((_, rej) => { tm = setTimeout(() => rej(new Error('시트 응답 없음')), 30000); })]).finally(() => clearTimeout(tm));
       if (bkHold) break;
-      LS.set('bkHash', hash); bkMsg('마지막 백업 ' + new Date(j.at).toLocaleString('ko-KR'));
+      bkLastHash = hash; LS.set('bkHash', hash); bkMsg('마지막 백업 ' + new Date(j.at).toLocaleString('ko-KR')); // 저장 실패해도 메모리 값으로 같은 사본 반복 전송을 막음
     }
   } catch (e) { bkMsg(bkNoScript(e) || '백업 대기 중: ' + e.message + ' (다시 시도합니다)'); }
-  bkBusy = false;
+  finally { bkBusy = false; }
 }
+let bkLastHash = '';
+setTimeout(() => { if (bkHold) bkMsg('자동 백업이 멈춰 있습니다 (지난 되살리기가 일부만 저장됨). [백업에서 되살리기]를 다시 하면 풀립니다'); }, 0);
 addEventListener('online', backupSoon); setInterval(backupNow, 60000); setTimeout(backupSoon, 0); // 연결 복귀·주기·앱 열 때
 // 백업 → 이 폰에 없는 것만 채움. 돈 합계(received·discount·paid)는 절대 바꾸지 않음
 function applyBackup(b) {
