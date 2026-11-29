@@ -76,6 +76,8 @@
   .btn1, .btn2 { font-size:17px; padding:13px; border-radius:10px; border:1px solid var(--g); }
   .btn1 { background:var(--g); color:#fff; font-weight:700; }
   .btn2 { background:#fff; color:var(--g); }
+  .unpaid-send { display:flex; justify-content:flex-end; gap:4px; margin-top:10px; }
+  .unpaid-send button { min-height:48px; font-size:16px; padding:10px 4px; white-space:nowrap; }
   .pay { border:1px solid var(--g); background:#fff; color:var(--g); border-radius:8px; padding:6px 10px; font-size:14px; font-weight:700; }
   .badge.paid { background:var(--g); color:#fff; }
   .badge.due { background:#fde8e6; color:var(--red); }
@@ -214,6 +216,10 @@
 
 <!-- 설정 -->
 <section id="tab-settings" class="hide">
+  <div class="card">
+    <label for="payAccount" style="display:block;font-size:16px;font-weight:700;margin-bottom:8px">입금 계좌 문구</label>
+    <input id="payAccount" placeholder="농협 000-0000-0000-00 예금주 홍길동">
+  </div>
   <div class="card">
     <div class="lbl"><span>전송 상태</span></div>
     <div id="syncInfo" class="mut"></div>
@@ -916,6 +922,12 @@ function undoPay(id) {
 
 // ---------- 농가별 미수 ----------
 let unpaidFarm = null;
+function unpaidText(farmId) {
+  const fr = records().filter((r) => due(r) > 0 && r.farmId === farmId).sort((a, b) => a.date.localeCompare(b.date));
+  if (!fr.length) return '';
+  const lines = fr.map((r) => `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${r.resp ? ' 책임수정' : ''} ${won(due(r))}원${r.received > 0 ? '(잔액)' : ''}`);
+  return `[${fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner))}] 미수 내역\n${lines.join('\n')}\n합계 ${fr.length}건 ${won(fr.reduce((a, r) => a + due(r), 0))}원\n입금 부탁드립니다.\n${LS.get('payAccount', '')}`;
+}
 function renderUnpaid() {
   const all = records(); refreshLater(all);
   const rs = all.filter((r) => due(r) > 0);
@@ -923,7 +935,8 @@ function renderUnpaid() {
     const fr = rs.filter((r) => r.farmId === unpaidFarm).sort((a, b) => a.date.localeCompare(b.date));
     if (!fr.length) { unpaidFarm = null; return renderUnpaid(); }
     $('unpaidFarms').classList.add('hide'); $('unpaidDetail').classList.remove('hide');
-    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))}</div><div class="mut">미수 ${fr.length}건 · ${won(fr.reduce((a, r) => a + due(r), 0))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>`;
+    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))}</div><div class="mut">미수 ${fr.length}건 · ${won(fr.reduce((a, r) => a + due(r), 0))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>
+      <div class="unpaid-send"><button class="btn2" data-ucopy="1">복사</button><button class="btn2" data-ushare="1">카톡으로 보내기</button><button class="btn1" data-usms="1">문자로 보내기</button></div>`;
     $('unpaidList').innerHTML = fr.map(recCard).join('');
     return;
   }
@@ -943,7 +956,22 @@ farmSearch('unpaidSearch', 'unpaidSearchList', () => {
   for (const r of records()) if (due(r) > 0) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, sum: 0 }; x.n++; x.sum += due(r); g.set(r.farmId, x); }
   return [...g.values()].sort((a, b) => b.sum - a.sum).map((x) => ({ ...x, meta: `${x.n}건 ${won(x.sum)}` }));
 }, (id) => { unpaidFarm = id; renderUnpaid(); });
-$('unpaidHead').addEventListener('click', (e) => { if (e.target.closest('[data-payall]')) openPay(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => r.id)); });
+$('unpaidHead').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-payall]')) return openPay(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => r.id));
+  const b = e.target.closest('[data-ucopy], [data-ushare], [data-usms]'); if (!b) return;
+  if (!LS.get('payAccount', '').trim()) return toast('설정에서 입금 계좌를 넣어 주세요');
+  const text = unpaidText(unpaidFarm); if (!text) return;
+  if (b.hasAttribute('data-ushare') && navigator.share) {
+    try { await navigator.share({ text }); } catch (err) { if (err.name !== 'AbortError') toast('보내지 못했습니다. 다시 눌러 주세요'); }
+    return;
+  }
+  const copied = await copyText(text);
+  if (b.hasAttribute('data-usms')) { // 복사가 안 돼도 문자 앱은 엶 (본문은 주소로 넘어감)
+    toast(copied ? '문자 앱을 엽니다 (내용은 복사해 두었습니다)' : '문자 앱을 엽니다');
+    location.href = 'sms:?body=' + encodeURIComponent(text);
+  } else if (!copied) toast('복사하지 못했습니다. 다시 눌러 주세요');
+  else toast(b.hasAttribute('data-ushare') ? '복사했습니다. 카톡에 붙여 넣으세요' : '미수 내역을 복사했습니다');
+});
 
 // ---------- 저장 ----------
 function validate() { $('saveBtn').disabled = !(st.farm && st.cow && st.kpn && $('date').value); saveDraft(); }
@@ -1312,6 +1340,7 @@ function updateSyncInfo() {
   $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>전송 대기 ${n}건${last ? '<br>마지막 전송 ' + new Date(last).toLocaleString('ko-KR') : ''}`;
 }
 $('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
+$('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) toast('저장 안 됨'); });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
 $('sheetTest').addEventListener('click', async () => {
   LS.set('sheetUrl', $('sheetUrl').value.trim()); LS.set('sheetKey', $('sheetKey').value.trim());
@@ -1429,6 +1458,7 @@ function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = '
 // ---------- 시작 ----------
 (async () => {
   initDate(); setAmpm(inputAmpm); $('sheetUrl').value = LS.get('sheetUrl', ''); $('sheetKey').value = LS.get('sheetKey', '');
+  $('payAccount').value = LS.get('payAccount', '');
   // 꺼지기 전 보던 탭을 데이터 불러오기 전에 먼저 띄워서 '입력 화면이 깜빡 떴다 바뀌는' 현상 제거
   { const d0 = LS.get('draft', null); if (d0 && Date.now() - d0.t < DRAFT_MS && d0.tab && d0.tab !== 'input') setActiveTab(d0.tab); }
   setSeg('priceType', '60000');
