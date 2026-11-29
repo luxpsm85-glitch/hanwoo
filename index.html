@@ -1247,7 +1247,7 @@ function liftTo(el, whole) {
   if (!el) return;
   setTimeout(() => {
     // 타이머가 도는 사이 포커스가 옮겨졌거나 다른 탭으로 갔으면 아무것도 안 함
-    if (!el.contains(document.activeElement) || !el.offsetParent) return;
+    if (document.hidden || !el.contains(document.activeElement) || !el.offsetParent) return;
     const vv = window.visualViewport;
     if (vv && vv.scale > 1.05) return; // 손가락으로 확대한 상태에서는 건드리지 않음
     const vh = vv ? vv.height : innerHeight, r = el.getBoundingClientRect(), top = 60;
@@ -1535,14 +1535,7 @@ async function pullRecords() {
       if (!s) return r;
       // 한우AI상태는 시트가 정하므로 늘 시트 값을 따름
       let o = s.aiState && s.aiState !== r.aiState ? { ...r, aiState: s.aiState } : r;
-      if (!fresh) return o;
-      // 정액비(참고): 이 폰에 값이 있는데 시트가 비어 있으면(옛 시트 코드로 전송 완료된 기록) 다시 보냄, 시트에 값이 있으면 시트를 따름
-      if (r.synced) {
-        const sc = norm(s.semenCost);
-        if (sc === null && (r.semenCost > 0 || r.semenBy)) o = { ...o, synced: false };
-        else if (sc !== null && (Number(sc) !== r.semenCost || (s.semenBy || '') !== (r.semenBy || ''))) o = { ...o, semenCost: Number(sc), semenBy: s.semenBy === 'farm' ? 'farm' : 'tech' };
-      }
-      if (!r.synced) return o;
+      if (!fresh || !r.synced) return o;
       // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
       if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
       if (s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
@@ -1580,9 +1573,10 @@ function backupSnapshot() {
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
-  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmSemen).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
+  const semen = {}; recs.forEach((r) => { if (r && r.semenCost > 0) semen[r.id] = [r.semenCost, r.semenBy === 'farm' ? 'farm' : 'tech']; }); // 시트에는 정액비 칸이 없어서 백업에 담음
+  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
   if (empty) return null; // 빈 폰이 백업을 덮지 못하게
-  return { v: 1, schedule, farmGeo, farmPrice, farmSemen, farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes };
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -1633,6 +1627,10 @@ function applyBackup(b) {
   for (const k of ['respFees', 'respStart', 'respSetAt']) if (isObj(b[k]) && Object.keys(b[k]).length && !Object.keys(LS.get(k, {}) || {}).length && !LS.set(k, b[k])) throw new Error('저장 안 됨');
   if (isObj(b.respModes)) { // 새 폰이 시트에서 받은 기록에 새 규칙 표시만 되살림 (price 등 돈 칸은 그대로)
     let n = 0; const next = allRecs().map((r) => (b.respModes[r.id] === 'new' && r.resp && r.respMode !== 'new' ? (n++, { ...r, respMode: 'new' }) : r));
+    if (n && !saveAll(next)) throw new Error('저장 안 됨');
+  }
+  if (isObj(b.semen)) { // 폰에 정액비 값이 없는 기록에만 채움 (돈 칸은 그대로)
+    let n = 0; const next = allRecs().map((r) => { const x = b.semen[r.id]; return Array.isArray(x) && !(r.semenCost > 0) && [40000, 50000, 60000].includes(x[0]) ? (n++, { ...r, semenCost: x[0], semenBy: x[1] === 'farm' ? 'farm' : 'tech' }) : r; });
     if (n && !saveAll(next)) throw new Error('저장 안 됨');
   }
   if (isObj(b.pays)) {
