@@ -350,7 +350,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v17'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v17'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1246,13 +1246,17 @@ $('memo').addEventListener('input', saveDraft);
 function liftTo(el, whole) {
   if (!el) return;
   setTimeout(() => {
-    const vv = window.visualViewport, vh = vv ? vv.height : innerHeight, r = el.getBoundingClientRect(), top = 60;
+    // 타이머가 도는 사이 포커스가 옮겨졌거나 다른 탭으로 갔으면 아무것도 안 함
+    if (!el.contains(document.activeElement) || !el.offsetParent) return;
+    const vv = window.visualViewport;
+    if (vv && vv.scale > 1.05) return; // 손가락으로 확대한 상태에서는 건드리지 않음
+    const vh = vv ? vv.height : innerHeight, r = el.getBoundingClientRect(), top = 60;
     if (whole || r.bottom > vh - 8 || r.top < top) scrollBy(0, r.top - top);
   }, 350);
 }
 if (window.visualViewport) {
-  const kbCheck = () => document.body.classList.toggle('kb', innerHeight - visualViewport.height > 150);
-  visualViewport.addEventListener('resize', kbCheck); kbCheck();
+  const kbCheck = () => document.body.classList.toggle('kb', innerHeight - visualViewport.height * visualViewport.scale > 150);
+  visualViewport.addEventListener('resize', kbCheck); visualViewport.addEventListener('scroll', kbCheck); kbCheck();
 }
 $('memo').addEventListener('focus', () => liftTo($('memo').closest('.card')));
 $('cowQ').addEventListener('focus', () => liftTo($('cowQ').closest('.card'), true));
@@ -1531,7 +1535,14 @@ async function pullRecords() {
       if (!s) return r;
       // 한우AI상태는 시트가 정하므로 늘 시트 값을 따름
       let o = s.aiState && s.aiState !== r.aiState ? { ...r, aiState: s.aiState } : r;
-      if (!fresh || !r.synced) return o;
+      if (!fresh) return o;
+      // 정액비(참고): 이 폰에 값이 있는데 시트가 비어 있으면(옛 시트 코드로 전송 완료된 기록) 다시 보냄, 시트에 값이 있으면 시트를 따름
+      if (r.synced) {
+        const sc = norm(s.semenCost);
+        if (sc === null && (r.semenCost > 0 || r.semenBy)) o = { ...o, synced: false };
+        else if (sc !== null && (Number(sc) !== r.semenCost || (s.semenBy || '') !== (r.semenBy || ''))) o = { ...o, semenCost: Number(sc), semenBy: s.semenBy === 'farm' ? 'farm' : 'tech' };
+      }
+      if (!r.synced) return o;
       // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
       if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
       if (s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
@@ -1563,15 +1574,15 @@ function bkRead(k, type, dflt) {
 }
 function backupSnapshot() {
   if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
-  const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
+  const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmSemen = bkRead('farmSemen', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
   const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {}), rst = bkRead('respStart', 'obj', {}), rsa = bkRead('respSetAt', 'obj', {});
-  if ([schedule, farmGeo, farmPrice, farmKpn, recs].includes(undefined) || rf === undefined || rfe === undefined || rst === undefined || rsa === undefined || brokenKeys.size) return null;
+  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs].includes(undefined) || rf === undefined || rfe === undefined || rst === undefined || rsa === undefined || brokenKeys.size) return null;
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
-  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
+  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmSemen).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
   if (empty) return null; // 빈 폰이 백업을 덮지 못하게
-  return { v: 1, schedule, farmGeo, farmPrice, farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes };
+  return { v: 1, schedule, farmGeo, farmPrice, farmSemen, farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -1607,7 +1618,7 @@ function applyBackup(b) {
     const add = b.schedule.filter((x) => x && x.id && !ids.has(x.id));
     if (add.length) { if (!LS.set('schedule', [...cur, ...add])) throw new Error('저장 안 됨'); out.sch = add.length; }
   }
-  for (const k of ['farmGeo', 'farmPrice']) if (isObj(b[k])) {
+  for (const k of ['farmGeo', 'farmPrice', 'farmSemen']) if (isObj(b[k])) {
     const cur = LS.get(k, {}); let n = 0;
     for (const id of Object.keys(b[k])) if (!(id in cur)) { cur[id] = b[k][id]; n++; }
     if (n) { if (!LS.set(k, cur)) throw new Error('저장 안 됨'); out.farm += k === 'farmGeo' ? n : 0; }
