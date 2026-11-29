@@ -1418,31 +1418,47 @@ $('sheetPull').addEventListener('click', pullRecords);
 let bkBusy = false;
 function bkMsg(m) { $('bkInfo').textContent = m; }
 const bkNoScript = (e) => e.message === 'action' ? '시트 스크립트를 새 버전으로 올려야 백업됩니다' : null;
+// 값 없음(기본값)과 읽기 실패·모양 틀림을 구분: 실패면 undefined → 백업 안 함
+function bkRead(k, type, dflt) {
+  let raw; try { raw = localStorage.getItem(k); } catch { return undefined; }
+  if (raw === null) return dflt;
+  let v; try { v = JSON.parse(raw); } catch { return undefined; }
+  if (v === null) return dflt;
+  if (type === 'array' ? !Array.isArray(v) : (typeof v !== 'object' || Array.isArray(v))) return undefined;
+  return v;
+}
 function backupSnapshot() {
   if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
-  const schedule = LS.get('schedule', []), farmGeo = LS.get('farmGeo', {}), farmPrice = LS.get('farmPrice', {}), farmKpn = LS.get('farmKpn', {}), respFarms = LS.get('respFarms', null);
-  if (brokenKeys.size) return null;
+  const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
+  const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null);
+  if ([schedule, farmGeo, farmPrice, farmKpn, recs].includes(undefined) || rf === undefined || brokenKeys.size) return null;
   const pays = {};
-  allRecs().forEach((r) => { if (Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
-  if (brokenKeys.size) return null;
+  recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
   if (empty) return null; // 빈 폰이 백업을 덮지 못하게
-  return { v: 1, schedule, farmGeo, farmPrice, farmKpn, respFarms, pays };
+  return { v: 1, schedule, farmGeo, farmPrice, farmKpn, respFarms: rf, pays };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
+let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
+try { bkHold = localStorage.getItem('bkHold') === '1'; } catch { /* 없음 */ }
+// 보낼 것(마지막 성공 백업과 다른 내용)이 있으면 보냄. 실패해도 '보낼 것 있음'으로 남아 1분마다·연결 복귀·앱 열 때 다시 시도
 async function backupNow() {
-  if (bkBusy || !LS.get('sheetUrl', '') || !LS.get('sheetKey', '') || !navigator.onLine) return;
-  const snap = backupSnapshot(); if (!snap) return;
-  const text = JSON.stringify(snap);
-  const hash = text.length + ':' + [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
-  if (LS.get('bkHash', '') === hash) return;
+  if (bkBusy || bkHold || !LS.get('sheetUrl', '') || !LS.get('sheetKey', '') || !navigator.onLine) return;
   bkBusy = true;
   try {
-    const j = await sheetCall('backupPut', { ver: APP_VER, data: text });
-    LS.set('bkHash', hash); bkMsg('마지막 백업 ' + new Date(j.at).toLocaleString('ko-KR'));
-  } catch (e) { bkMsg(bkNoScript(e) || '백업 실패: ' + e.message + ' (다음에 다시 시도)'); }
+    for (let i = 0; i < 3; i++) { // 보내는 중 바뀐 것은 끝난 뒤 한 번 더
+      const snap = backupSnapshot(); if (!snap) break;
+      const text = JSON.stringify(snap);
+      const hash = text.length + ':' + [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+      if (LS.get('bkHash', '') === hash) break;
+      const j = await sheetCall('backupPut', { ver: APP_VER, data: text });
+      if (bkHold) break;
+      LS.set('bkHash', hash); bkMsg('마지막 백업 ' + new Date(j.at).toLocaleString('ko-KR'));
+    }
+  } catch (e) { bkMsg(bkNoScript(e) || '백업 대기 중: ' + e.message + ' (다시 시도합니다)'); }
   bkBusy = false;
 }
+addEventListener('online', backupSoon); setInterval(backupNow, 60000); setTimeout(backupSoon, 0); // 연결 복귀·주기·앱 열 때
 // 백업 → 이 폰에 없는 것만 채움. 돈 합계(received·discount·paid)는 절대 바꾸지 않음
 function applyBackup(b) {
   const out = { sch: 0, farm: 0, pays: 0 };
@@ -1468,7 +1484,8 @@ function applyBackup(b) {
     const recs = allRecs(); let n = 0;
     const next = recs.map((r) => {
       const p = b.pays[r.id];
-      if (Array.isArray(r.pays) || !Array.isArray(p) || !p.length || !p.every((x) => x && Number.isFinite(x.amt) && x.amt > 0 && (x.kind === 'cash' || x.kind === 'discount') && x.at)) return r;
+      if (Array.isArray(r.pays) || !Array.isArray(p) || !p.length || !p.every((x) => x && Number.isFinite(x.amt) && x.amt > 0 && (x.kind === 'cash' || x.kind === 'discount') && x.at && !isNaN(new Date(x.at)))) return r;
+      if (!r.paidAt || p[p.length - 1].at !== r.paidAt) return r; // 수금 상태가 백업 때와 다르면(취소 후 다시 받음 등) 붙이지 않음
       if (sum(p, 'cash') !== (Number(r.received) || 0) || sum(p, 'discount') !== (Number(r.discount) || 0)) return r; // 합계가 정본: 안 맞으면 버림
       n++; return { ...r, pays: p }; // 돈 칸·전송 표시는 그대로
     });
@@ -1485,7 +1502,10 @@ $('bkRestore').addEventListener('click', async () => {
     if (!confirm(`백업 ${new Date(j.at).toLocaleString('ko-KR')}
 일정 ${nSch}건, 농가 ${nFarm}곳
 이 폰에 없는 것만 채웁니다. 돈 합계는 바뀌지 않습니다.`)) return;
-    const o = applyBackup(b);
+    bkHold = true; clearTimeout(bkTimer); let o;
+    try { o = applyBackup(b); } catch (e) { try { localStorage.setItem('bkHold', '1'); } catch { /* 메모리 표시 유지 */ } throw new Error('일부만 저장됨 (' + e.message + '). 자동 백업을 멈췄습니다. 저장 공간을 확인하고 다시 되살리세요'); }
+    bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
+    backupSoon();
     bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건 추가`);
     renderSchedule(); renderUnpaid();
   } catch (e) { bkMsg(bkNoScript(e) || '되살리기 실패: ' + e.message); }
