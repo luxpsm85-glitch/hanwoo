@@ -241,6 +241,11 @@
     </div>
     <div class="mut" id="sheetMsg" style="margin-top:6px">비어 있으면 기록은 휴대폰에만 저장됩니다.</div>
   </div>
+  <div class="card">
+    <div class="lbl"><span>백업 (폰을 잃어도 자료가 남게)</span></div>
+    <div class="mut" id="bkInfo">일정·농가 위치·단가·정액 기억·수금 이력을 시트 '앱백업' 탭에 보관합니다.</div>
+    <button class="btn2" id="bkRestore" style="margin-top:8px;width:100%">백업에서 되살리기</button>
+  </div>
   <div class="card hide" id="moveCard">
     <div class="lbl"><span>현장용 새 주소로 옮기기</span></div>
     <div class="mut" style="margin-bottom:8px">전송 안 된 기록을 시트에 보낸 뒤, 새 주소(https)를 열고 연결 설정과 기록을 자동으로 옮깁니다. 새 주소에서는 GPS와 인터넷 없이 열기가 됩니다.</div>
@@ -322,6 +327,8 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmKpn', 'respFarms', 'records', 'lastSync'], APP_VER = 'insem-v14'; // 바뀌면 잠시 뒤 백업
+let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
 function storageWarn(message) {
@@ -360,7 +367,7 @@ const LS = {
       LS.get(k, []);
       if (brokenKeys.has(k)) { storageWarn(`저장 자료 '${k}' 보호 중: 저장 안 됨`); return false; }
     }
-    try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+    try { localStorage.setItem(k, JSON.stringify(v)); if (BK_KEYS.includes(k)) backupSoon(); return true; }
     catch { storageWarn(storageFailure); return false; }
   },
 };
@@ -1406,6 +1413,83 @@ async function pullRecords() {
   } catch (e) { $('sheetMsg').textContent = '받기 실패: ' + e.message; return -1; }
 }
 $('sheetPull').addEventListener('click', pullRecords);
+
+// ---------- 백업 (시트 '앱백업' 탭, 기록 전송과 별개) ----------
+let bkBusy = false;
+function bkMsg(m) { $('bkInfo').textContent = m; }
+const bkNoScript = (e) => e.message === 'action' ? '시트 스크립트를 새 버전으로 올려야 백업됩니다' : null;
+function backupSnapshot() {
+  if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
+  const schedule = LS.get('schedule', []), farmGeo = LS.get('farmGeo', {}), farmPrice = LS.get('farmPrice', {}), farmKpn = LS.get('farmKpn', {}), respFarms = LS.get('respFarms', null);
+  if (brokenKeys.size) return null;
+  const pays = {};
+  allRecs().forEach((r) => { if (Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
+  if (brokenKeys.size) return null;
+  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
+  if (empty) return null; // 빈 폰이 백업을 덮지 못하게
+  return { v: 1, schedule, farmGeo, farmPrice, farmKpn, respFarms, pays };
+}
+function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
+async function backupNow() {
+  if (bkBusy || !LS.get('sheetUrl', '') || !LS.get('sheetKey', '') || !navigator.onLine) return;
+  const snap = backupSnapshot(); if (!snap) return;
+  const text = JSON.stringify(snap);
+  const hash = text.length + ':' + [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  if (LS.get('bkHash', '') === hash) return;
+  bkBusy = true;
+  try {
+    const j = await sheetCall('backupPut', { ver: APP_VER, data: text });
+    LS.set('bkHash', hash); bkMsg('마지막 백업 ' + new Date(j.at).toLocaleString('ko-KR'));
+  } catch (e) { bkMsg(bkNoScript(e) || '백업 실패: ' + e.message + ' (다음에 다시 시도)'); }
+  bkBusy = false;
+}
+// 백업 → 이 폰에 없는 것만 채움. 돈 합계(received·discount·paid)는 절대 바꾸지 않음
+function applyBackup(b) {
+  const out = { sch: 0, farm: 0, pays: 0 };
+  const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  if (Array.isArray(b.schedule)) {
+    const cur = LS.get('schedule', []), ids = new Set(cur.map((x) => x.id));
+    const add = b.schedule.filter((x) => x && x.id && !ids.has(x.id));
+    if (add.length) { if (!LS.set('schedule', [...cur, ...add])) throw new Error('저장 안 됨'); out.sch = add.length; }
+  }
+  for (const k of ['farmGeo', 'farmPrice']) if (isObj(b[k])) {
+    const cur = LS.get(k, {}); let n = 0;
+    for (const id of Object.keys(b[k])) if (!(id in cur)) { cur[id] = b[k][id]; n++; }
+    if (n) { if (!LS.set(k, cur)) throw new Error('저장 안 됨'); out.farm += k === 'farmGeo' ? n : 0; }
+  }
+  if (isObj(b.farmKpn)) {
+    const cur = LS.get('farmKpn', {}); let n = 0;
+    for (const f of Object.keys(b.farmKpn)) if (isObj(b.farmKpn[f])) { cur[f] = cur[f] || {}; for (const q of Object.keys(b.farmKpn[f])) if (!(q in cur[f])) { cur[f][q] = b.farmKpn[f][q]; n++; } }
+    if (n && !LS.set('farmKpn', cur)) throw new Error('저장 안 됨');
+  }
+  if (Array.isArray(b.respFarms) && !Array.isArray(LS.get('respFarms', null)) && !LS.set('respFarms', b.respFarms)) throw new Error('저장 안 됨');
+  if (isObj(b.pays)) {
+    const sum = (p, k) => p.filter((x) => x.kind === k).reduce((a, x) => a + x.amt, 0);
+    const recs = allRecs(); let n = 0;
+    const next = recs.map((r) => {
+      const p = b.pays[r.id];
+      if (Array.isArray(r.pays) || !Array.isArray(p) || !p.length || !p.every((x) => x && Number.isFinite(x.amt) && x.amt > 0 && (x.kind === 'cash' || x.kind === 'discount') && x.at)) return r;
+      if (sum(p, 'cash') !== (Number(r.received) || 0) || sum(p, 'discount') !== (Number(r.discount) || 0)) return r; // 합계가 정본: 안 맞으면 버림
+      n++; return { ...r, pays: p }; // 돈 칸·전송 표시는 그대로
+    });
+    if (n) { if (!saveAll(next)) throw new Error('저장 안 됨'); out.pays = n; }
+  }
+  return out;
+}
+$('bkRestore').addEventListener('click', async () => {
+  try {
+    const j = await sheetCall('backupGet');
+    if (!j.data) return bkMsg('시트에 백업이 없습니다');
+    const b = JSON.parse(j.data);
+    const nSch = Array.isArray(b.schedule) ? b.schedule.length : 0, nFarm = b.farmGeo && typeof b.farmGeo === 'object' ? Object.keys(b.farmGeo).length : 0;
+    if (!confirm(`백업 ${new Date(j.at).toLocaleString('ko-KR')}
+일정 ${nSch}건, 농가 ${nFarm}곳
+이 폰에 없는 것만 채웁니다. 돈 합계는 바뀌지 않습니다.`)) return;
+    const o = applyBackup(b);
+    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건 추가`);
+    renderSchedule(); renderUnpaid();
+  } catch (e) { bkMsg(bkNoScript(e) || '되살리기 실패: ' + e.message); }
+});
 
 // 현장용 주소 (GitHub Pages)
 const PUBLIC_URL = 'https://luxpsm85-glitch.github.io/hanwoo/';
