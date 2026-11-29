@@ -327,7 +327,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmKpn', 'respFarms', 'respFees', 'records', 'lastSync'], APP_VER = 'insem-v15'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v15'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -504,7 +504,7 @@ function checkDate() {
   else w.style.display = 'none';
   checkDup();
 }
-$('date').addEventListener('change', () => { checkDate(); if (st.farm && respFee(st.farm.name) > 0) defaultPrice(); });
+$('date').addEventListener('change', () => { checkDate(); if (st.farm && respFee(st.farm.name) > 0) defaultPrice(true); });
 
 // ---------- 버튼 그룹 ----------
 function setSeg(id, v) {
@@ -513,7 +513,7 @@ function setSeg(id, v) {
   if (id === 'priceType') { st.priceType = v; saveDraft(); }
 }
 for (const id of ['priceType'])
-  $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setSeg(id, b.dataset.v); });
+  $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { st.pricePicked = true; setSeg(id, b.dataset.v); } });
 const farmKey = (f) => `${f.id}|${f.name}`; // 목록을 다시 만들어 농가 번호가 바뀌어도 다른 농가와 섞이지 않게 이름까지
 // 책임수정 농가: 휴대폰 설정(respFarms). 설정이 없으면 책임수정으로 저장된 기록의 농가로 자동 채움 (코드·저장소에는 농가 이름을 두지 않음)
 const respNames = () => {
@@ -523,7 +523,9 @@ const respNames = () => {
 };
 // 책임수정 단가(설정 칸 '농가이름:120000'). 단가를 적은 농가만 '새 규칙': 입력할 때 [첫 수정][재수정]을 골라 저장한 금액이 곧 청구
 const respFee = (name) => { const f = (LS.get('respFees', {}) || {})[name]; return Number(f) > 0 ? Number(f) : 0; };
-const isNewR = (r) => !!r.resp && (r.respMode === 'new' || respFee(r.farm) > 0);
+const respStartOf = (name) => (LS.get('respStart', {}) || {})[name] || '';
+// 새 규칙 기록 = 입력 화면에서 새 단추로 저장한 기록(respMode) 또는 (그 농가에 단가가 있고 수정일 >= 그 농가 시작일). 시작일 전 기록은 무조건 옛 규칙
+const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
 const PB_OLD = '<button data-v="60000">60,000</button><button data-v="50000">50,000</button><button data-v="R">책임수정<br><small>감정 후 100,000</small></button>';
 // 새 규칙 농가의 기본 선택 제안: 같은 소·같은 농가에 앞선 책임수정 기록이 있고 (임신 확인으로 끊기지 않았고 200일 안이면) 재수정
 function respSuggest() {
@@ -536,7 +538,9 @@ function respSuggest() {
   if (prev.preg === 'Y' || gap > 200) return { v: 'RF', why: `${md} 수정 기록은 지난 산차 → 첫 수정` };
   return { v: 'RN', why: `${md} 수정 기록 있음 → 재수정` };
 }
-const defaultPrice = () => {
+const defaultPrice = (soft) => {
+  if (soft && st.pricePicked) return; // 대표가 단추를 직접 누른 뒤에는 소·날짜를 바꿔도 덮어쓰지 않음
+  st.pricePicked = false;
   const name = st.farm && st.farm.name, fee = name ? respFee(name) : 0, r = st.farm && respNames().includes(name);
   if (r && fee > 0) {
     const sg = respSuggest();
@@ -627,7 +631,7 @@ function pickCow(c) {
   // 아비 KPN을 모르는 소(사 온 소 등)는 직접 입력할 칸을 보여 줌
   $('cowSire').value = '';
   $('sireBox').classList.toggle('hide', !!sire);
-  checkDup(); validate(); showInb(); defaultPrice();
+  checkDup(); validate(); showInb(); if (st.farm && respFee(st.farm.name) > 0) defaultPrice(true);
 }
 $('cowSire').addEventListener('input', () => { showInb(); saveDraft(); });
 // 고른 정액의 근친계수를 정액 칸 위에 표시
@@ -699,7 +703,7 @@ function pickKpn(k) {
 // 책임수정(resp): 감정 전에는 청구 없음, 임신(preg='Y')이면 100,000원 청구, 공태(preg='N')면 청구 없음
 let payTarget = [];
 // 저장된 price가 곧 청구. 옛 규칙(단가 없는 책임수정 농가)만 임신 확인(Y)일 때 청구
-const billable = (r) => !r.resp || (Number(r.price) || 0) > 0 || (r.preg === 'Y' && !isNewR(r));
+const billable = (r) => !r.resp || (isNewR(r) ? (Number(r.price) || 0) > 0 : r.preg === 'Y');
 const remainingDue = (r) => Math.max(0, (Number(r.price) || 0) - (Number(r.discount) || 0) - (Number(r.received) || 0));
 const due = (r) => (r.paid || !billable(r) ? 0 : remainingDue(r));
 // 수금 이력 pays: [{at, amt, kind:'cash'|'discount'}] — 휴대폰에만 있음 (시트에는 합계 칸 received·discount·paid·paidAt만 감)
@@ -811,7 +815,7 @@ function renderPregTab() {
     if (!fr.length) { pregFarm = null; return renderPregTab(); }
     $('pregFarms').classList.add('hide'); $('pregDetail').classList.remove('hide');
     const resp = fr[0].resp, rd = cowRounds(all);
-    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두 · 최근 수정일 순${resp ? (respFee(fr[0].farm) > 0 ? ' · 청구는 입력 때 고른 첫 수정/재수정 금액' : ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수`) : ''}</div>
+    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${fr.length}두 · 최근 수정일 순${resp ? (respFee(fr[0].farm) > 0 ? ' · 단가 설정 농가: 시작일 이후 기록은 입력 때 고른 금액, 이전 기록은 임신 확인 시 청구' : ` · 임신 확인 시 1두 ${won(RESP_FEE)}원 미수`) : ''}</div>
       <div class="row" style="margin-top:10px"><button class="btn1" data-pcopy="1">📋 감정리스트 복사</button>${navigator.share ? '<button class="btn2" data-pshare="1">카톡·문자 보내기</button>' : ''}</div>`;
     $('pregList').innerHTML = fr.map((r) => `<div class="card frow"><div class="m"><div style="font-weight:700">${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} <span class="badge">${rd.get(r.id) || 1}회차</span></div><div class="mut">${r.date} 수정 · ${kpnName(r.kpn)}${r.dupKpn ? ' 외 ' + r.dupKpn.map(kpnName).join(', ') : ''} · <b>${daysAgo(r.date)}일째</b></div><div class="safety-info">분만예정 ${calvingDate(r.date)}</div></div>
       <div style="display:flex;gap:6px"><button class="pay" data-preg="Y" data-id="${r.id}">임신</button><button class="x" style="color:var(--mut)" data-preg="N" data-id="${r.id}">공태</button></div></div>`).join('');
@@ -1245,6 +1249,7 @@ $('saveBtn').addEventListener('click', () => {
   const now = new Date();
   const newR = st.priceType === 'RF' || st.priceType === 'RN', fee = respFee(st.farm.name);
   if (st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
+  if (newR && d < respStartOf(st.farm.name)) return toast(`수정일이 책임수정 시작일(${respStartOf(st.farm.name)}) 전입니다`);
   const resp = st.priceType === 'R' || newR;
   const price = st.priceType === 'RF' ? fee : resp ? 0 : Number(st.priceType);
   const r = {
@@ -1331,7 +1336,7 @@ function recCard(r) {
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         ${r.paid || r.received > 0 || r.discount > 0 ? `<button class="x" style="color:var(--mut)" data-undo="${r.id}">수금 취소</button>` : ''}
-        ${isNewR(r) && !r.paid && respFee(r.farm) > 0 && !(Number(r.price) > 0) && r.respMode !== 'new' && r.date <= '2026-11-29' ? `<button class="x" data-first="${r.id}">첫 수정 ${won(respFee(r.farm))}으로</button>` : ''}
+        ${canFirst(r) ? `<button class="x" data-first="${r.id}">첫 수정 ${won(respFee(r.farm))}으로</button>` : ''}
         ${!r.paid && billable(r) ? `<button class="pay" data-pay="${r.id}">수금 확인</button>` : ''}
         ${r.preg && !r.paid && !r.received && !r.discount ? `<button class="x" style="color:var(--mut)" data-pregundo="${r.id}">감정 취소</button>` : ''}
         ${r.hist ? `<span class="badge">${r.src === 'AI' ? '한우AI' : '관리파일'}</span>` : `<span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>`}
@@ -1341,9 +1346,11 @@ function recCard(r) {
 }
 $('listDate').addEventListener('change', renderList);
 // 옛 앱으로 이미 입력된 책임수정 기록(단가 0)을 대표가 눌러서만 '첫 수정 청구'로 바꿈
+// 전환 자격: 시작일 이후 기록, price 0, 단가 설정 전에 입력된 것(created < 설정 시각), 받은 돈·할인·수금 이력이 전혀 없음
+const canFirst = (r) => { const at = (LS.get('respSetAt', {}) || {})[r.farm]; return !!at && isNewR(r) && respFee(r.farm) > 0 && r.respMode !== 'new' && !(Number(r.price) > 0) && !r.paid && !(Number(r.received) > 0) && !(Number(r.discount) > 0) && !(Array.isArray(r.pays) && r.pays.length) && String(r.created || '') < at; };
 function setFirst(id) {
   const r = records().find((x) => x.id === id), fee = r ? respFee(r.farm) : 0;
-  if (!r || !fee || !confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}\n책임 첫 수정 ${won(fee)}원으로 바꿀까요?`)) return;
+  if (!r || !fee || !canFirst(r) || !confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}\n책임 첫 수정 ${won(fee)}원으로 바꿀까요?`)) return;
   if (!saveRecords(records().map((x) => (x.id === id ? { ...x, price: fee, respMode: 'new', synced: false } : x)))) return toast('저장 안 됨');
   renderList(); renderUnpaid(); sync();
 }
@@ -1401,16 +1408,38 @@ function updateSyncInfo() {
 }
 $('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
 $('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) { toast('계좌 문구가 저장되지 않았습니다'); $('payAccount').value = LS.get('payAccount', ''); } });
-// 설정 칸 표기: "농가이름" 또는 "농가이름:120000" (단가를 적은 농가만 새 규칙)
-const showRespFarms = () => { const v = LS.get('respFarms', null), fees = LS.get('respFees', {}) || {}; $('respFarms').value = (Array.isArray(v) ? v : respNames()).map((n) => (fees[n] > 0 ? `${n}:${fees[n]}` : n)).join(', '); };
-$('respFarms').addEventListener('change', () => {
-  const list = [], fees = {};
-  for (const x of $('respFarms').value.replace(/(\d),(?=\d{3}\b)/g, '$1').split(/[,，、\n]/).map((y) => y.trim()).filter(Boolean)) {
-    const m = x.match(/^(.*?)\s*[:：]\s*(\d+)\s*원?$/), n = m ? m[1].trim() : x, f = m ? Number(m[2]) : 0;
-    if (!n || list.includes(n)) continue;
-    list.push(n); if (f > 0) fees[n] = f;
+// 설정 칸 표기: "농가이름" 또는 "농가이름:120,000@2026-11-29" (단가를 적은 농가만 새 규칙, 시작일 전 기록은 옛 규칙)
+const showRespFarms = () => {
+  const v = LS.get('respFarms', null), fees = LS.get('respFees', {}) || {}, sts = LS.get('respStart', {}) || {};
+  $('respFarms').value = (Array.isArray(v) ? v : respNames()).map((n) => (fees[n] > 0 ? `${n}:${fees[n]}${sts[n] ? '@' + sts[n] : ''}` : n)).join(', ');
+};
+const validDay = (t) => /^\d{4}-\d{2}-\d{2}$/.test(t) && new Date(t + 'T00:00:00Z').toISOString().slice(0, 10) === t;
+// 설정 칸 해석: 잘못된 입력은 {err}로 돌려 저장하지 않음 (쉼표 천 단위는 120,000처럼 3자리씩일 때만)
+function parseRespFarms(text, oldStarts, oldSetAt, nowIso) {
+  const list = [], fees = {}, starts = {}, setAt = {}, day = nowIso.slice(0, 10);
+  const raw = text.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+  for (const x of raw.split(/[,，、\n]/).map((y) => y.trim()).filter(Boolean)) {
+    if (/^[\d\s원@\-]+$/.test(x)) return { err: `'${x}'는 농가 이름이 아닙니다. 금액의 쉼표는 120,000처럼 3자리씩 적어 주세요` };
+    const m = x.match(/^(.*?)\s*[:：]\s*(\d+)\s*원?\s*(?:@\s*(\S+))?$/);
+    if (x.includes(':') || x.includes('：')) { if (!m || !m[1].trim()) return { err: `'${x}' 형식이 맞지 않습니다 (농가:120,000@2026-11-29)` }; }
+    const n = m ? m[1].trim() : x;
+    if (list.includes(n)) return { err: `'${n}'이 두 번 적혀 있습니다` };
+    list.push(n);
+    if (m) {
+      const f = Number(m[2]);
+      if (f < 1000) return { err: `'${n}' 금액이 너무 작습니다 (120,000처럼 적어 주세요)` };
+      if (m[3] && !validDay(m[3])) return { err: `'${n}' 시작일은 2026-11-29 형식의 실제 날짜여야 합니다` };
+      fees[n] = f; starts[n] = m[3] || oldStarts[n] || day; setAt[n] = oldSetAt[n] || nowIso; // 날짜를 안 적으면 이미 있던 시작일, 없으면 오늘
+    }
   }
-  if (!LS.set('respFees', fees) || !LS.set('respFarms', list)) { toast('책임수정 농가가 저장되지 않았습니다'); showRespFarms(); return; }
+  return { list, fees, starts, setAt };
+}
+$('respFarms').addEventListener('change', () => {
+  const keys = ['respFees', 'respStart', 'respSetAt', 'respFarms'], old = {}; for (const k of keys) old[k] = LS.get(k, null);
+  const res = parseRespFarms($('respFarms').value, old.respStart || {}, old.respSetAt || {}, new Date().toISOString());
+  if (res.err) { toast(res.err); showRespFarms(); return; }
+  const neu = { respFees: res.fees, respStart: res.starts, respSetAt: res.setAt, respFarms: res.list };
+  if (!keys.every((k) => LS.set(k, neu[k]))) { for (const k of keys) { if (old[k] !== null) LS.set(k, old[k]); } toast('책임수정 농가가 저장되지 않았습니다'); showRespFarms(); return; }
   showRespFarms(); if (st.farm) defaultPrice(); renderList(); renderUnpaid();
 });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
@@ -1476,13 +1505,13 @@ function bkRead(k, type, dflt) {
 function backupSnapshot() {
   if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
   const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
-  const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {});
-  if ([schedule, farmGeo, farmPrice, farmKpn, recs].includes(undefined) || rf === undefined || rfe === undefined || brokenKeys.size) return null;
+  const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {}), rst = bkRead('respStart', 'obj', {}), rsa = bkRead('respSetAt', 'obj', {});
+  if ([schedule, farmGeo, farmPrice, farmKpn, recs].includes(undefined) || rf === undefined || rfe === undefined || rst === undefined || rsa === undefined || brokenKeys.size) return null;
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
   if (empty) return null; // 빈 폰이 백업을 덮지 못하게
-  return { v: 1, schedule, farmGeo, farmPrice, farmKpn, respFarms: rf, respFees: rfe, pays };
+  return { v: 1, schedule, farmGeo, farmPrice, farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -1528,7 +1557,9 @@ function applyBackup(b) {
     for (const f of Object.keys(b.farmKpn)) if (isObj(b.farmKpn[f])) { cur[f] = cur[f] || {}; for (const q of Object.keys(b.farmKpn[f])) if (!(q in cur[f])) { cur[f][q] = b.farmKpn[f][q]; n++; } }
     if (n && !LS.set('farmKpn', cur)) throw new Error('저장 안 됨');
   }
-  if (Array.isArray(b.respFarms) && !Array.isArray(LS.get('respFarms', null))) { if (!LS.set('respFarms', b.respFarms) || (isObj(b.respFees) && !LS.set('respFees', b.respFees))) throw new Error('저장 안 됨'); }
+  // 이름 목록·단가·시작일을 따로 채움 (한쪽만 저장된 폰도 재시도로 나머지를 복구). 이 폰에 이미 있는 값은 덮지 않음
+  if (Array.isArray(b.respFarms) && !Array.isArray(LS.get('respFarms', null)) && !LS.set('respFarms', b.respFarms)) throw new Error('저장 안 됨');
+  for (const k of ['respFees', 'respStart', 'respSetAt']) if (isObj(b[k]) && Object.keys(b[k]).length && !Object.keys(LS.get(k, {}) || {}).length && !LS.set(k, b[k])) throw new Error('저장 안 됨');
   if (isObj(b.pays)) {
     const sum = (p, k) => p.filter((x) => x.kind === k).reduce((a, x) => a + x.amt, 0);
     const recs = allRecs(); let n = 0;
