@@ -960,6 +960,9 @@ $('unpaidHead').addEventListener('click', async (e) => {
   if (e.target.closest('[data-payall]')) return openPay(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => r.id));
   const b = e.target.closest('[data-ucopy], [data-ushare], [data-usms]'); if (!b) return;
   if (!LS.get('payAccount', '').trim()) return toast('설정에서 입금 계좌를 넣어 주세요');
+  // 같은 농가 번호에 다른 농가 이름이 섞여 있으면 남의 미수가 안내문에 들어갈 수 있으므로 보내지 않는다
+  const names = new Set(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => (r.farm || '').trim()));
+  if (names.size > 1) return toast('이 농가 미수에 다른 농가 이름이 섞여 있어 보내지 않았습니다. 기록을 확인해 주세요');
   const text = unpaidText(unpaidFarm); if (!text) return;
   if (b.hasAttribute('data-ushare') && navigator.share) {
     try { await navigator.share({ text }); } catch (err) { if (err.name !== 'AbortError') toast('보내지 못했습니다. 다시 눌러 주세요'); }
@@ -1340,7 +1343,7 @@ function updateSyncInfo() {
   $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>전송 대기 ${n}건${last ? '<br>마지막 전송 ' + new Date(last).toLocaleString('ko-KR') : ''}`;
 }
 $('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
-$('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) toast('저장 안 됨'); });
+$('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) { toast('계좌 문구가 저장되지 않았습니다'); $('payAccount').value = LS.get('payAccount', ''); } });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
 $('sheetTest').addEventListener('click', async () => {
   LS.set('sheetUrl', $('sheetUrl').value.trim()); LS.set('sheetKey', $('sheetKey').value.trim());
