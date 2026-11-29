@@ -1450,7 +1450,7 @@ async function sync() {
       const pending = allRecs().filter((r) => !r.synced).slice(0, 300);
       if (!pending.length) break;
       const sent = new Map(pending.map((r) => [r.id, JSON.stringify(r)]));
-      const j = await sheetCall('upsert', { records: pending });
+      const j = await sheetCall('upsert', { records: pending.map(({ semenCost, semenBy, ...r }) => r) }); // 정액비는 시트로 보내지 않음 (폰·백업에만)
       const ok = new Set(j.saved), states = j.states || {};
       if (!saveAll(allRecs().map((r) => {
         const o = states[r.id] ? { ...r, aiState: states[r.id] } : r; // 한우AI상태는 시트가 정한 값으로
@@ -1574,7 +1574,7 @@ function backupSnapshot() {
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
   const semen = {}; recs.forEach((r) => { if (r && r.semenCost > 0) semen[r.id] = [r.semenCost, r.semenBy === 'farm' ? 'farm' : 'tech']; }); // 시트에는 정액비 칸이 없어서 백업에 담음
-  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length;
+  const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length;
   if (empty) return null; // 빈 폰이 백업을 덮지 못하게
   return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}) };
 }
