@@ -221,6 +221,11 @@
     <input id="payAccount" placeholder="농협 000-0000-0000-00 예금주 홍길동">
   </div>
   <div class="card">
+    <label for="respFarms" style="display:block;font-size:16px;font-weight:700;margin-bottom:8px">책임수정 농가 (쉼표로 구분)</label>
+    <input id="respFarms" placeholder="농가 이름, 농가 이름" style="font-size:16px;min-height:48px">
+    <div class="mut" style="margin-top:6px">비워 두면 책임수정으로 저장한 기록의 농가를 자동으로 씁니다</div>
+  </div>
+  <div class="card">
     <div class="lbl"><span>전송 상태</span></div>
     <div id="syncInfo" class="mut"></div>
     <button class="chip" style="margin-top:8px" id="syncNow">지금 전송</button>
@@ -315,7 +320,6 @@
 const $ = (id) => document.getElementById(id);
 const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
-const RESP_NAMES = ['웅이농장', '김창기']; // 책임수정 농가 → 책임수정 자동 선택
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
 const brokenKeys = new Set(), storageWarnings = new Set();
@@ -503,8 +507,14 @@ function setSeg(id, v) {
 for (const id of ['priceType'])
   $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setSeg(id, b.dataset.v); });
 const farmKey = (f) => `${f.id}|${f.name}`; // 목록을 다시 만들어 농가 번호가 바뀌어도 다른 농가와 섞이지 않게 이름까지
+// 책임수정 농가: 휴대폰 설정(respFarms). 설정이 없으면 책임수정으로 저장된 기록의 농가로 자동 채움 (코드·저장소에는 농가 이름을 두지 않음)
+const respNames = () => {
+  const v = LS.get('respFarms', null);
+  if (Array.isArray(v)) return v;
+  return [...new Set(allRecs().filter((r) => r.resp && !r.deleted && r.farm).map((r) => r.farm))];
+};
 const defaultPrice = () => {
-  const r = st.farm && RESP_NAMES.includes(st.farm.name);
+  const r = st.farm && respNames().includes(st.farm.name);
   const last = !r && st.farm ? LS.get('farmPrice', {})[farmKey(st.farm)] : null; // 그 농가에서 마지막에 고른 단가
   setSeg('priceType', r ? 'R' : last || '60000');
   $('priceHint').textContent = r ? '책임수정 농가' : last === '50000' ? '지난번 단가 50,000' : '';
@@ -1344,6 +1354,12 @@ function updateSyncInfo() {
 }
 $('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
 $('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) { toast('계좌 문구가 저장되지 않았습니다'); $('payAccount').value = LS.get('payAccount', ''); } });
+const showRespFarms = () => { const v = LS.get('respFarms', null); $('respFarms').value = Array.isArray(v) ? v.join(', ') : respNames().join(', '); };
+$('respFarms').addEventListener('change', () => {
+  const list = [...new Set($('respFarms').value.split(/[,，、\n]/).map((x) => x.trim()).filter(Boolean))];
+  if (!LS.set('respFarms', list)) { toast('책임수정 농가가 저장되지 않았습니다'); showRespFarms(); return; }
+  $('respFarms').value = list.join(', '); if (st.farm) defaultPrice();
+});
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
 $('sheetTest').addEventListener('click', async () => {
   LS.set('sheetUrl', $('sheetUrl').value.trim()); LS.set('sheetKey', $('sheetKey').value.trim());
@@ -1445,7 +1461,7 @@ function setActiveTab(t) {
   $('saveBar').classList.toggle('hide', t !== 'input');
 }
 function renderTab(t) {
-  if (t === 'settings') updateStorageInfo();
+  if (t === 'settings') { updateStorageInfo(); showRespFarms(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
   if (t === 'list') renderList();
