@@ -84,22 +84,37 @@
   .frow { display:flex; align-items:center; gap:10px; }
   .frow .m { flex:1; }
   button { font-family:inherit; cursor:pointer; }
-  .schedule-date { font-size:24px; margin:14px 0; }
-  .schedule-nav { display:flex; gap:6px; align-items:center; }
-  .schedule-nav button { min-height:48px; padding:10px; flex-shrink:0; }
-  .schedule-nav input { min-width:0; flex:1; }
-  .schedule-zone { min-height:84px; padding:6px; border:2px dashed var(--line); border-radius:10px; }
+  .schedule-date { font-size:17px; margin:8px 2px 4px; font-weight:700; }
+  .schedule-nav { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  .schedule-nav > * { min-width:0; }
+  .schedule-nav button, .schedule-pick { width:100%; min-height:44px; padding:6px 4px; font-size:16px; }
+  .schedule-pick { position:relative; display:flex; align-items:center; justify-content:center; border:1px solid var(--g); border-radius:10px; background:#fff; color:var(--g); overflow:hidden; }
+  .schedule-pick input { position:absolute; inset:0; width:100%; height:100%; opacity:0; padding:0; border:0; }
+  #scheduleToggle { width:100%; min-height:44px; margin-top:6px; padding:6px; font-size:16px; }
+  #scheduleForm { padding:8px 10px; margin:6px 0 0; }
+  #scheduleForm .lbl { margin-bottom:3px; }
+  #scheduleForm input { padding:8px 10px; font-size:16px; }
+  #scheduleForm .seg button { padding:8px 4px; }
+  .schedule-hint { font-size:13px; margin:6px 2px 0; }
+  .schedule-sec { margin:8px 2px 2px; font-size:14px; font-weight:700; color:var(--mut); }
+  .schedule-zone { min-height:48px; padding:3px; border:2px dashed var(--line); border-radius:10px; }
   .schedule-zone.over { border-color:var(--g); background:var(--g2); }
-  .schedule-item { display:flex; gap:6px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 6px; margin:4px 0; }
-  .schedule-body { flex:1; min-width:0; }
-  .schedule-text { overflow-wrap:anywhere; margin-bottom:6px; }
+  .schedule-item { display:flex; gap:4px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:8px; padding:3px 3px 3px 8px; margin:3px 0; min-height:48px; }
+  .schedule-text { flex:1; min-width:0; overflow-wrap:anywhere; font-size:15px; line-height:1.25; }
   .schedule-item.done .schedule-text { color:var(--mut); text-decoration:line-through; opacity:.6; }
-  .schedule-actions { display:flex; gap:6px; }
-  .schedule-actions button { min-height:44px; min-width:48px; }
-  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; min-width:44px; min-height:64px; font-size:26px; cursor:grab; }
+  .schedule-actions { display:flex; gap:3px; flex-shrink:0; }
+  .schedule-actions button { min-height:42px; min-width:42px; padding:4px 6px; font-size:14px; border-radius:8px; }
+  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; min-width:40px; min-height:42px; padding:0; font-size:24px; cursor:grab; flex-shrink:0; }
   .schedule-item.dragging { opacity:.35; }
-  .schedule-drop { height:8px; background:var(--g); border-radius:4px; margin:6px 0; pointer-events:none; }
+  .schedule-drop { height:8px; background:var(--g); border-radius:4px; margin:4px 0; pointer-events:none; }
   body.schedule-drag { user-select:none; -webkit-user-select:none; cursor:grabbing; }
+  .semen-row { display:flex; gap:8px; align-items:center; margin-top:8px; }
+  .semen-row .seg { flex:1; }
+  .semen-row .seg button { padding:8px 2px; font-size:15px; }
+  .semen-row .mut { white-space:nowrap; font-size:13px; }
+  .semen-sum { margin:8px 2px; font-size:14px; color:var(--tx); }
+  body.kb main { padding-bottom:55vh; }
+  #tab-input .card { scroll-margin-top:56px; }
   #storageAlert { position:fixed; top:0; left:0; right:0; z-index:30; background:#a11912; color:#fff; padding:8px 12px; display:flex; align-items:center; gap:8px; font-size:16px; font-weight:700; }
   #storageMessage { flex:1; overflow-wrap:anywhere; }
   #storageClose { min-height:48px; min-width:48px; font-size:16px; background:#fff; color:#8b100b; border:2px solid #fff; border-radius:8px; }
@@ -167,6 +182,12 @@
     </div>
     <div class="lbl" style="margin-top:12px"><span>단가</span><span class="mut" id="priceHint"></span></div>
     <div class="seg" id="priceType"><button data-v="60000">60,000</button><button data-v="50000">50,000</button><button data-v="R">책임수정<br><small>감정 후 100,000</small></button></div>
+    <div class="semen-row" aria-label="정액비 참고">
+      <span class="mut">정액비</span>
+      <div class="seg" id="semenCost"><button type="button" data-v="40000">4</button><button type="button" data-v="50000" class="on">5</button><button type="button" data-v="60000">6</button></div>
+      <span class="mut">만원</span>
+      <div class="seg" id="semenBy"><button type="button" data-v="tech" class="on">수정사</button><button type="button" data-v="farm">농가</button></div>
+    </div>
   </div>
 
   <div class="card">
@@ -183,6 +204,7 @@
     <div><span class="mut">수금</span><b id="sRecv">0</b></div>
     <div><span class="mut">미수</span><b id="sCredit">0</b></div>
   </div>
+  <div class="semen-sum" id="semenSum"></div>
   <div id="list"></div>
 </section>
 
@@ -262,22 +284,23 @@
   <div class="schedule-nav">
     <button class="btn2" id="scheduleToday">오늘</button>
     <button class="btn2" id="scheduleTomorrow">내일</button>
-    <input type="date" id="scheduleDate" aria-label="일정 날짜선택">
+    <label class="schedule-pick"><span>날짜선택</span><input type="date" id="scheduleDate" aria-label="일정 날짜선택"></label>
   </div>
-  <h2 class="schedule-date" id="scheduleTitle"></h2>
-  <form class="card" id="scheduleForm">
+  <button class="btn2" id="scheduleToggle" type="button" aria-expanded="false">+ 일정추가</button>
+  <form class="card hide" id="scheduleForm">
     <label class="lbl" for="scheduleAddDate">일정 날짜</label>
     <input type="date" id="scheduleAddDate" required>
-    <div class="seg" id="scheduleHalf" style="margin:10px 0" aria-label="오전 또는 오후">
+    <div class="seg" id="scheduleHalf" style="margin:8px 0" aria-label="오전 또는 오후">
       <button type="button" data-half="am" class="on" aria-pressed="true">오전</button>
       <button type="button" data-half="pm" aria-pressed="false">오후</button>
     </div>
     <label class="lbl" for="scheduleText">세부내용</label>
     <input id="scheduleText" placeholder="농가명, 개체번호, 점심 약속 등" required autocomplete="off">
-    <button class="btn1" style="width:100%;margin-top:10px">일정 저장</button>
+    <button class="btn1" style="width:100%;margin-top:8px;padding:10px">일정 저장</button>
   </form>
-  <p class="mut">≡ 손잡이를 끌어 순서나 오전·오후를 바꾸세요.</p>
+  <h2 class="schedule-date" id="scheduleTitle"></h2>
   <div id="scheduleList"></div>
+  <p class="mut schedule-hint">오른쪽 ≡ 를 끌어 순서나 오전·오후를 바꾸세요.</p>
 </section>
 </main>
 
@@ -288,8 +311,8 @@
     <button data-tab="preg">감정대기</button>
     <button data-tab="unpaid">미수</button>
     <button data-tab="list">기록</button>
-    <button data-tab="schedule">일정</button>
     <button data-tab="input" class="on">입력</button>
+    <button data-tab="schedule">일정</button>
   </nav>
 </div>
 <div class="toast" id="toast"></div>
@@ -327,7 +350,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v16'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v17'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -384,7 +407,7 @@ const daysAgo = (s) => Math.round((new Date(today()) - new Date(s)) / 864e5);
 const fmtTag = (mid, nine) => `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
 
 let FARMS = [], SEMEN = [], pos = null;
-const st = { farm: null, cow: null, kpn: null, priceType: '60000', farmAuto: false };
+const st = { farm: null, cow: null, kpn: null, priceType: '60000', farmAuto: false, semenCost: 50000, semenBy: 'tech' };
 
 // ---------- 데이터 ----------
 // 시트에 요청 보내기 (본문은 글자로 보내야 구글이 받아 줌)
@@ -514,6 +537,16 @@ function setSeg(id, v) {
 }
 for (const id of ['priceType'])
   $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { st.pricePicked = true; setSeg(id, b.dataset.v); } });
+// 정액비 부담: 참고 정보만 (청구액·미수 계산에는 쓰지 않음)
+function setSemen(cost, by, remember) {
+  st.semenCost = [40000, 50000, 60000].includes(+cost) ? +cost : 50000; st.semenBy = by === 'farm' ? 'farm' : 'tech';
+  for (const b of $('semenCost').children) b.classList.toggle('on', +b.dataset.v === st.semenCost);
+  for (const b of $('semenBy').children) b.classList.toggle('on', b.dataset.v === st.semenBy);
+  if (remember && st.farm) { const m = LS.get('farmSemen', {}); m[farmKey(st.farm)] = { c: st.semenCost, b: st.semenBy }; LS.set('farmSemen', m); }
+  saveDraft();
+}
+for (const id of ['semenCost', 'semenBy'])
+  $(id).addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setSemen(id === 'semenCost' ? b.dataset.v : st.semenCost, id === 'semenBy' ? b.dataset.v : st.semenBy, true); });
 const farmKey = (f) => `${f.id}|${f.name}`; // 목록을 다시 만들어 농가 번호가 바뀌어도 다른 농가와 섞이지 않게 이름까지
 // 책임수정 농가: 휴대폰 설정(respFarms). 설정이 없으면 책임수정으로 저장된 기록의 농가로 자동 채움 (코드·저장소에는 농가 이름을 두지 않음)
 const respNames = () => {
@@ -541,6 +574,7 @@ function respSuggest() {
   return { v: 'RN', why: `${md} 수정 기록 있음 → 재수정` };
 }
 const defaultPrice = (soft) => {
+  if (!soft) { const m = st.farm && LS.get('farmSemen', {})[farmKey(st.farm)]; setSemen(m ? m.c : 50000, m ? m.b : 'tech', false); }
   if (soft && st.pricePicked) return; // 대표가 단추를 직접 누른 뒤에는 소·날짜를 바꿔도 덮어쓰지 않음
   st.pricePicked = false;
   const name = st.farm && st.farm.name, fee = name ? respFee(name) : 0, r = st.farm && respNames().includes(name);
@@ -689,7 +723,7 @@ function renderKpn() {
 }
 function openKpn() { renderKpn(); $('kpnList').classList.remove('hide'); }
 function closeKpn() { $('kpnList').classList.add('hide'); }
-$('kpnQ').addEventListener('focus', () => { if (st.kpn) { $('kpnQ').value = ''; } openKpn(); });
+$('kpnQ').addEventListener('focus', () => { liftTo($('kpnQ').closest('.card'), true); if (st.kpn) { $('kpnQ').value = ''; } openKpn(); });
 $('kpnQ').addEventListener('input', () => { st.kpn = null; validate(); openKpn(); });
 $('kpnQ').addEventListener('blur', () => setTimeout(() => { closeKpn(); if (!st.kpn) { const q = $('kpnQ').value.trim().toUpperCase().replace(/\s|^KPN/g, ''); if (/^\d{2,4}$/.test(q)) pickKpn('KPN' + q); } }, 150));
 $('kpnList').addEventListener('mousedown', (e) => e.preventDefault()); // 누르는 동안 입력칸이 닫히지 않게
@@ -1052,14 +1086,19 @@ function renderSchedule() {
   const all = schedules();
   $('scheduleList').innerHTML = ['am', 'pm'].map((half) => {
     const rows = scheduleSorted(all, date, half);
-    return `<h3>${half === 'am' ? '오전' : '오후'} ${rows.length}건</h3><div class="schedule-zone" data-half="${half}">${rows.map((r) => `<div class="schedule-item${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
-      <button type="button" class="chip schedule-handle" aria-label="일정 순서 이동" title="끌어서 이동">≡</button>
-      <div class="schedule-body"><div class="schedule-text">${esc(r.text)}</div><div class="schedule-actions">
-        <button class="chip" data-action="done" aria-pressed="${!!r.done}">${r.done ? '완료 취소' : '완료'}</button>
+    return `<div class="schedule-sec">${half === 'am' ? '오전' : '오후'} ${rows.length ? rows.length + '건' : '일정 없음'}</div><div class="schedule-zone" data-half="${half}">${rows.map((r) => `<div class="schedule-item${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
+      <div class="schedule-text">${esc(r.text)}</div><div class="schedule-actions">
+        <button class="chip" data-action="done" aria-pressed="${!!r.done}">${r.done ? '취소' : '완료'}</button>
         <button class="chip" data-action="input">입력</button><button class="x" data-action="delete">삭제</button>
-      </div></div></div>`).join('') || '<div class="mut" style="padding:18px 6px">일정 없음 · 여기에 놓으세요</div>'}</div>`;
+      </div><button type="button" class="chip schedule-handle" aria-label="일정 순서 이동" title="끌어서 이동">≡</button></div>`).join('') || '<div class="mut" style="padding:8px 6px;font-size:13px">여기에 끌어 놓기</div>'}</div>`;
   }).join('');
 }
+function setScheduleForm(open) {
+  $('scheduleForm').classList.toggle('hide', !open); $('scheduleToggle').setAttribute('aria-expanded', String(open));
+  $('scheduleToggle').textContent = open ? '− 접기' : '+ 일정추가';
+  if (open) $('scheduleText').focus();
+}
+$('scheduleToggle').onclick = () => setScheduleForm($('scheduleForm').classList.contains('hide'));
 $('scheduleToday').onclick = () => selectScheduleDate(today());
 $('scheduleTomorrow').onclick = () => { const d = new Date(); d.setDate(d.getDate() + 1); selectScheduleDate(localDay(d)); };
 $('scheduleDate').onchange = () => selectScheduleDate($('scheduleDate').value || today());
@@ -1072,7 +1111,7 @@ $('scheduleForm').onsubmit = (e) => {
   if (!text || !date) return;
   const all = schedules(), rows = scheduleSorted(all, date, scheduleHalf);
   all.push({ id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`, date, half: scheduleHalf, text, done: false, order: rows.length ? Math.max(...rows.map((r) => r.order)) + 1 : 0, created: new Date().toISOString() });
-  if (!LS.set('schedule', all)) return toast('저장 안 됨'); $('scheduleText').value = ''; selectScheduleDate(date); toast('일정을 저장했습니다');
+  if (!LS.set('schedule', all)) return toast('저장 안 됨'); $('scheduleText').value = ''; selectScheduleDate(date); setScheduleForm(false); toast('일정을 저장했습니다');
 };
 $('scheduleList').onclick = (e) => {
   const b = e.target.closest('[data-action]'), row = b && b.closest('[data-id]');
@@ -1161,7 +1200,7 @@ function saveDraft() {
   LS.set('draft', {
     t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, farmId: st.farm ? st.farm.id : null,
     cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value, cow: st.cow, cowSire: $('cowSire').value,
-    kpn: st.kpn, priceType: st.priceType, memo: $('memo').value,
+    kpn: st.kpn, priceType: st.priceType, semenCost: st.semenCost, semenBy: st.semenBy, memo: $('memo').value,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
     tab: curTab, pregFarm, unpaidFarm, listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
     tabScroll, scheduleDate: $('scheduleDate').value, scheduleAddDate: $('scheduleAddDate').value, scheduleHalf, scheduleText: $('scheduleText').value,
@@ -1190,18 +1229,33 @@ function restoreDraft() {
     }
     if (d.kpn) pickKpn(d.kpn);
     if (d.priceType) setSeg('priceType', d.priceType);
+    if (d.semenCost) setSemen(d.semenCost, d.semenBy, false);
     $('memo').value = d.memo || '';
     // 화면이 꺼지기 전 보고 있던 탭·농가·스크롤 위치로 그대로 되돌림
     if (d.pregFarm) pregFarm = d.pregFarm;
     if (d.unpaidFarm) unpaidFarm = d.unpaidFarm;
     if (d.tabScroll) Object.assign(tabScroll, d.tabScroll);
-    $('scheduleText').value = d.scheduleText || ''; setScheduleHalf(d.scheduleHalf);
+    $('scheduleText').value = d.scheduleText || ''; setScheduleHalf(d.scheduleHalf); if (d.scheduleText) { $('scheduleForm').classList.remove('hide'); $('scheduleToggle').textContent = '− 접기'; $('scheduleToggle').setAttribute('aria-expanded', 'true'); }
     if (d.tab && d.tab !== 'input') { setActiveTab(d.tab); renderTab(d.tab); }
     if (d.scrollY) setTimeout(() => scrollTo(0, d.scrollY), 60);
   }
   initDate(); restoring = false; saveDraft();
 }
 $('memo').addEventListener('input', saveDraft);
+// 키보드가 올라오면 아래 여백을 늘려 화면이 올라갈 수 있게 하고, 칸이 키보드에 가리지 않게 올려 줌
+function liftTo(el, whole) {
+  if (!el) return;
+  setTimeout(() => {
+    const vv = window.visualViewport, vh = vv ? vv.height : innerHeight, r = el.getBoundingClientRect(), top = 60;
+    if (whole || r.bottom > vh - 8 || r.top < top) scrollBy(0, r.top - top);
+  }, 350);
+}
+if (window.visualViewport) {
+  const kbCheck = () => document.body.classList.toggle('kb', innerHeight - visualViewport.height > 150);
+  visualViewport.addEventListener('resize', kbCheck); kbCheck();
+}
+$('memo').addEventListener('focus', () => liftTo($('memo').closest('.card')));
+$('cowQ').addEventListener('focus', () => liftTo($('cowQ').closest('.card'), true));
 $('date').addEventListener('change', saveDraft);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); else { if (initDate()) renderTab(curTab); saveDraft(); } });
 addEventListener('pagehide', saveDraft); // 화면 잠금/앱 전환 때 마지막 자리 저장 (일부 폰은 이쪽만 옴)
@@ -1264,6 +1318,7 @@ $('saveBtn').addEventListener('click', () => {
     kpn: st.kpn, kpnGb: '1', // 한우AI에는 항상 수정사용으로 등록
     inb: (inbFor(st.kpn) || {}).v ?? null, inbGens: (inbFor(st.kpn) || {}).gens || 0, sireIn: $('cowSire').value.trim() || null, // 현장 근친 추정값
     resp, ...(newR ? { respMode: 'new' } : {}), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
+    semenCost: st.semenCost, semenBy: st.semenBy, // 참고용: 정액비 금액과 부담 주체 (청구·미수 계산과 무관)
     memo: $('memo').value.trim(),
     over3: daysAgo(d) > 3, synced: false,
   };
@@ -1300,6 +1355,8 @@ function renderList() {
     ? r.pays.reduce((b, p) => b + (p.kind === 'cash' && localDay(p.at) === d ? p.amt : 0), 0)
     : (r.paid || r.received > 0) && r.paidAt && localDay(r.paidAt) === d ? r.received || 0 : 0), 0));
   $('sCredit').textContent = won(rs.reduce((a, r) => a + due(r), 0));
+  { const tech = rs.filter((r) => r.semenBy === 'tech' && r.semenCost > 0), none = rs.filter((r) => !(r.semenCost > 0)).length;
+    $('semenSum').textContent = `정액비 수정사 부담(참고) ${won(tech.reduce((a, r) => a + r.semenCost, 0))}원 · ${tech.length}건${none ? ` · 값 없는 ${none}건 제외` : ''}`; }
   const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
   $('list').innerHTML = (rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>')
     + (gone.length ? `<div class="mut" style="margin:14px 2px 6px">지운 기록 ${gone.length}건</div>` + gone.map(delCard).join('') : '');
@@ -1328,7 +1385,7 @@ function recCard(r) {
     <div class="card rec">
       <div class="m">
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}</div>
-        <div class="mut">${r.date.slice(5)} ${r.time} · ${r.kpn} · ${priceLabel(r)}</div>
+        <div class="mut">${r.date.slice(5)} ${r.time} · ${r.kpn} · ${priceLabel(r)} · 정액비 ${r.semenCost > 0 ? `${r.semenCost / 10000}만 ${r.semenBy === 'farm' ? '농가' : '수정사'}` : '-'}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">수금 ${won(r.received)}</span>${r.discount ? ' 할인 ' + won(r.discount) : ''} · ${new Date(r.paidAt).toLocaleDateString('ko-KR')}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${PLABEL[p]}</span>` : ''; })()}</div>
         ${!r.paid && r.received > 0 ? `<div class="partial-pay">일부 수금 ${won(r.received)}원 · 남은 미수 ${won(due(r))}원</div>` : ''}
