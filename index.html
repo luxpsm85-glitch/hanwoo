@@ -326,19 +326,24 @@ const LS = {
     let raw;
     try { raw = localStorage.getItem(k); } catch { storageWarn(storageFailure); return d; }
     if (raw === null) return d;
-    try { return JSON.parse(raw) ?? d; } catch {
-      if (!brokenKeys.has(k)) {
-        brokenKeys.add(k);
-        let backed = false;
-        try {
-          // 같은 깨진 원본을 이미 보관했으면 또 만들지 않음 (열 때마다 복사되어 저장공간이 차는 것 방지)
-          for (let i = 0; i < localStorage.length && !backed; i++) { const bk = localStorage.key(i); if (bk.startsWith('broken_' + k + '_') && localStorage.getItem(bk) === raw) backed = true; }
-          if (!backed) { localStorage.setItem('broken_' + k + '_' + Date.now(), raw); backed = true; }
-        } catch { /* 원본 유지 */ }
-        storageWarn(backed ? `저장 자료 '${k}'가 깨져 따로 보관했습니다` : `저장 자료 '${k}'가 깨졌습니다. 따로 보관 실패: 원본을 유지합니다`);
-      }
-      return d;
+    let v;
+    try { v = JSON.parse(raw); } catch { return LS.broken(k, raw, d); }
+    // 기록·일정은 반드시 목록(배열). 모양이 틀리면 깨진 자료와 똑같이 보관·보호
+    if ((k === 'records' || k === 'schedule') && v !== null && !Array.isArray(v)) return LS.broken(k, raw, d);
+    return v ?? d;
+  },
+  broken: (k, raw, d) => {
+    if (!brokenKeys.has(k)) {
+      brokenKeys.add(k);
+      let backed = false;
+      try {
+        // 같은 깨진 원본을 이미 보관했으면 또 만들지 않음 (열 때마다 복사되어 저장공간이 차는 것 방지)
+        for (let i = 0; i < localStorage.length && !backed; i++) { const bk = localStorage.key(i); if (bk.startsWith('broken_' + k + '_') && localStorage.getItem(bk) === raw) backed = true; }
+        if (!backed) { localStorage.setItem('broken_' + k + '_' + Date.now(), raw); backed = true; }
+      } catch { /* 원본 유지 */ }
+      storageWarn(backed ? `저장 자료 '${k}'가 깨져 따로 보관했습니다` : `저장 자료 '${k}'가 깨졌습니다. 따로 보관 실패: 원본을 유지합니다`);
     }
+    return d;
   },
   set: (k, v) => {
     if (k === 'records' || k === 'schedule') {
@@ -459,17 +464,19 @@ const AI_ON = new Set(['등록완료', '수정필요', '삭제필요']); // 한�
 let dateDay = LS.get('dateDay', '');
 const currentAmpm = () => new Date().getHours() < 12 ? '01' : '02';
 let inputAmpm = currentAmpm();
-function setAmpm(v) {
-  inputAmpm = v === '02' ? '02' : '01';
+let ampmManual = false; // 대표가 직접 누른 값이면 true → 그 기록을 저장할 때까지 유지. 아니면 늘 지금 시각을 따름
+function setAmpm(v, manual = false) {
+  inputAmpm = v === '02' ? '02' : '01'; ampmManual = manual;
   for (const b of $('ampm').children) { b.classList.toggle('on', b.dataset.v === inputAmpm); b.setAttribute('aria-pressed', String(b.dataset.v === inputAmpm)); }
 }
-$('ampm').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { setAmpm(b.dataset.v); saveDraft(); } });
+$('ampm').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { setAmpm(b.dataset.v, true); saveDraft(); } });
 function initDate() {
   const t = today(), changed = dateDay !== t;
   $('date').max = t;
   for (const id of ['date', 'listDate', 'scheduleDate']) if (changed || !$(id).value) $(id).value = t;
   if (!$('scheduleAddDate').value) $('scheduleAddDate').value = t; // 일정 추가 날짜(앞날일 수 있음)는 날이 바뀌어도 그대로
-  if (changed) setAmpm(currentAmpm());
+  // 날이 바뀌면 직접 고른 값도 풀고 지금 시각으로. 같은 날이면 직접 고르지 않은 경우만 지금 시각으로 다시 맞춤
+  if (changed || !ampmManual) setAmpm(currentAmpm());
   dateDay = t; LS.set('dateDay', t); checkDate();
   return changed;
 }
@@ -647,6 +654,24 @@ let payTarget = [];
 const billable = (r) => !r.resp || r.preg === 'Y';
 const remainingDue = (r) => Math.max(0, (Number(r.price) || 0) - (Number(r.discount) || 0) - (Number(r.received) || 0));
 const due = (r) => (r.paid || !billable(r) ? 0 : remainingDue(r));
+// 수금 이력 pays: [{at, amt, kind:'cash'|'discount'}] — 휴대폰에만 있음 (시트에는 합계 칸 received·discount·paid·paidAt만 감)
+// 이력이 없는 옛 기록에 새로 수금하면, 지금까지 받은 돈·할인을 첫 줄로 옮겨 놓고 시작
+const paysOf = (r, now) => {
+  if (Array.isArray(r.pays)) return [...r.pays];
+  const at = r.paidAt || now, p = [];
+  if (Number(r.received) > 0) p.push({ at, amt: Number(r.received), kind: 'cash' });
+  if (Number(r.discount) > 0) p.push({ at, amt: Number(r.discount), kind: 'discount' });
+  return p;
+};
+// 이력에서 합계 칸을 다시 계산 (이력과 시트로 가는 값이 늘 맞게)
+const withPays = (r, pays) => {
+  const sum = (k) => pays.filter((p) => p.kind === k).reduce((a, p) => a + p.amt, 0);
+  const received = sum('cash'), discount = sum('discount');
+  const o = { ...r, received, discount, paid: pays.length > 0 && (Number(r.price) || 0) - discount - received <= 0, paidAt: pays.length ? pays[pays.length - 1].at : null, pays };
+  if (!pays.length) delete o.pays;
+  return o;
+};
+const paysMatch = (r) => !Array.isArray(r.pays) || (r.pays.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amt, 0) === (Number(r.received) || 0) && r.pays.filter((p) => p.kind === 'discount').reduce((a, p) => a + p.amt, 0) === (Number(r.discount) || 0));
 // ---------- 농가 검색 드롭다운 (글자 포함 · 초성 · 오타 1글자) ----------
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const chosung = (s) => [...s].map((c) => { const k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join('');
@@ -859,7 +884,10 @@ $('payOk').addEventListener('click', () => {
     const rest = due(r), d = Math.min(discount, rest), received = Math.min(amount, rest - d);
     discount -= d; amount -= received;
     if (!d && !received) continue;
-    updates.set(r.id, { ...r, paid: rest - d - received === 0, discount: (Number(r.discount) || 0) + d, received: (Number(r.received) || 0) + received, paidAt: now, synced: false });
+    const pays = paysOf(r, now);
+    if (received) pays.push({ at: now, amt: received, kind: 'cash' });
+    if (d) pays.push({ at: now, amt: d, kind: 'discount' });
+    updates.set(r.id, { ...withPays(r, pays), synced: false });
   }
   if (!updates.size) return toast('받은 금액이나 할인을 입력하세요');
   if (!saveRecords(all.map((r) => updates.get(r.id) || r))) return toast('저장 안 됨');
@@ -869,8 +897,20 @@ $('payOk').addEventListener('click', () => {
 });
 function undoPay(id) {
   const r = records().find((x) => x.id === id);
-  if (!confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} 수금 확인을 취소할까요?`)) return;
-  if (!saveRecords(records().map((x) => (x.id === id ? { ...x, paid: false, discount: 0, received: 0, paidAt: null, synced: false } : x)))) return toast('저장 안 됨');
+  const who = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
+  let next;
+  if (Array.isArray(r.pays) && r.pays.length) {
+    // 이력이 있으면 마지막으로 누른 수금 한 번(같은 시각의 받은 돈·할인)만 되돌림
+    const lastAt = r.pays[r.pays.length - 1].at, last = r.pays.filter((p) => p.at === lastAt);
+    const cash = last.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amt, 0), disc = last.filter((p) => p.kind === 'discount').reduce((a, p) => a + p.amt, 0);
+    if (!confirm(`${who}\n마지막 수금 취소: 받은 돈 ${won(cash)}원, 할인 ${won(disc)}원 (${localDay(lastAt)})`)) return;
+    next = withPays(r, r.pays.filter((p) => p.at !== lastAt));
+  } else {
+    // 옛 기록(이력 없음): 지금까지처럼 전체 취소
+    if (!confirm(`${who}\n전체 수금 취소: 받은 돈 ${won(r.received)}원${r.discount ? `, 할인 ${won(r.discount)}원` : ''}`)) return;
+    next = { ...r, paid: false, discount: 0, received: 0, paidAt: null };
+  }
+  if (!saveRecords(records().map((x) => (x.id === id ? { ...next, synced: false } : x)))) return toast('저장 안 됨');
   renderList(); renderUnpaid(); sync();
 }
 
@@ -1036,7 +1076,7 @@ let restoring = true; // 시작해서 복구가 끝날 때까지는 저장하지
 function saveDraft() {
   if (restoring) return;
   LS.set('draft', {
-    t: Date.now(), day: dateDay, ampm: inputAmpm, date: $('date').value, farmId: st.farm ? st.farm.id : null,
+    t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, farmId: st.farm ? st.farm.id : null,
     cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value, cow: st.cow, cowSire: $('cowSire').value,
     kpn: st.kpn, priceType: st.priceType, memo: $('memo').value,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
@@ -1048,12 +1088,14 @@ function restoreDraft() {
   const d = LS.get('draft', null);
   const sameDay = d && (d.day || localDay(d.t)) === today();
   if (sameDay) {
-    if (d.ampm) setAmpm(d.ampm);
+    if (d.ampm && d.ampmManual) setAmpm(d.ampm, true); // 직접 고른 값만 복구 (옛 초안은 직접 고른 것이 아닌 것으로 봄)
     if (d.date) { $('date').value = d.date; checkDate(); }
     if (d.listDate) $('listDate').value = d.listDate;
     if (d.scheduleDate) $('scheduleDate').value = d.scheduleDate;
     $('scheduleAddDate').value = d.scheduleAddDate || d.scheduleDate || today();
   }
+  // 쓰던 일정 초안은 날이 바뀌었어도 내용과 추가 날짜를 함께 복구 (수정일을 오늘로 바꾸는 규칙과 별개)
+  if (d && Date.now() - d.t < DRAFT_MS && d.scheduleText && d.scheduleAddDate) $('scheduleAddDate').value = d.scheduleAddDate;
   if (d && Date.now() - d.t < DRAFT_MS) {
     const f = d.farmId && FARMS.find((x) => x.id === d.farmId);
     if (f) {
@@ -1167,7 +1209,10 @@ function renderList() {
   const rs = all.filter((r) => r.date === d).sort((a, b) => b.created.localeCompare(a.created));
   $('sCnt').textContent = rs.length;
   // 수금 = 그날 [수금 확인]한 돈 (수정한 날이 아니라 돈 받은 날 기준)
-  $('sRecv').textContent = won(all.reduce((a, r) => a + ((r.paid || r.received > 0) && r.paidAt && localDay(r.paidAt) === d ? r.received || 0 : 0), 0));
+  // 이력이 있으면 그날 받은 돈 줄만, 없으면(옛 기록) 수금일·받은 금액으로
+  $('sRecv').textContent = won(all.reduce((a, r) => a + (Array.isArray(r.pays)
+    ? r.pays.reduce((b, p) => b + (p.kind === 'cash' && localDay(p.at) === d ? p.amt : 0), 0)
+    : (r.paid || r.received > 0) && r.paidAt && localDay(r.paidAt) === d ? r.received || 0 : 0), 0));
   $('sCredit').textContent = won(rs.reduce((a, r) => a + due(r), 0));
   const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
   $('list').innerHTML = (rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>')
@@ -1301,7 +1346,9 @@ async function pullRecords() {
       // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
       if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
       if (s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
-      upd++; o = { ...o }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]); return o;
+      upd++; o = { ...o }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]);
+      if (!paysMatch(o)) delete o.pays; // 다른 폰에서 수금이 바뀌어 이력과 안 맞으면 이력을 버리고 옛 방식(합계 칸)으로
+      return o;
     });
     if (!saveAll([...add, ...merged])) throw new Error('저장 안 됨');
     LS.set('histVer', HIST_VER);
