@@ -660,10 +660,10 @@ function respSuggest() {
   if (prev.preg === 'Y' || gap > 200) return { v: 'RF', why: `${md} 수정 기록은 지난 산차 → 첫 수정` };
   return { v: 'RN', why: `${md} 수정 기록 있음 → 재수정` };
 }
-const hasRespFee = (f) => !!f && respFee(f.name) > 0;
+const hasRespFee = (f) => !!f && respFee(f.name) > 0 && respNames().includes(f.name); // 명단에 있는 농가만 (단가만 남은 농가는 일반)
 function priceOptions() {
   const f = st.farm;
-  if (f) {
+  if (f && respNames().includes(f.name)) {
     const fee = respFee(f.name), start = respStartOf(f.name);
     if (fee > 0) {
       if (start && ($('date').value || today()) < start) return { v: 'R', fee: 0, why: '시작일 전' };
@@ -881,7 +881,7 @@ $('cowMid').addEventListener('change', manualCow);
 function pickCow(c) {
   if (!st.farm || !c) return false;
   if (st.batch.some((row) => cowTag(row) === cowTag(c))) { toast('이미 추가한 개체입니다'); return false; }
-  if (st.batch.length && hasRespFee(st.farm)) { toast('책임수정 단가 농가는 한 마리씩 입력하세요'); return false; }
+  if (st.batch.length && hasRespFee(st.farm) && !(respStartOf(st.farm.name) && ($('date').value || today()) < respStartOf(st.farm.name))) { toast('책임수정 단가 농가는 한 마리씩 입력하세요'); return false; }
   if (st.batch.length >= 10) { toast('한 번에 10두까지 입력할 수 있습니다'); return false; }
   closeKpn();
   st.batch.push({ ...c, kpn: st.cow ? st.cow.kpn : st.kpn, kpnPicked: false, semenBy: 'tech', sireIn: '' });
@@ -1412,7 +1412,7 @@ $('unpaidHead').addEventListener('click', async (e) => {
 });
 
 // ---------- 저장 ----------
-const batchFeeLimit = () => st.batch.length > 1 && hasRespFee(st.farm);
+const batchFeeLimit = () => st.batch.length > 1 && hasRespFee(st.farm) && !(respStartOf(st.farm.name) && ($('date').value || today()) < respStartOf(st.farm.name)); // 시작일 전(감정 후 방식)은 여러 두 가능
 function validate() {
   $('saveBtn').disabled = !(st.farm && $('date').value && st.batch.length && st.batch.every((c) => c.kpn)) || !!batchFeeLimit();
   saveDraft();
