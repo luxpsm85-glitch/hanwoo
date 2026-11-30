@@ -223,6 +223,29 @@
   #payChoice { margin-top:6px; gap:8px; border:0; }
   #payChoice button { min-height:48px; font-size:16px; border:2px solid var(--g); border-radius:8px; }
   #payOk:disabled { background:#555; border-color:#555; }
+  #conceptionYears { margin-bottom:10px; }
+  #conceptionYears button { min-height:48px; }
+  .conception-card h2, .conception-chart h2 { margin:0; font-size:16px; }
+  .conception-rate { margin:4px 0; font-size:34px; font-weight:700; color:var(--g); }
+  .conception-rate span { font-size:16px; }
+  .conception-counts { margin:6px 0 0; color:#505b52; font-size:14px; line-height:1.45; }
+  .conception-chart { --rate-b:#a43c17; padding:10px 6px; }
+  .conception-chart h2, .conception-legend { margin-left:6px; }
+  .conception-legend { display:flex; gap:12px; margin-top:6px; margin-bottom:10px; font-size:13px; }
+  .conception-legend span::before { content:""; display:inline-block; width:10px; height:9px; margin-right:4px; background:var(--g); }
+  .conception-legend span + span::before { height:3px; vertical-align:middle; background:var(--rate-b); }
+  .conception-grid { display:grid; grid-template-columns:26px repeat(12, minmax(0, 1fr)); text-align:center; font-variant-numeric:tabular-nums; }
+  .conception-axis { position:relative; height:108px; color:#505b52; font-size:10px; }
+  .conception-axis span { position:absolute; top:0; right:3px; transform:translateY(-50%); }
+  .conception-axis span:nth-child(2) { top:50%; }
+  .conception-axis span:last-child { top:100%; }
+  .conception-plot { position:relative; height:108px; background:linear-gradient(var(--line),var(--line)) center / 100% 1px no-repeat; box-shadow:inset 0 1px var(--line), inset 0 -1px var(--line); }
+  .conception-bar { position:absolute; bottom:0; left:25%; width:50%; height:var(--a); min-height:2px; background:var(--g); }
+  .conception-marker { position:absolute; left:10%; width:80%; bottom:clamp(0px, calc(var(--b) - 1px), calc(100% - 2px)); height:2px; background:var(--rate-b); box-shadow:0 0 0 1px #fff; }
+  .conception-value, .conception-month { font-size:10px; line-height:1.45; }
+  .conception-value { height:17px; font-size:9px; letter-spacing:-0.15px; font-weight:700; }
+  .conception-n { color:#505b52; font-size:9px; overflow-wrap:anywhere; }
+  .conception-note { padding:0 2px; color:#505b52; font-size:13px; line-height:1.55; }
 </style>
 </head>
 <body>
@@ -236,6 +259,7 @@
     <div class="ddlist hide" id="headerMenu">
       <button type="button" data-tab="unpaid">미수</button>
       <button type="button" data-tab="preg-log">감정일지</button>
+      <button type="button" data-tab="conception">수태율</button>
       <button type="button" data-tab="settings">설정</button>
     </div>
   </div>
@@ -331,6 +355,25 @@
   </div>
   <div class="cow-status-total" id="pregLogTotal" aria-live="polite"></div>
   <div id="pregLogList"></div>
+</section>
+
+<section id="tab-conception" class="hide" aria-label="수태율">
+  <div class="dd status-farm" id="conceptionFarmField"></div>
+  <div class="chips" id="conceptionYears" role="group" aria-label="수정 연도"></div>
+  <div id="conceptionCards" aria-live="polite"></div>
+  <div class="card conception-chart">
+    <h2 id="conceptionChartTitle">월별 수태율</h2>
+    <div class="conception-legend"><span>A 추정+확정</span><span>B 확정</span></div>
+    <div class="conception-grid" id="conceptionChart" role="group" aria-labelledby="conceptionChartTitle"></div>
+  </div>
+  <div class="conception-note">
+    <strong>계산 방법</strong>
+    <div>가져온 기록도 포함해, 같은 농가·개체의 3일 이내 연속 수정은 한 회로 묶고 첫 수정일에 집계합니다.</div>
+    <div>임신 기록이 있으면 확정임신, 그 외 공태 기록이 있거나 200일 전에 다시 수정했으면 공태입니다.</div>
+    <div>결과가 없고 200일째 이후 재수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다.</div>
+    <div>수태율은 임신 ÷ 수정, 수태당 수정횟수는 수정 ÷ 임신입니다. A는 확정·추정·공태, B는 확정·공태를 셉니다.</div>
+    <div id="conceptionPending"></div>
+  </div>
 </section>
 
 <!-- 미수 -->
@@ -543,7 +586,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v24'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v25'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -719,15 +762,16 @@ async function refreshLists() {
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
     if (curTab === 'preg') renderPregTab();
     if (curTab === 'preg-log') renderPregLog();
+    if (curTab === 'conception') renderConception();
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
 }
 // 지운 기록은 없애지 않고 deleted:true 로 남김 (시트·한우AI에서도 지워야 하므로 시트로 보냄)
 const allRecs = () => LS.get('records', []); // 지운 기록 포함
-let cowHistoryCache, latestInseminationCache, farmCowRoundsCache;
+let cowHistoryCache, latestInseminationCache, farmCowRoundsCache, conceptionCowCache;
 function invalidateCowHistory() {
-  cowHistoryCache = latestInseminationCache = farmCowRoundsCache = undefined;
+  cowHistoryCache = latestInseminationCache = farmCowRoundsCache = conceptionCowCache = undefined;
 }
 const saveAll = (r, { keepDraft = false } = {}) => {
   if (!LS.set('records', r)) return false;
@@ -744,6 +788,7 @@ function recordsChanged() {
   }
   if (isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if (curTab === 'preg-log' && !document.hidden) renderPregLog();
+  if (curTab === 'conception' && !document.hidden) renderConception();
 }
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
@@ -800,6 +845,7 @@ function updateHeaderDate(date = today()) {
     if (curTab === 'schedule' && !scheduleDrag) renderSchedule();
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
     if (curTab === 'preg-log') renderPregLog();
+    if (curTab === 'conception') renderConception();
     saveDraft();
   }, midnight - Date.now() + 50);
 }
@@ -1550,8 +1596,13 @@ function cowStatusGroupHtml(rows, pregnant) {
 let pregFarm = null;
 let pregLogFarm = null, pregLogDays = 7;
 const cowStatusFarms = { pregnant: null, 'breed-wait': null };
-const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정' };
+const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정', conception: '수태율' };
 function pickStatusFarm(tab, id) {
+  if (tab === 'conception') {
+    conceptionFarm = id;
+    renderConception();
+    return;
+  }
   if (tab === 'preg') {
     if (pregFarm !== id) $('presumedSearch').value = '';
     pregFarm = id;
@@ -1575,7 +1626,7 @@ function statusFarmPicker(tab, label) {
   const [input, selectedButton, clearButton, list] = field.children;
   let items = [], selected = null, searching = false;
   const count = (item) => tab === 'preg-log' ? `${label} ${item.n}건`
-    : `${label} ${item.n}두${tab === 'preg' && item.presumed ? ` · 추정임신 ${item.presumed}두` : ''}`;
+    : `${tab === 'conception' ? '수정' : label} ${item.n}두${tab === 'preg' && item.presumed ? ` · 추정임신 ${item.presumed}두` : ''}`;
   const renderSelection = () => {
     const showSelected = !!selected && !searching;
     input.classList.toggle('hide', showSelected);
@@ -1901,6 +1952,114 @@ function cowRounds(groups) {
   }
   return out;
 }
+// 수태율: 삭제 및 가져오기는 records() 기준. 농가·개체별로 연속 수정 간격이 3일 이하면 첫 수정일의 한 회로 묶는다.
+// 회차 내 Y가 있으면 확정임신, 그 외 N 또는 첫 수정 후 200일 전 재수정은 공태.
+// 결과 없이 200일째 이후 재수정했거나 재수정 없이 120일 이상 지났으면 추정임신, 나머지는 판정 전으로 제외.
+// A는 확정·추정·공태, B는 확정·공태로 집계. 수태율은 임신/수정, 수태당 수정횟수는 수정/임신.
+let conceptionFarm = null, conceptionYear = null;
+function conceptionCowIndex() {
+  if (conceptionCowCache) return conceptionCowCache;
+  const groups = groupCowRecords(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date)), farmCowKey);
+  const cows = [];
+  for (const [key, { rows, last }] of groups) {
+    const services = [];
+    let previousTime, service;
+    for (const r of rows.sort(compareCowRecords)) {
+      const time = Date.parse(r.date);
+      if (!service || time - previousTime > 3 * 864e5) {
+        service = { date: r.date, time, result: null, key, farmId: r.farmId };
+        services.push(service);
+      }
+      if (r.preg === 'Y' || (r.preg === 'N' && service.result !== 'Y')) service.result = r.preg;
+      previousTime = time;
+    }
+    cows.push({ last, services });
+  }
+  return conceptionCowCache = cows;
+}
+function conceptionOutcome(service, next, now) {
+  if (service.result === 'Y') return 'confirmed';
+  if (service.result === 'N' || (next && next.time - service.time < 200 * 864e5)) return 'open';
+  if (next || now - service.time >= 120 * 864e5) return 'presumed';
+  return 'pending';
+}
+function conceptionStats(services, includePresumed) {
+  const counts = { confirmed: 0, presumed: 0, open: 0, pending: 0 };
+  const farms = new Set(), cows = new Set();
+  for (const { outcome, farmId, key } of services) {
+    if (outcome === 'presumed' && !includePresumed) continue;
+    counts[outcome]++;
+    if (outcome === 'pending') continue;
+    farms.add(farmId);
+    cows.add(key);
+  }
+  const pregnancies = counts.confirmed + counts.presumed, total = pregnancies + counts.open;
+  return { ...counts, pregnancies, total, farms: farms.size, cows: cows.size, rate: total ? pregnancies / total * 100 : null };
+}
+function conceptionCard(title, stats) {
+  const rate = stats.rate == null ? '—' : `${stats.rate.toFixed(1)}%`;
+  const attempts = stats.pregnancies ? `${(stats.total / stats.pregnancies).toFixed(1)}회` : '—';
+  const farms = conceptionFarm == null ? stats.farms : 1;
+  return `<div class="card conception-card"><h2>${esc(title)}</h2>
+    <div class="conception-rate"><span>수태율</span> ${esc(rate)}</div>
+    <div>수태당 수정횟수 <strong>${esc(attempts)}</strong></div>
+    <p class="conception-counts">수정 ${esc(stats.total)}회 · 임신 ${esc(stats.pregnancies)}두(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 공태 ${esc(stats.open)} · 농가 ${esc(farms)}곳 · ${esc(stats.cows)}두</p></div>`;
+}
+function conceptionMonth(services, index) {
+  const a = conceptionStats(services, true), b = conceptionStats(services, false);
+  const month = `${index + 1}월`, rateA = a.rate == null ? '—' : `${Math.round(a.rate)}%`;
+  const rateB = b.rate == null ? '—' : `${Math.round(b.rate)}%`;
+  const label = `${month}, A ${rateA} (${a.total}회), B ${rateB} (${b.total}회)`;
+  return `<div role="img" aria-label="${esc(label)}" title="${esc(label)}">
+    <div class="conception-value">${esc(rateA)}</div><div class="conception-plot">
+      ${a.rate == null ? '' : `<div class="conception-bar" style="--a:${esc(a.rate)}%"></div>`}
+      ${b.rate == null ? '' : `<div class="conception-marker" style="--b:${esc(b.rate)}%"></div>`}
+    </div><div class="conception-month">${esc(month)}</div>${a.total ? `<div class="conception-n">n${esc(a.total)}</div>` : ''}</div>`;
+}
+function renderConception() {
+  const day = today(), now = Date.parse(day), currentYear = day.slice(0, 4), cows = conceptionCowIndex();
+  const years = new Set([currentYear]);
+  for (const { services } of cows) for (const s of services) years.add(s.date.slice(0, 4));
+  const year = years.has(conceptionYear) ? conceptionYear : currentYear;
+  $('conceptionYears').innerHTML = [...years].sort().reverse().map((y) =>
+    `<button type="button" class="chip${esc(y === year ? ' on' : '')}" data-year="${esc(y)}" aria-pressed="${esc(y === year)}">${esc(y)}년</button>`).join('');
+
+  const farms = new Map(), farmList = new Map(FARMS.map((f) => [f.id, f]));
+  const months = Array.from({ length: 12 }, () => []);
+  for (const { last, services } of cows) {
+    const id = last.farmId;
+    if (!farms.has(id)) {
+      const listed = farmList.get(id);
+      farms.set(id, { id, name: listed?.name || last.farm, owner: listed?.owner || last.owner, n: 0 });
+    }
+    let hasService = false;
+    for (const [i, s] of services.entries()) {
+      if (!s.date.startsWith(year)) continue;
+      hasService = true;
+      if (conceptionFarm != null && id !== conceptionFarm) continue;
+      const month = Number(s.date.slice(5, 7)) - 1;
+      months[month].push({ ...s, outcome: conceptionOutcome(s, services[i + 1], now) });
+    }
+    if (hasService) farms.get(id).n++;
+  }
+  const listed = farmList.get(conceptionFarm);
+  const selected = conceptionFarm == null ? null : farms.get(conceptionFarm) || { name: listed?.name || conceptionFarm, owner: listed?.owner, n: 0 };
+  statusFarmPickers.conception.update([...farms.values()], selected);
+
+  const services = months.flat(), a = conceptionStats(services, true), b = conceptionStats(services, false);
+  $('conceptionCards').innerHTML = conceptionCard('추정+확정 기반', a) + conceptionCard('확정 기반', b);
+  $('conceptionChart').innerHTML = '<div aria-hidden="true"><div class="conception-value"></div><div class="conception-axis"><span>100%</span><span>50%</span><span>0%</span></div></div>'
+    + months.map(conceptionMonth).join('');
+  $('conceptionPending').innerHTML = `판정 전 ${esc(a.pending)}회(120일 미만)는 빠짐`;
+}
+$('conceptionYears').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-year]');
+  if (!button || button.dataset.year === conceptionYear) return;
+  conceptionYear = button.dataset.year;
+  renderConception();
+  $('conceptionYears').querySelector('.on')?.focus({ preventScroll: true });
+});
+
 // 한 농가의 감정 대기: 같은 소는 가장 최근 수정 1건만, 오래된 수정일부터 (대표 요청 2026-11-29)
 function pregListOf(rs) {
   const m = new Map();
@@ -2312,7 +2471,7 @@ let restoring = true; // 시작해서 복구가 끝날 때까지는 저장하지
 let pendingDraft = null;
 const draftFarmKeys = ['farmId', 'farmName', 'cowQ', 'cowMid', 'cowNine', 'cowManualOpen', 'cow', 'cowSire', 'batch', 'kpn', 'priceType', 'priceFee', 'priceConfirm', 'semenBy'];
 function saveDraft() {
-  if (restoring) return;
+  if (restoring || curTab === 'conception') return;
   const farmFields = pendingDraft
     ? Object.fromEntries(draftFarmKeys.filter((k) => Object.hasOwn(pendingDraft, k)).map((k) => [k, pendingDraft[k]]))
     : {
@@ -2422,7 +2581,7 @@ if (window.visualViewport) {
 $('memo').addEventListener('focus', () => liftTo($('memo')));
 $('cowQ').addEventListener('focus', () => liftTo($('cowQ').closest('.card'), true));
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && (initDate() || curTab === 'input' || curTab === 'preg-log' || isCowStatusTab(curTab))) renderTab(curTab);
+  if (!document.hidden && (initDate() || curTab === 'input' || curTab === 'preg-log' || curTab === 'conception' || isCowStatusTab(curTab))) renderTab(curTab);
   saveDraft();
 });
 addEventListener('pagehide', saveDraft); // 화면 잠금/앱 전환 때 마지막 자리 저장 (일부 폰은 이쪽만 옴)
@@ -3049,7 +3208,7 @@ setInterval(sync, 60000);
 // ---------- 탭 ----------
 let curTab = 'input';
 const tabScroll = {};
-const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log'];
+const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception'];
 const headerMenuButton = $('headerMenuButton'), headerMenu = $('headerMenu');
 function setHeaderMenu(open) {
   headerMenu.classList.toggle('hide', !open);
@@ -3079,11 +3238,16 @@ function renderTab(t) {
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
   if (t === 'preg-log') renderPregLog();
+  if (t === 'conception') renderConception();
   if (t === 'list') renderList();
   if (t === 'unpaid') renderUnpaid();
   if (isCowStatusTab(t)) renderCowStatusTab(t);
 }
-function showTab(t) { finishScheduleDrag(false); tabScroll[curTab] = window.scrollY; setActiveTab(t); renderTab(t); scrollTo(0, tabScroll[t] || 0); saveDraft(); }
+function showTab(t) {
+  finishScheduleDrag(false);
+  if (curTab !== 'conception') tabScroll[curTab] = window.scrollY;
+  setActiveTab(t); renderTab(t); scrollTo(0, tabScroll[t] || 0); saveDraft();
+}
 document.querySelector('.bottom nav').addEventListener('click', (e) => {
   const t = e.target.dataset.tab; if (t) showTab(t);
 });
