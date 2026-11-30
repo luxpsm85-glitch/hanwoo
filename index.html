@@ -350,7 +350,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v17'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v18'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -419,8 +419,12 @@ async function sheetCall(action, extra = {}) {
   if (!j.ok) throw new Error(j.error === 'key' ? '비밀 코드가 맞지 않습니다' : (j.error || '시트 오류'));
   return j;
 }
-// 농가·소·정액 목록: 시트 → (실패하면) 휴대폰에 저장해 둔 것 → (PC 미리보기용) 앱 폴더 파일
+// 농가·소·정액 목록: 휴대폰에 저장해 둔 것이 있으면 그걸로 바로 연다(시트 기다리지 않음).
+// 시트의 새 목록은 화면을 되살린 뒤 뒤에서 받아 바꾼다(refreshLists). 저장본이 없을 때만 시트를 기다림.
+let listsFromCache = false;
 async function loadLists() {
+  const c0 = LS.get('lists', null);
+  if (c0 && c0.farms && c0.farms.length) { listsFromCache = true; return c0; }
   if (navigator.onLine && LS.get('sheetUrl', '')) {
     try { const j = await sheetCall('lists'); if (j.farms.length) { LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() }); return j; } } catch (e) { /* 아래로 */ }
   }
@@ -470,9 +474,7 @@ const inbText = (r) => (r ? `<b style="color:${inbColor(r.v)}">근친 ${r.v.toFi
 
 async function loadData() {
   const { farms: f, semen: s } = await loadLists();
-  // 시트에서 받은 소 목록은 짧은 형태 [개체번호12, 마지막수정일, '아비|외조부|…'] → 풀어서 씀
-  for (const x of f) x.cows = (x.cows || []).map((c) => (Array.isArray(c) ? { mid: c[0].slice(0, 3), nine: c[0].slice(3), last: c[1] || '', a: c[2] ? c[2].split('|') : undefined } : c));
-  FARMS = f; SEMEN = s;
+  useLists(f, s);
   loadInb();
   // 과거 기록: 처음 열 때 한 번 자동으로 넣는다 (같은 id는 건너뜀)
   if (LS.get('histVer', 0) < HIST_VER) {
@@ -486,9 +488,33 @@ async function loadData() {
       if (add.length) toast(`과거 기록 ${add.length.toLocaleString()}건을 불러왔습니다`);
     } catch (e) { /* 다음에 다시 시도 */ }
   }
+}
+// 받은 목록을 앱에 넣음 (처음 열 때, 뒤에서 새로 받았을 때 공통)
+function useLists(f, s) {
+  // 시트에서 받은 소 목록은 짧은 형태 [개체번호12, 마지막수정일, '아비|외조부|…'] → 풀어서 씀
+  for (const x of f) x.cows = (x.cows || []).map((c) => (Array.isArray(c) ? { mid: c[0].slice(0, 3), nine: c[0].slice(3), last: c[1] || '', a: c[2] ? c[2].split('|') : undefined } : c));
   const geo = LS.get('farmGeo', {});
-  for (const x of FARMS) if (geo[x.id]) Object.assign(x, geo[x.id]);
+  for (const x of f) if (geo[x.id]) Object.assign(x, geo[x.id]);
+  FARMS = f; SEMEN = s;
   $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
+}
+// 저장본으로 연 뒤, 시트의 새 목록을 뒤에서 받아 조용히 바꿈. 입력 중인 농가·개체·정액은 건드리지 않음
+async function refreshLists() {
+  if (!listsFromCache || !navigator.onLine || !LS.get('sheetUrl', '')) return;
+  listsFromCache = false;
+  try {
+    const j = await sheetCall('lists');
+    if (!j.farms || !j.farms.length) return;
+    LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
+    const farmId = st.farm && st.farm.id;
+    useLists(j.farms, j.semen);
+    if (farmId) {
+      const f = FARMS.find((x) => x.id === farmId);
+      if (f) { st.farm = f; $('farmSel').innerHTML = `<b>${esc(fl(f.name, f.owner))}</b> <span class="mut">소 ${f.cows.length}두</span>`; }
+    }
+    renderFarms();
+    if (!st.kpn && document.activeElement !== $('kpnQ')) renderKpn();
+  } catch (e) { /* 다음에 열 때 다시 */ }
 }
 // 지운 기록은 없애지 않고 deleted:true 로 남김 (시트·한우AI에서도 지워야 하므로 시트로 보냄)
 const allRecs = () => LS.get('records', []); // 지운 기록 포함
@@ -1745,6 +1771,7 @@ function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = '
   renderFarms(); renderCows(); renderKpn();
   restoreDraft(); // 화면이 꺼졌다 켜져 새로 불러온 경우 입력 중이던 내용 복구
   initGps(); updateSyncInfo();
+  refreshLists(); // 기다리지 않음: 화면은 이미 마지막 자리, 새 목록은 뒤에서
   if (setupNow) {
     const n = await pullRecords();
     if (n >= 0) toast(`시트 연결 완료 · 기록 ${n.toLocaleString()}건 새로 받음`);
