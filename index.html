@@ -350,7 +350,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v18'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v19'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -495,6 +495,8 @@ function useLists(f, s) {
   for (const x of f) x.cows = (x.cows || []).map((c) => (Array.isArray(c) ? { mid: c[0].slice(0, 3), nine: c[0].slice(3), last: c[1] || '', a: c[2] ? c[2].split('|') : undefined } : c));
   const geo = LS.get('farmGeo', {});
   for (const x of f) if (geo[x.id]) Object.assign(x, geo[x.id]);
+  // 폰에서 직접 만든 새 농가(시트 목록에 아직 없음)를 목록 뒤에 붙임
+  for (const x of LS.get('myFarms', [])) if (!f.some((y) => y.id === x.id)) f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
   FARMS = f; SEMEN = s;
   $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
 }
@@ -642,24 +644,56 @@ function autoFarm() {
 function renderFarms() {
   const q = $('farmQ').value.trim().replace(/\s/g, '');
   const list = q ? rankFarms(q, FARMS).slice(0, 8) : [];
-  $('farmChips').innerHTML = q && !list.length ? '<span class="mut">검색 결과가 없습니다</span>'
-    : list.map((f) => `<button class="chip" data-id="${f.id}">${esc(fl(f.name, f.owner))}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}</button>`).join('');
+  const raw = $('farmQ').value.trim().replace(/\s+/g, ' ');
+  // 목록에 같은 이름이 없으면 "새 농가로 입력" 칩을 함께 보여 줌
+  const same = FARMS.some((f) => f.name.replace(/\s/g, '') === q);
+  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${f.id}">${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}</button>`).join('')
+    + (q && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 새 농가로 입력</button>` : '');
+}
+// 목록에 없는 농가를 폰에 만들어 둠 (시트 기록에는 농가 이름이 그대로 올라감)
+function newFarm(name) {
+  const f = { id: 'n' + Date.now().toString(36), name, owner: '', cows: [], kpns: [], isNew: true };
+  const my = LS.get('myFarms', []); my.push(f);
+  if (!LS.set('myFarms', my)) { toast('새 농가가 저장되지 않았습니다'); return null; }
+  FARMS.push({ ...f, cows: [] });
+  return FARMS[FARMS.length - 1];
+}
+// 새 농가에 새로 입력한 소를 폰에 기억 (다음에 번호 추천)
+function saveMyFarm(f) {
+  if (!f || !f.isNew) return;
+  const my = LS.get('myFarms', []), i = my.findIndex((x) => x.id === f.id);
+  if (i >= 0) { my[i] = { id: f.id, name: f.name, owner: f.owner || '', cows: f.cows, kpns: [], isNew: true }; LS.set('myFarms', my); }
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // 농가명 (농장주) — 같으면 한 번만
 const fl = (name, owner) => (owner && owner !== name ? `${name} (${owner})` : name);
 const ownerOf = (farmId, fallback) => (FARMS.find((f) => f.id === farmId) || {}).owner || fallback || '';
 $('farmQ').addEventListener('input', renderFarms);
-$('farmChips').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) { pickFarm(FARMS.find((f) => f.id === b.dataset.id)); $('farmHint').textContent = ''; } });
+$('farmChips').addEventListener('click', (e) => {
+  if (e.target.closest('[data-new]')) {
+    const name = $('farmQ').value.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    if (!confirm(`'${name}' 농가를 새로 만들까요?\n(농가 목록에 없는 농가로 기록됩니다)`)) return;
+    const f = newFarm(name); if (f) { pickFarm(f); $('farmHint').textContent = '새 농가'; toast('새 농가를 만들었습니다. 개체번호를 입력하세요'); $('cowQ').focus(); }
+    return;
+  }
+  const b = e.target.closest('[data-id]'); if (b) { pickFarm(FARMS.find((f) => f.id === b.dataset.id)); $('farmHint').textContent = ''; } });
 function pickFarm(f, auto = false) {
   st.farm = f; st.cow = null; st.farmAuto = auto;
   $('farmQ').value = ''; renderFarms(); defaultPrice();
   $('farmSel').style.display = 'block';
-  $('farmSel').innerHTML = `<b>${esc(fl(f.name, f.owner))}</b> <span class="mut">소 ${f.cows.length}두</span>`;
+  $('farmSel').innerHTML = `<b>${esc(fl(f.name, f.owner))}</b> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}<span class="mut">소 ${f.cows.length}두</span>`;
   renderCows(); validate();
 }
 
 // ---------- 개체 ----------
+// 목록에 있는 소와 번호가 겹쳐도 다른 소일 수 있어, 언제든 9자리 직접 입력으로 넘어갈 수 있게 함
+const MANUAL_CHIP = '<button class="chip" data-manual="1" style="border-style:dashed">목록에 없는 소 · 직접 입력</button>';
+function showManualCow() {
+  st.cow = null; $('cowSel').style.display = 'none'; $('sireBox').classList.add('hide'); $('dupWarn').style.display = 'none';
+  $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide');
+  $('cowNine').focus(); manualCow();
+}
 function renderCows() {
   const q = $('cowQ').value.replace(/\D/g, '');
   $('cowSel').style.display = 'none'; st.cow = null;
@@ -669,14 +703,14 @@ function renderCows() {
   // 뒤 4자리(검증번호 포함 5자리까지)가 입력한 숫자로 시작하는 소, 최근 수정 순 3마리
   const m = st.farm.cows.filter((c) => c.nine.slice(4).startsWith(q.slice(0, 5)));
   const exact = q.length >= 4 ? m.filter((c) => c.nine.slice(4, 4 + Math.min(q.length, 5)) === q.slice(0, 5)) : [];
-  if (exact.length === 1) { pickCow(exact[0]); $('cowChips').innerHTML = ''; }
-  else if (m.length) $('cowChips').innerHTML = m.slice(0, 3).map((c) => `<button class="chip" data-i="${st.farm.cows.indexOf(c)}">${c.nine.slice(0, 4)} <b>${c.nine.slice(4, 8)}</b> ${c.nine.slice(8)}</button>`).join('') + (m.length > 3 ? `<span class="mut" style="align-self:center">외 ${m.length - 3}마리</span>` : '');
+  if (exact.length === 1) { pickCow(exact[0]); $('cowChips').innerHTML = MANUAL_CHIP; }
+  else if (m.length) $('cowChips').innerHTML = m.slice(0, 3).map((c) => `<button class="chip" data-i="${st.farm.cows.indexOf(c)}">${c.nine.slice(0, 4)} <b>${c.nine.slice(4, 8)}</b> ${c.nine.slice(8)}</button>`).join('') + (m.length > 3 ? `<span class="mut" style="align-self:center">외 ${m.length - 3}마리</span>` : '') + MANUAL_CHIP;
   else if (q.length >= 4) { $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide'); }
-  else $('cowChips').innerHTML = '<span class="mut">이 농가에 해당하는 소가 없습니다</span>';
+  else $('cowChips').innerHTML = '<span class="mut" style="align-self:center">이 농가에 해당하는 소가 없습니다</span>' + MANUAL_CHIP;
   validate();
 }
 $('cowQ').addEventListener('input', renderCows);
-$('cowChips').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { const c = st.farm.cows[+b.dataset.i]; $('cowQ').value = c.nine.slice(4, 8); pickCow(c); $('cowChips').innerHTML = ''; } });
+$('cowChips').addEventListener('click', (e) => { if (e.target.closest('[data-manual]')) return showManualCow(); const b = e.target.closest('[data-i]'); if (b) { const c = st.farm.cows[+b.dataset.i]; $('cowQ').value = c.nine.slice(4, 8); pickCow(c); $('cowChips').innerHTML = ''; } });
 function manualCow() {
   const n = $('cowNine').value.replace(/\D/g, '');
   if (n.length === 9) pickCow({ mid: $('cowMid').value, nine: n, manual: true });
@@ -1362,7 +1396,7 @@ $('saveBtn').addEventListener('click', () => {
   if (!resp) { const fp = LS.get('farmPrice', {}); fp[farmKey(st.farm)] = st.priceType; LS.set('farmPrice', fp); }
   LS.set('recentFarms', [r.farmId, ...LS.get('recentFarms', []).filter((x) => x !== r.farmId)].slice(0, 10));
   const fk = LS.get('farmKpn', {}); fk[r.farmId] = fk[r.farmId] || {}; fk[r.farmId][r.kpn] = (fk[r.farmId][r.kpn] || 0) + 1; LS.set('farmKpn', fk);
-  if (st.cow.manual) { st.farm.cows.unshift({ mid: st.cow.mid, nine: st.cow.nine, last: d }); }
+  if (st.cow.manual) { st.farm.cows.unshift({ mid: st.cow.mid, nine: st.cow.nine, last: d }); saveMyFarm(st.farm); }
   toast(`저장했습니다 · ${r.farm} ${fmtTag(st.cow.mid, st.cow.nine)}`);
   setAmpm(currentAmpm());
   // 다음 소 입력 준비 (농가·정액·날짜는 유지)

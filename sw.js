@@ -1,6 +1,6 @@
 // 오프라인에서도 앱이 열리도록 화면 파일을 휴대폰에 저장해 둔다.
 // (농가·소 목록과 기록은 앱이 휴대폰 저장공간에 따로 보관하므로 여기서는 화면 파일만)
-const CACHE = 'insem-v18';
+const CACHE = 'insem-v19';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', (e) => {
