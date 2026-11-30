@@ -28,7 +28,7 @@ function makeEnv(settings = {}, recs = []) {
     won: (n) => String(n),
   };
   vm.createContext(ctx);
-  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'heatEnd', 'pstate', 'canFirst', 'records']
+  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'heatStart', 'heatEnd', 'pstate', 'canFirst', 'records']
     .map(grab).join('\n')
     + '\nlet LATER = new Map(); let BYTAG = new Map();\n' + refreshLine
     + '\nthis.api = { respFee, respStartOf, isNewR, billable, remainingDue, due, pstate, canFirst, records, refreshLater, PREG_FROM };';
@@ -199,6 +199,13 @@ test('pstate: 1·2·3일 이어진 연수정은 한 발정 (첫 건도 R 아님)
   a.refreshLater([r1, r2, r3, r4]);
   assert.equal(a.pstate(r1), 'R');
   assert.equal(a.pstate(r3), 'R');
+});
+test('pstate: 1일차 감정(Y)은 이어진 3일차까지 따름', () => {
+  const a = makeEnv();
+  const r1 = R({ id: '1', date: '2026-10-01', preg: 'Y' }), r2 = R({ id: '2', date: '2026-10-02' }), r3 = R({ id: '3', date: '2026-10-03' });
+  a.refreshLater([r1, r2, r3]);
+  assert.equal(a.pstate(r2), 'Y');
+  assert.equal(a.pstate(r3), 'Y');
 });
 test('pstate: 같은 발정의 다른 기록에 감정이 있으면 그 결과를 따름, 청구는 각 기록의 preg만', () => {
   const a = makeEnv();
