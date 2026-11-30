@@ -53,6 +53,16 @@
   .rec { display:flex; gap:10px; align-items:flex-start; }
   .rec .m { flex:1; }
   .rec .t { font-weight:700; }
+  #recordEdit { width:min(560px, 100%); max-width:100%; margin:auto auto 0; padding:0; border:0; border-radius:16px 16px 0 0; }
+  #recordEdit::backdrop { background:rgba(0,0,0,.4); }
+  #recordEdit form { display:grid; gap:10px; }
+  #recordEditMid { flex:0 0 90px; }
+  #recordEditNine { min-width:0; }
+  #recordEditKpn { width:100%; min-height:44px; }
+  #recordEdit #kpnPicker, #recordEdit #kpnList { position:static; }
+  #recordEdit #kpnList { max-height:180px; }
+  #recordEditMsg { margin:0; color:var(--warn); }
+  #recordEditMsg:empty { display:none; }
   .badge { font-size:12px; padding:2px 7px; border-radius:8px; background:var(--g2); color:var(--g); white-space:nowrap; }
   .badge.wait { background:var(--warnbg); color:var(--warn); }
   .cow-status-total { margin:8px 2px; font-weight:700; }
@@ -428,6 +438,38 @@
 </div>
 <div class="toast" id="toast"></div>
 <div id="saveNotice" class="hide" role="status"></div>
+<dialog id="recordEdit" aria-labelledby="recordEditTitle">
+  <form class="sheet" id="recordEditForm">
+    <div class="t" id="recordEditTitle" tabindex="-1" autofocus>기록 수정</div>
+    <div>
+      <label class="lbl" for="recordEditNine">개체번호</label>
+      <div class="row">
+        <select id="recordEditMid" aria-label="개체번호 앞 세 자리"><option>002</option><option>001</option><option>000</option></select>
+        <input id="recordEditNine" inputmode="numeric" maxlength="9" aria-label="개체번호 뒤 아홉 자리" autocomplete="off">
+      </div>
+    </div>
+    <div>
+      <label class="lbl" for="recordEditKpn">정액</label>
+      <button type="button" class="pay" id="recordEditKpn" aria-expanded="false" aria-controls="kpnPicker">정액 선택</button>
+    </div>
+    <div>
+      <div class="lbl">정액 제공</div>
+      <div class="seg" id="recordEditBy" role="group" aria-label="정액 제공">
+        <button type="button" data-by="tech" aria-pressed="false">수정사</button>
+        <button type="button" data-by="farm" aria-pressed="false">농가</button>
+      </div>
+    </div>
+    <div>
+      <label class="lbl" for="recordEditMemo">메모</label>
+      <textarea id="recordEditMemo" rows="2"></textarea>
+    </div>
+    <p class="mut" id="recordEditMsg" role="alert"></p>
+    <div class="row">
+      <button type="button" class="btn2" id="recordEditCancel">취소</button>
+      <button type="submit" class="btn1">저장</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="calvingDialog" aria-labelledby="calvingLabel">
   <form class="sheet" id="calvingForm" novalidate>
     <label class="lbl" id="calvingLabel" for="calvingInput"></label>
@@ -684,9 +726,9 @@ let cowHistoryCache, latestInseminationCache;
 function invalidateCowHistory() {
   cowHistoryCache = latestInseminationCache = undefined;
 }
-const saveAll = (r, { entrySaved = false } = {}) => {
+const saveAll = (r, { keepDraft = false } = {}) => {
   if (!LS.set('records', r)) return false;
-  if (entrySaved) invalidateCowHistory();
+  if (keepDraft) invalidateCowHistory();
   else recordsChanged();
   return true;
 };
@@ -1179,23 +1221,23 @@ $('batchList').addEventListener('click', (e) => {
 // ---------- 정액 ----------
 // 누르면 드롭다운: 그 농가에서 쓴 정액(많이 쓴 순), 기록 없는 농가는 사장님이 자주 쓰는 정액.
 // 번호를 치면 걸러지고, 목록에 없는 번호는 직접 입력으로 추가.
-function farmKpns() {
-  const mine = LS.get('farmKpn', {})[st.farm?.id] || {}; // 앱에서 새로 쓴 것도 반영
-  const m = new Map(st.farm ? st.farm.kpns : []);
+function farmKpns(farm) {
+  const mine = LS.get('farmKpn', {})[farm?.id] || {}; // 앱에서 새로 쓴 것도 반영
+  const m = new Map(farm?.kpns);
   for (const [k, n] of Object.entries(mine)) m.set(k, (m.get(k) || 0) + n);
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
-let kpnCow = null, kpnButton;
+let kpnCow = null, kpnButton, kpnFarm, kpnOnPick;
 let kpnChoices = [];
 function renderKpn({ refresh = false } = {}) {
   const raw = $('kpnQ').value.trim().toUpperCase().replace(/\s/g, '');
   const q = raw.replace(/^KPN/, '');
-  if (refresh) kpnChoices = farmKpns();
+  if (refresh) kpnChoices = farmKpns(kpnFarm);
   const fk = kpnChoices;
   const useFarm = fk.length > 0;
   let list = useFarm ? fk.map(([k, n]) => ({ kpn: k, note: `${n}회` }))
     : SEMEN.map((s) => ({ kpn: s.kpn, note: '' }));
-  let head = useFarm ? `${esc(st.farm.name)}에서 쓴 정액 (많이 쓴 순)` : (st.farm ? '이 농가 기록 없음 · 자주 쓰는 정액' : '자주 쓰는 정액');
+  let head = useFarm ? `${esc(kpnFarm.name)}에서 쓴 정액 (많이 쓴 순)` : (kpnFarm ? '이 농가 기록 없음 · 자주 쓰는 정액' : '자주 쓰는 정액');
   if (q) {
     const inFarm = list.filter((s) => s.kpn.includes(q));
     const matches = new Set(inFarm.map((s) => s.kpn));
@@ -1207,14 +1249,14 @@ function renderKpn({ refresh = false } = {}) {
   const a = cowChain(kpnCow);
   let html = `<div class="head">${head}${a[0] ? ' · 근친계수' : ' · 아비 KPN 없음(근친 계산 불가)'}</div>` + list.map((s) => {
     const r = inbFor(s.kpn, a);
-    return `<button data-k="${esc(s.kpn)}"><span>${esc(s.kpn)}${r ? ` <small style="color:${esc(inbColor(r.v))};font-weight:700">${esc(r.v.toFixed(2))}%${r.v >= 6.25 ? ' ⚠' : ''}</small>` : ''}</span><small>${esc(s.note)}</small></button>`;
+    return `<button type="button" data-k="${esc(s.kpn)}"><span>${esc(s.kpn)}${r ? ` <small style="color:${esc(inbColor(r.v))};font-weight:700">${esc(r.v.toFixed(2))}%${r.v >= 6.25 ? ' ⚠' : ''}</small>` : ''}</span><small>${esc(s.note)}</small></button>`;
   }).join('');
-  if (/^\d{2,4}$/.test(q) && !list.some((s) => s.kpn === 'KPN' + q)) html += `<button data-k="KPN${esc(q)}">KPN${esc(q)}<small>직접 입력</small></button>`;
+  if (/^\d{2,4}$/.test(q) && !list.some((s) => s.kpn === 'KPN' + q)) html += `<button type="button" data-k="KPN${esc(q)}">KPN${esc(q)}<small>직접 입력</small></button>`;
   if (!list.length && !/^\d{2,4}$/.test(q)) html += '<div class="head">맞는 정액이 없습니다</div>';
   $('kpnList').innerHTML = html;
 }
 function positionKpn() {
-  if (!kpnButton) return;
+  if (!kpnButton || kpnOnPick) return;
   const vv = window.visualViewport, header = document.querySelector('header').getBoundingClientRect();
   const top = Math.max(header.bottom, (vv?.offsetTop || 0) + header.height) + 4;
   const y = kpnButton.getBoundingClientRect().top;
@@ -1223,14 +1265,15 @@ function positionKpn() {
   const available = bottom - $('kpnQ').getBoundingClientRect().bottom - 8;
   $('kpnList').style.setProperty('--kpn-list-height', `${Math.min(250, Math.max(44, available))}px`);
 }
-function openKpn(c, button) {
+function openKpn(c, button, { farm = st.farm, onPick } = {}) {
   closeKpn();
   kpnCow = c; kpnButton = button;
+  kpnFarm = farm; kpnOnPick = onPick;
   button.setAttribute('aria-expanded', 'true');
   const picker = $('kpnPicker');
-  button.closest('.batch-item').append(picker);
+  (onPick ? button.parentElement : button.closest('.batch-item')).append(picker);
   picker.classList.remove('hide');
-  document.body.classList.add('kpn-open');
+  if (!onPick) document.body.classList.add('kpn-open');
   $('kpnQ').value = '';
   positionKpn();
   renderKpn({ refresh: true });
@@ -1240,6 +1283,7 @@ function openKpn(c, button) {
 function closeKpn() {
   if (!kpnCow) return;
   kpnCow = null;
+  kpnFarm = kpnOnPick = undefined;
   kpnButton.setAttribute('aria-expanded', 'false'); kpnButton = null;
   $('kpnQ').blur();
   const picker = $('kpnPicker');
@@ -1247,22 +1291,35 @@ function closeKpn() {
   $('tab-input').append(picker);
   document.body.classList.remove('kpn-open');
 }
+function dismissKpn() {
+  const editing = !!kpnOnPick;
+  closeKpn();
+  if (!editing) checkDup();
+}
 $('kpnQ').addEventListener('input', () => renderKpn());
 $('kpnQ').addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeKpn(); checkDup(); }
+  if (e.key === 'Escape') { e.preventDefault(); dismissKpn(); }
   if (e.key === 'Enter') {
+    e.preventDefault();
     const first = $('kpnList').querySelector('[data-k]');
     if (first && $('kpnList').querySelectorAll('[data-k]').length === 1) pickKpn(first.dataset.k);
   }
 });
 $('kpnPicker').addEventListener('focusout', () => setTimeout(() => {
-  if (kpnCow && !$('kpnPicker').contains(document.activeElement)) { closeKpn(); checkDup(); }
+  if (kpnCow && !$('kpnPicker').contains(document.activeElement)) dismissKpn();
 }, 150));
 $('kpnList').addEventListener('mousedown', (e) => e.preventDefault()); // 누르는 동안 입력칸이 닫히지 않게
 $('kpnList').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) pickKpn(b.dataset.k); });
 window.visualViewport?.addEventListener('resize', positionKpn);
 function pickKpn(k) {
   if (!kpnCow) return;
+  if (kpnOnPick) {
+    const onPick = kpnOnPick, button = kpnButton;
+    closeKpn();
+    onPick(k);
+    button.focus({ preventScroll: true });
+    return;
+  }
   const index = st.batch.indexOf(kpnCow);
   kpnCow.kpn = k; kpnCow.kpnPicked = true;
   closeKpn(); checkDup(); validate();
@@ -2416,7 +2473,7 @@ $('saveBtn').addEventListener('click', () => {
       over3: daysAgo(d) > 3, synced: false,
     };
   });
-  if (!saveRecords([...all, ...saved], { entrySaved: true })) return toast('저장 안 됨');
+  if (!saveRecords([...all, ...saved], { keepDraft: true })) return toast('저장 안 됨');
   const farmId = st.farm.id;
   // 학습: 농가 위치·최근 농가·정액 사용
   if (pos && pos.acc < 200) {
@@ -2458,7 +2515,7 @@ function renderList() {
   const tech = rs.filter((r) => r.semenBy === 'tech').length, farm = rs.filter((r) => r.semenBy === 'farm').length;
   $('semenSum').textContent = `수정사 정액 ${tech}개 · 농가 정액 ${farm}개${tech + farm < rs.length ? ' · 공급 기록 있는 건만' : ''}`;
   const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
-  $('list').innerHTML = (rs.length ? rs.map(recCard).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>')
+  $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true)).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>')
     + (gone.length ? `<div class="mut" style="margin:14px 2px 6px">지운 기록 ${esc(gone.length)}건</div>` + gone.map(delCard).join('') : '');
 }
 function aiBadge(r) {
@@ -2476,11 +2533,12 @@ function delCard(r) {
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         <span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>
+        <button class="pay" data-edit="${esc(r.id)}" aria-haspopup="dialog">수정</button>
         <button class="pay" data-revive="${esc(r.id)}">되살리기</button>
       </div>
     </div>`;
 }
-function recCard(r) {
+function recCard(r, editable = false) {
   const semen = r.semenBy === 'farm' ? '농가 정액' : r.semenBy === 'tech' ? '수정사 정액' : '';
   return `
     <div class="card rec">
@@ -2500,11 +2558,121 @@ function recCard(r) {
         ${!r.paid && billable(r) ? `<button class="pay" data-pay="${esc(r.id)}">수금 확인</button>` : ''}
         ${r.preg && !r.paid && !r.received && !r.discount ? `<button class="x" style="color:var(--mut)" data-pregundo="${esc(r.id)}">감정 취소</button>` : ''}
         ${r.hist ? `<span class="badge">${r.src === 'AI' ? '한우AI' : '관리파일'}</span>` : `<span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>`}
+        ${editable ? `<button class="pay" data-edit="${esc(r.id)}" aria-haspopup="dialog">수정</button>` : ''}
         <button class="x" data-del="${esc(r.id)}">삭제</button>
       </div>
     </div>`;
 }
 $('listDate').addEventListener('change', renderList);
+
+const editLockedMsg = '수금·감정이 있는 기록은 개체번호·정액을 바꿀 수 없습니다 (수금/감정 취소 후 다시)';
+const editKeysLocked = (r) => r.deleted || r.paid || r.received > 0 || r.discount > 0 || !!r.pays?.length || (r.preg != null && r.preg !== '');
+const markRecordDeleted = (r, at = new Date().toISOString()) => ({ ...r, deleted: true, deletedAt: at, synced: false });
+const recordFarm = (r) => FARMS.find((f) => r.farmId ? f.id === r.farmId : f.name === r.farm);
+function editPedigree(r, tag, farm) {
+  const cow = farm?.cows.find((c) => cowTag(c) === tag);
+  const sireIn = cow?.a?.[0] ? null : (cow?.sireIn || (tag === r.tag ? r.sireIn : null)) ?? null;
+  return { cow, sireIn };
+}
+function saveRecordEdit(id, { tag, kpn, semenBy, memo }) {
+  const all = allRecs(), r = all.find((x) => x.id === id);
+  if (!r) return '기록을 찾을 수 없습니다';
+  const keysChanged = tag !== r.tag || kpn !== (r.kpn ?? '');
+  const changes = { memo, semenBy, synced: false };
+  let next;
+  if (keysChanged) {
+    if (editKeysLocked(r)) return editLockedMsg;
+    if (!/^\d{12}$/.test(tag)) return '개체번호는 숫자 12자리로 입력하세요';
+    if (!kpn.trim()) return '정액을 선택하세요';
+    if (tag !== r.tag && all.some((x) => !x.deleted && x.id !== id && x.date === r.date
+      && (x.farmId && r.farmId ? x.farmId === r.farmId : x.farm === r.farm) && x.tag === tag)
+      && !confirm('같은 날 같은 농가에 이 개체의 기록이 있습니다. 계속할까요?')) return false;
+    if (!confirm('개체번호/정액을 바꾸면 옛 기록은 삭제로, 새 기록으로 다시 저장됩니다. 한우AI도 밤에 지우고 다시 등록합니다. 진행할까요?')) return false;
+    const newId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const created = new Date().toISOString();
+    const { cow, sireIn } = editPedigree(r, tag, recordFarm(r));
+    const inb = inbFor(kpn, cowChain({ ...cow, sireIn }));
+    const replacement = {
+      ...r, ...changes, id: newId, created, tag, kpn, replaces: id,
+      newCow: !cow, inb: inb?.v ?? null, inbGens: inb?.gens ?? null, sireIn,
+      preg: null, pregAt: null, paid: false, received: 0, discount: 0, paidAt: null,
+    };
+    // 과거 기록에서 바꾼 경우에도 시트는 새 한우AI 등록으로 처리해야 함.
+    for (const field of ['pays', 'deleted', 'deletedAt', 'replacedBy', 'aiState', 'aiReg', 'hist']) delete replacement[field];
+    next = all.map((x) => x.id === id ? { ...markRecordDeleted(x, created), replacedBy: newId } : x);
+    next.push(replacement);
+  } else {
+    next = all.map((x) => x.id === id ? { ...x, ...changes } : x);
+  }
+  return saveAll(next, { keepDraft: true }) ? true : '저장 안 됨';
+}
+const editDialog = $('recordEdit'), editMid = $('recordEditMid'), editNine = $('recordEditNine');
+const editKpnButton = $('recordEditKpn'), editBy = $('recordEditBy'), editMsg = $('recordEditMsg');
+let editRecord, editKpn;
+function setEditSemenBy(by) {
+  for (const b of editBy.children) {
+    b.classList.toggle('on', b.dataset.by === by);
+    b.setAttribute('aria-pressed', String(b.dataset.by === by));
+  }
+}
+function setEditKpn(kpn) {
+  editKpn = kpn;
+  editKpnButton.textContent = kpn || '정액 선택';
+}
+function openRecordEdit(id) {
+  editRecord = allRecs().find((r) => r.id === id);
+  if (!editRecord) return toast('기록을 찾을 수 없습니다');
+  const tag = editRecord.tag ?? '', mid = tag.slice(0, 3);
+  editMid.querySelector('[data-original]')?.remove();
+  if (![...editMid.options].some((o) => o.value === mid)) {
+    const original = new Option(mid || '미지정', mid);
+    original.dataset.original = '';
+    editMid.add(original);
+  }
+  editMid.value = mid;
+  editNine.value = tag.slice(3);
+  setEditKpn(editRecord.kpn ?? '');
+  setEditSemenBy(editRecord.semenBy);
+  $('recordEditMemo').value = editRecord.memo ?? '';
+  const locked = !!editKeysLocked(editRecord);
+  editMid.disabled = editNine.disabled = editKpnButton.disabled = locked;
+  editMsg.textContent = locked ? editLockedMsg : '';
+  editDialog.showModal();
+}
+function closeRecordEdit() {
+  if (kpnOnPick) closeKpn();
+  editDialog.close();
+  editRecord = null;
+}
+$('recordEditCancel').addEventListener('click', closeRecordEdit);
+editDialog.addEventListener('cancel', (e) => { e.preventDefault(); closeRecordEdit(); });
+editBy.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-by]');
+  if (b) setEditSemenBy(b.dataset.by);
+});
+editKpnButton.addEventListener('click', () => {
+  if (kpnOnPick) return closeKpn();
+  const farm = recordFarm(editRecord);
+  const { cow, sireIn } = editPedigree(editRecord, editMid.value + editNine.value, farm);
+  openKpn({ ...cow, sireIn }, editKpnButton, { farm: farm ?? null, onPick: setEditKpn });
+});
+$('recordEditForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const result = saveRecordEdit(editRecord.id, {
+    tag: editMid.value + editNine.value,
+    kpn: editKpn,
+    semenBy: editBy.querySelector('[aria-pressed="true"]')?.dataset.by ?? editRecord.semenBy,
+    memo: $('recordEditMemo').value,
+  });
+  if (result !== true) {
+    if (result) editMsg.textContent = result;
+    return;
+  }
+  closeRecordEdit();
+  renderList(); renderUnpaid(); renderPregTab(); renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
+  toast('수정했습니다'); sync();
+});
+
 // 옛 앱으로 이미 입력된 책임수정 기록(단가 0)을 대표가 눌러서만 '첫 수정 청구'로 바꿈
 // 전환 자격: 시작일 이후 기록, price 0, 단가 설정 전에 입력된 것(created < 설정 시각), 받은 돈·할인·수금 이력이 전혀 없음
 const canFirst = (r) => { const at = (LS.get('respSetAt', {}) || {})[r.farm]; const st0 = respStartOf(r.farm); return !!at && !!r.resp && !!st0 && r.date >= st0 && respFee(r.farm) > 0 && r.respMode !== 'new' && r.preg !== 'Y' && !!r.created && (Number(r.price) || 0) === 0 && !r.paid && !(Number(r.received) > 0) && !(Number(r.discount) > 0) && !(Array.isArray(r.pays) && r.pays.length) && String(r.created || '') < at; };
@@ -2515,6 +2683,7 @@ function setFirst(id) {
   renderList(); renderUnpaid(); sync();
 }
 function recClick(e) {
+  const edit = e.target.closest('[data-edit]'); if (edit) return openRecordEdit(edit.dataset.edit);
   const fb = e.target.closest('[data-first]'); if (fb) return setFirst(fb.dataset.first);
   const p = e.target.closest('[data-pay]'); if (p) return openPay([p.dataset.pay]);
   const u = e.target.closest('[data-undo]'); if (u) return undoPay(u.dataset.undo);
@@ -2526,10 +2695,11 @@ function recClick(e) {
   }
   const b = e.target.closest('[data-del]'); if (!b) return;
   const r = records().find((x) => x.id === b.dataset.del);
+  if (!r) return;
   const tag = fmtTag(r.tag.slice(0, 3), r.tag.slice(3));
   const warn = AI_ON.has(r.aiState) ? '\n\n⚠ 한우AI에 이미 등록된 기록입니다. 한우AI에서도 지워야 합니다 (시트에 \'삭제필요\'로 표시됩니다).' : '';
   if (!confirm(`${r.farm} ${tag} 기록을 삭제할까요?${warn}\n\n지운 기록은 그날 목록 맨 아래에서 되살릴 수 있습니다.`)) return;
-  if (!saveAll(allRecs().map((x) => (x.id === r.id ? { ...x, deleted: true, deletedAt: new Date().toISOString(), synced: false } : x)))) return toast('저장 안 됨');
+  if (!saveAll(allRecs().map((x) => (x.id === r.id ? markRecordDeleted(x) : x)))) return toast('저장 안 됨');
   renderList(); renderUnpaid(); updateSyncInfo(); sync();
 }
 $('list').addEventListener('click', recClick);
@@ -2552,7 +2722,7 @@ async function sync() {
       if (!saveAll(allRecs().map((r) => {
         const o = states[r.id] ? { ...r, aiState: states[r.id] } : r; // 한우AI상태는 시트가 정한 값으로
         return ok.has(r.id) && sent.get(r.id) === JSON.stringify(r) ? { ...o, synced: true } : o;
-      }))) throw new Error('저장 안 됨');
+      }), { keepDraft: true })) throw new Error('저장 안 됨');
       syncGen++;
       LS.set('lastSync', new Date().toISOString());
       updateSyncInfo();
