@@ -1343,6 +1343,7 @@ function calvingOf(tag, calvings = LS.get('calvings', {})) {
 }
 function cowStatusRows(tab, day = today()) {
   const rows = [], calvings = LS.get('calvings', {}), now = Date.parse(day);
+  let history = null;
   for (const cow of latestInseminationIndex().values()) {
     const last = Date.parse(cow.lastDate);
     const since = (now - last) / 864e5;
@@ -1351,6 +1352,15 @@ function cowStatusRows(tab, day = today()) {
     if (tab === 'pregnant') {
       if (since < 120 || since >= 290 || cow.lastRec?.preg === 'N' || actual) continue;
       rows.push({ ...cow, days: since, confirmed: cow.lastRec?.preg === 'Y' });
+    } else if (cow.lastRec?.preg === 'N' && !actual) {
+      // 공태 판정 소 (대표 결정 2026-12-01): 수정대기에 올리고 분만일 기준 +N일.
+      // 분만일 = 기록된 분만일(마지막 수정 전) → 없으면 그 앞 임신(Y) 수정일 +290 → 없으면 모름(마지막 수정 후 일수로 정렬)
+      const prevY = (history || (history = cowHistoryIndex())).get(cow.tag)?.rows
+        .filter((r) => r.preg === 'Y' && r.date < cow.lastDate).sort((a, b) => b.date.localeCompare(a.date))[0];
+      const known = calving && calving <= day ? Date.parse(calving) : null;
+      const est = prevY ? Date.parse(prevY.date) + 290 * 864e5 : null;
+      const base = known ?? (est && est <= now ? est : null);
+      rows.push({ ...cow, open: true, days: Math.round((now - (base ?? last)) / 864e5), base: base ? new Date(base).toISOString().slice(0, 10) : null, actual: !!known, noCalving: !base });
     } else {
       const base = actual ? Date.parse(actual) : last + 290 * 864e5;
       if (base > now) continue;
@@ -1379,11 +1389,12 @@ function cowStatusGroupHtml(rows, pregnant) {
       const kpn = kpnName(row.lastRec?.kpn);
       const badge = row.confirmed ? '<span class="badge">임신 확인</span>' : '<span class="badge wait">추정임신</span>';
       const calving = pregnant ? `분만예정 ${calvingDate(row.lastDate)}`
+        : row.open ? `공태 판정 · ${row.noCalving ? '분만일 모름 (수정 후 일수)' : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`}`
         : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`;
       return `<div class="cow-status-row">
-        <div><div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} ${pregnant ? badge : ''}</div>
+        <div><div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} ${pregnant ? badge : row.open ? '<span class="badge due">공태</span>' : ''}</div>
           <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div></div>
-        <strong class="cow-status-days">${pregnant ? '<small>수정일</small>' : ''}+${esc(row.days)}${pregnant ? '' : '일'}</strong>
+        <strong class="cow-status-days">${pregnant ? '<small>수정일</small>' : row.noCalving ? '<small>수정 후</small>' : '<small>분만일</small>'}+${esc(row.days)}${pregnant ? '' : '일'}</strong>
       </div>`;
     }).join('')}
   </div>`).join('');
