@@ -1507,7 +1507,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) finis
 const DRAFT_MS = 2 * 60 * 60 * 1000;
 let restoring = true; // 시작해서 복구가 끝날 때까지는 저장하지 않음
 let pendingDraft = null;
-const draftFarmKeys = ['farmId', 'farmName', 'cowQ', 'cowMid', 'cowNine', 'cowManualOpen', 'cow', 'cowSire', 'batch', 'kpn', 'priceType', 'priceManual', 'pricePicked', 'semenCost', 'semenBy'];
+const draftFarmKeys = ['farmId', 'farmName', 'cowQ', 'cowMid', 'cowNine', 'cowManualOpen', 'cow', 'cowSire', 'batch', 'kpn', 'priceType', 'priceManual', 'priceConfirm', 'pricePicked', 'semenCost', 'semenBy'];
 function saveDraft() {
   if (restoring) return;
   const farmFields = pendingDraft
@@ -1515,7 +1515,7 @@ function saveDraft() {
     : {
       farmId: st.farm?.id ?? null, farmName: st.farm?.name, cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value,
       cowManualOpen: !$('cowManual').classList.contains('hide'), batch: st.batch,
-      kpn: st.kpn, priceType: st.priceType, priceManual: st.priceManual, semenCost: st.semenCost, semenBy: st.semenBy,
+      kpn: st.kpn, priceType: st.priceType, priceManual: st.priceManual, priceConfirm: !!st.priceConfirm, semenCost: st.semenCost, semenBy: st.semenBy,
     };
   LS.set('draft', {
     t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, ...farmFields, memo: $('memo').value,
@@ -1539,6 +1539,7 @@ function restoreDraftFarm(d, f) {
 }
 function restoreDraftPrice(d) {
   if (st.farm) defaultPrice({ choice: d.priceType, manual: !!(d.priceManual ?? d.pricePicked ?? d.priceType) });
+  if (st.farm && d.priceConfirm && st.batch.length) st.priceConfirm = true; // 확인 전에 앱을 다시 열어도 확인 대기 유지
   if (d.semenCost) setSemen(d.semenCost, d.semenBy, false);
 }
 function restorePendingDraft() {
