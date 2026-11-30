@@ -1448,7 +1448,7 @@ function setPreg(id, v) {
 
 // 감정대기 탭: 농가별 묶음 (책임수정 농가 맨 위)
 function calvingDate(date) {
-  const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + 285);
+  const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + 290); // 분만예정 = 수정일 +290 (대표 결정 2026-12-01, 모든 화면 통일)
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 const shiftDay = (date, days) => new Date(Date.parse(date) + days * 864e5).toISOString().slice(0, 10);
@@ -1830,8 +1830,8 @@ function renderPregLog() {
           <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
           <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}</div></div>
-          <button type="button" class="pay status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
-          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정대기로</button></div>`;
+          ${r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length) ? '<span class="mut" style="font-size:12px">수금 있음 · 수금 취소 후 변경</span>' : `<button type="button" class="pay status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
+          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정대기로</button>`}</div>`;
       }).join('')}</div>`;
   }).join('') || '<div class="cow-status-row mut">표시할 감정 기록이 없습니다</div>';
 }
@@ -1847,7 +1847,10 @@ $('pregLogPeriods').addEventListener('click', (e) => {
 });
 $('pregLogList').addEventListener('click', (e) => {
   const button = e.target.closest('button[data-log-preg]');
-  if (button) setPreg(button.dataset.id, button.dataset.logPreg || null);
+  if (!button) return;
+  const r = records().find((x) => x.id === button.dataset.id);
+  if (!r || r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length)) return toast('수금이 있는 기록은 수금 취소 후 바꾸세요');
+  setPreg(r.id, button.dataset.logPreg || null);
 });
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
 // 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
@@ -2534,7 +2537,7 @@ function delCard(r) {
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         <span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>
         <button class="pay" data-edit="${esc(r.id)}" aria-haspopup="dialog">수정</button>
-        <button class="pay" data-revive="${esc(r.id)}">되살리기</button>
+        ${r.replacedBy ? '<span class="mut" style="font-size:12px">수정으로 바뀐 기록</span>' : `<button class="pay" data-revive="${esc(r.id)}">되살리기</button>`}
       </div>
     </div>`;
 }
@@ -2589,7 +2592,7 @@ function saveRecordEdit(id, { tag, kpn, semenBy, memo }) {
       && !confirm('같은 날 같은 농가에 이 개체의 기록이 있습니다. 계속할까요?')) return false;
     if (!confirm('개체번호/정액을 바꾸면 옛 기록은 삭제로, 새 기록으로 다시 저장됩니다. 한우AI도 밤에 지우고 다시 등록합니다. 진행할까요?')) return false;
     const newId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const created = new Date().toISOString();
+    const created = r.created || new Date().toISOString(); // 원래 입력 시각 유지 (책임수정 전환 자격 보존)
     const { cow, sireIn } = editPedigree(r, tag, recordFarm(r));
     const inb = inbFor(kpn, cowChain({ ...cow, sireIn }));
     const replacement = {
@@ -2690,6 +2693,7 @@ function recClick(e) {
   const pu = e.target.closest('[data-pregundo]'); if (pu) return setPreg(pu.dataset.pregundo, null);
   const rv = e.target.closest('[data-revive]');
   if (rv) { // 지운 기록 되살리기
+    if (allRecs().some((x) => x.id === rv.dataset.revive && x.replacedBy)) return toast('수정으로 바뀐 기록은 되살릴 수 없습니다');
     if (!saveAll(allRecs().map((x) => (x.id === rv.dataset.revive ? { ...x, deleted: false, deletedAt: null, synced: false } : x)))) return toast('저장 안 됨');
     toast('기록을 되살렸습니다'); renderList(); renderUnpaid(); sync(); return;
   }
