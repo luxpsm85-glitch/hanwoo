@@ -539,7 +539,7 @@ async function refreshLists() {
       renderFarmSelection();
       refreshBatchCows(st.farm);
       renderCowSire();
-      defaultPrice();
+      defaultPrice({ background: true });
     }
     if (!restorePendingDraft()) renderCows(!$('cowManual').classList.contains('hide'));
     renderFarms(); showInb(); validate();
@@ -558,7 +558,7 @@ const saveAll = (r) => {
 };
 function recordsChanged() {
   cowHistoryCache = undefined;
-  if (st.farm) defaultPrice();
+  if (st.farm) defaultPrice({ background: true });
   if (curTab === 'input' && !document.hidden) {
     renderCows(!$('cowManual').classList.contains('hide'));
     checkDup();
@@ -590,7 +590,7 @@ function initDate() {
   // 날이 바뀌면 직접 고른 값도 풀고 지금 시각으로. 같은 날이면 직접 고르지 않은 경우만 지금 시각으로 다시 맞춤
   if (changed || !ampmManual) setAmpm(currentAmpm());
   dateDay = t; LS.set('dateDay', t); checkDate();
-  if (changed && st.cow) defaultPrice();
+  if (changed && st.cow) defaultPrice({ background: true });
   return changed;
 }
 const weekday = (date, width) => new Date(date + 'T12:00:00').toLocaleDateString('ko-KR', { weekday: width });
@@ -631,7 +631,7 @@ function setSeg(id, v) {
 }
 $('priceType').addEventListener('click', (e) => {
   const b = e.target.closest('[data-v]');
-  if (b) { st.priceManual = true; setSeg('priceType', b.dataset.v); }
+  if (b) { st.priceManual = true; st.priceConfirm = false; setSeg('priceType', b.dataset.v); }
 });
 // 정액비 부담: 참고 정보만 (청구액·미수 계산에는 쓰지 않음)
 function setSemen(cost, by, remember) {
@@ -680,10 +680,10 @@ function priceOptions() {
   }
   const last = f && LS.get('farmPrice', {})[farmKey(f)];
   return { v: normal.includes(last) ? last : '60000', why: last === '50000' ? '지난번 단가 50,000' : '',
-    fee: 0, options: normal, buttons: PB_NORMAL };
+    fee: 0, options: [...normal, 'R'], buttons: PB_OLD }; // v19와 같이 일반 농가도 책임수정 단추를 직접 고를 수 있음
 }
 let priceButtons;
-function defaultPrice({ choice = st.priceType, manual = st.priceManual, notify = true, current = priceOptions() } = {}) {
+function defaultPrice({ choice = st.priceType, manual = st.priceManual, notify = true, current = priceOptions(), background = false } = {}) {
   const keep = manual && current.options.includes(choice);
   const v = keep ? choice : current.v;
   const changed = v !== choice || (v === 'RF' && st.priceType === v && st.priceFee !== current.fee);
@@ -695,8 +695,10 @@ function defaultPrice({ choice = st.priceType, manual = st.priceManual, notify =
   st.priceFee = current.fee;
   if (rebuild || v !== st.priceType || manualChanged) setSeg('priceType', v);
   if (changed && notify && curTab === 'input') toast('단가가 바뀌었습니다. 확인하세요');
+  if (changed && background && st.batch.length) st.priceConfirm = true; // 입력 중에 뒤에서 바뀐 단가는 저장 때 한 번 멈춰 확인
 }
 function resetFarmPrice() {
+  st.priceConfirm = false;
   const m = st.farm && LS.get('farmSemen', {})[farmKey(st.farm)];
   setSemen(m ? m.c : 50000, m ? m.b : 'tech', false);
   defaultPrice({ manual: false, notify: false });
@@ -778,6 +780,7 @@ function pickFarm(f) {
 }
 function selectFarm(f, auto = false) {
   if (!auto && pendingDraft && !restoring) {
+    if (pendingDraft.kpn && st.kpn === pendingDraft.kpn) pickKpn(null);
     pendingDraft = null;
     $('memo').value = '';
   }
@@ -1535,7 +1538,7 @@ function restoreDraftFarm(d, f) {
   renderCows(d.cowManualOpen || (!d.batch && !legacyCow && !!d.cowNine));
 }
 function restoreDraftPrice(d) {
-  if (st.farm) defaultPrice({ choice: d.priceType, manual: !!(d.priceManual ?? d.pricePicked) });
+  if (st.farm) defaultPrice({ choice: d.priceType, manual: !!(d.priceManual ?? d.pricePicked ?? d.priceType) });
   if (d.semenCost) setSemen(d.semenCost, d.semenBy, false);
 }
 function restorePendingDraft() {
@@ -1651,6 +1654,7 @@ $('saveBtn').addEventListener('click', () => {
   const d = $('date').value;
   if (!d || !st.farm || !st.batch.length || st.batch.some((c) => !c.kpn)) return;
   if (daysAgo(d) < 0) return toast('미래 날짜는 저장할 수 없습니다.');
+  if (st.priceConfirm) { st.priceConfirm = false; return toast('입력하는 동안 단가가 바뀌었습니다. 단가를 확인하고 다시 저장하세요'); }
   const current = priceOptions();
   if (!current.options.includes(st.priceType) || (!st.priceManual && st.priceType !== current.v) ||
       (st.priceType === 'RF' && st.priceFee !== current.fee)) {
@@ -1871,7 +1875,7 @@ $('respFarms').addEventListener('change', () => {
   const neu = { respFees: res.fees, respStart: res.starts, respSetAt: res.setAt, respFarms: res.list };
   if (!keys.every((k) => LS.set(k, neu[k]))) { for (const k of keys) { if (old[k] !== null) LS.set(k, old[k]); else { try { localStorage.removeItem(k); } catch { /* 없음 */ } } } toast('책임수정 농가가 저장되지 않았습니다'); showRespFarms(); return; }
   showRespFarms();
-  if (st.farm) { defaultPrice(); checkDup(); }
+  if (st.farm) { defaultPrice({ background: true }); checkDup(); }
   validate(); renderList(); renderUnpaid();
 });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
@@ -2029,7 +2033,7 @@ $('bkRestore').addEventListener('click', async () => {
     try { o = applyBackup(b); } catch (e) { try { localStorage.setItem('bkHold', '1'); } catch { /* 메모리 표시 유지 */ } throw new Error('일부만 저장됨 (' + e.message + '). 자동 백업을 멈췄습니다. 저장 공간을 확인하고 다시 되살리세요'); }
     finally {
       showRespFarms();
-      if (st.farm) { defaultPrice(); checkDup(); }
+      if (st.farm) { defaultPrice({ background: true }); checkDup(); }
       validate();
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
