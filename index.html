@@ -1478,7 +1478,7 @@ const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 // 같은 발정의 다른 기록에 감정이 있으면 그 결과를 화면 상태로 따름 (청구는 billable이 각 기록의 preg만 봄)
 const heatStart = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d <= r.date).sort().reverse().reduce((start, d) => (dayGap(start, d) <= 1 ? d : start), r.date); // 하루 간격으로 이어진 연수정의 첫날
 const heatEnd = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d >= r.date).sort().reduce((end, d) => (dayGap(d, end) <= 1 ? d : end), r.date); // 하루 간격으로 이어진 연수정의 마지막 날
-const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1) ? 'R' : ((BYTAG.get(r.tag) || []).find((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)) || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
 const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', O: '' };
 const priceLabel = (r) => {
   const p = pstate(r);

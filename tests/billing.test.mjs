@@ -207,6 +207,14 @@ test('pstate: 1일차 감정(Y)은 이어진 3일차까지 따름', () => {
   assert.equal(a.pstate(r2), 'Y');
   assert.equal(a.pstate(r3), 'Y');
 });
+test('pstate: 같은 발정에 임신·공태가 섞이면 미판정 기록은 임신을 따름 (수태율과 같은 규칙)', () => {
+  const a = makeEnv();
+  const r1 = R({ id: '1', date: '2026-10-01', preg: 'Y' }), r2 = R({ id: '2', date: '2026-10-02', preg: 'N' }), r3 = R({ id: '3', date: '2026-10-03' });
+  a.refreshLater([r2, r1, r3]);
+  assert.equal(a.pstate(r3), 'Y');
+  a.refreshLater([r1, r2, r3]);
+  assert.equal(a.pstate(r3), 'Y');
+});
 test('pstate: 같은 발정의 다른 기록에 감정이 있으면 그 결과를 따름, 청구는 각 기록의 preg만', () => {
   const a = makeEnv();
   const r1 = R({ id: '1', date: '2026-10-01', resp: true, price: 0 }), r2 = R({ id: '2', date: '2026-10-02', preg: 'Y', resp: true, price: 100000 });
