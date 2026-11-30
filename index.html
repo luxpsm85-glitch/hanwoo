@@ -225,6 +225,7 @@
     <button id="headerMenuButton" type="button" aria-label="메뉴" aria-expanded="false" aria-controls="headerMenu">☰</button>
     <div class="ddlist hide" id="headerMenu">
       <button type="button" data-tab="unpaid">미수</button>
+      <button type="button" data-tab="preg-log">감정일지</button>
       <button type="button" data-tab="settings">설정</button>
     </div>
   </div>
@@ -305,6 +306,18 @@
   <div id="presumedList"></div>
   <div id="pregFarms"></div>
   <div id="pregList" class="hide"></div>
+</section>
+
+<section id="tab-preg-log" class="hide" aria-label="감정일지">
+  <div class="dd status-farm" id="preg-logFarmField"></div>
+  <div class="chips" id="pregLogPeriods" role="group" aria-label="감정일지 기간">
+    <button type="button" class="chip" data-days="1" aria-pressed="false">오늘</button>
+    <button type="button" class="chip on" data-days="7" aria-pressed="true">7일</button>
+    <button type="button" class="chip" data-days="30" aria-pressed="false">30일</button>
+    <button type="button" class="chip" data-days="0" aria-pressed="false">전체</button>
+  </div>
+  <div class="cow-status-total" id="pregLogTotal" aria-live="polite"></div>
+  <div id="pregLogList"></div>
 </section>
 
 <!-- 미수 -->
@@ -660,6 +673,7 @@ async function refreshLists() {
     if (curTab === 'schedule') renderScheduleSuggestions();
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
     if (curTab === 'preg') renderPregTab();
+    if (curTab === 'preg-log') renderPregLog();
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
@@ -684,6 +698,7 @@ function recordsChanged() {
     checkDup();
   }
   if (isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
+  if (curTab === 'preg-log' && !document.hidden) renderPregLog();
 }
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
@@ -739,6 +754,7 @@ function updateHeaderDate(date = today()) {
     updateHeaderDate(); checkDate();
     if (curTab === 'schedule' && !scheduleDrag) renderSchedule();
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
+    if (curTab === 'preg-log') renderPregLog();
     saveDraft();
   }, midnight - Date.now() + 50);
 }
@@ -1361,7 +1377,14 @@ function setPreg(id, v) {
   const tag = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
   const label = v === 'Y' ? (r.resp && !isNewR(r) ? `임신 → 책임수정 ${won(RESP_FEE)}원 미수로 등록` : '임신') : v === 'N' ? '공태' : '감정 결과 취소';
   if (!confirm(`${tag}\n${label}할까요?`)) return;
-  if (!saveRecords(records().map((x) => (x.id === id ? { ...x, preg: v, pregAt: v ? new Date().toISOString() : null, ...(x.resp && !isNewR(x) ? { price: v === 'Y' ? RESP_FEE : 0 } : {}), synced: false } : x)))) return toast('저장 안 됨');
+  const all = records();
+  refreshLater(all);
+  const updated = { ...r, preg: v, pregAt: v ? new Date().toISOString() : null, synced: false };
+  // 취소한 과거 감정은 자동으로 생략되거나 재수정 공태로 분류되더라도 감정대기에 표시한다.
+  updated.pregReopened = v === null && pstate(updated) !== null;
+  if (r.resp && !isNewR(r)) updated.price = v === 'Y' ? RESP_FEE : 0;
+  if (!saveRecords(all.map((x) => x.id === id ? updated : x))) return toast('저장 안 됨');
+  if (curTab === 'preg-log') { renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait'); }
   renderList(); renderPregTab(); renderUnpaid(); sync();
   return true;
 }
@@ -1371,35 +1394,53 @@ function calvingDate(date) {
   const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + 285);
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
+const shiftDay = (date, days) => new Date(Date.parse(date) + days * 864e5).toISOString().slice(0, 10);
+const expectedCalvingDay = (lastDate) => shiftDay(lastDate, 290);
 const isCowStatusTab = (tab) => tab === 'pregnant' || tab === 'breed-wait';
 function calvingOf(tag, calvings = LS.get('calvings', {})) {
   const date = calvings?.[tag];
   return validDay(date) ? date : null;
 }
+function inseminationsBeforeCalving(cow, day) {
+  let last, confirmed;
+  for (const r of cowHistoryIndex().get(cow.tag)?.rows || []) {
+    if (r.farmId !== cow.farm.id || !validDay(r.date) || r.date >= day) continue;
+    if (!last || compareCowRecords(last, r) < 0) last = r;
+    if (r.preg === 'Y' && (!confirmed || compareCowRecords(confirmed, r) < 0)) confirmed = r;
+  }
+  return { last, confirmed };
+}
+function calvingInseminationDay(row) {
+  if (!row.actual) return row.calvingFrom;
+  if (row.lastRec?.preg !== 'N') return row.lastDate;
+  const { last, confirmed } = inseminationsBeforeCalving(row, row.base);
+  if (confirmed) return confirmed.date;
+  const herdDate = row.farm.cows?.find((c) => cowTag(c) === row.tag)?.last;
+  return validDay(herdDate) && herdDate < row.base && (!last || herdDate > last.date) ? herdDate : last?.date;
+}
 function cowStatusRows(tab, day = today()) {
   const rows = [], calvings = LS.get('calvings', {}), now = Date.parse(day);
-  let history = null;
   for (const cow of latestInseminationIndex().values()) {
     const last = Date.parse(cow.lastDate);
     const since = (now - last) / 864e5;
     const calving = calvingOf(cow.tag, calvings);
     const actual = calving && calving > cow.lastDate ? calving : null;
+    const expected = expectedCalvingDay(cow.lastDate);
     if (tab === 'pregnant') {
-      if (since < 120 || since >= 290 || cow.lastRec?.preg === 'N' || actual) continue;
-      rows.push({ ...cow, days: since, confirmed: cow.lastRec?.preg === 'Y' });
+      if (since < 120 || day >= expected || cow.lastRec?.preg === 'N' || actual) continue;
+      rows.push({ ...cow, days: since, expected, calvingFrom: cow.lastDate, confirmed: cow.lastRec?.preg === 'Y' });
     } else if (cow.lastRec?.preg === 'N' && !actual) {
       // 공태 판정 소 (대표 결정 2026-12-01): 수정대기에 올리고 분만일 기준 +N일.
       // 분만일 = 기록된 분만일(마지막 수정 전) → 없으면 그 앞 임신(Y) 수정일 +290 → 없으면 모름(마지막 수정 후 일수로 정렬)
-      const prevY = (history || (history = cowHistoryIndex())).get(cow.tag)?.rows
-        .filter((r) => r.preg === 'Y' && r.date < cow.lastDate).sort((a, b) => b.date.localeCompare(a.date))[0];
-      const known = calving && calving <= day ? Date.parse(calving) : null;
-      const est = prevY ? Date.parse(prevY.date) + 290 * 864e5 : null;
-      const base = known ?? (est && est <= now ? est : null);
-      rows.push({ ...cow, open: true, days: Math.round((now - (base ?? last)) / 864e5), base: base ? new Date(base).toISOString().slice(0, 10) : null, actual: !!known, noCalving: !base });
+      const prevY = inseminationsBeforeCalving(cow, cow.lastDate).confirmed;
+      const known = calving && calving <= day ? calving : null;
+      const est = prevY ? expectedCalvingDay(prevY.date) : null;
+      const base = known ?? (est && est <= day ? est : null);
+      rows.push({ ...cow, open: true, days: (now - (base ? Date.parse(base) : last)) / 864e5, base, actual: !!known, noCalving: !base, calvingFrom: prevY?.date });
     } else {
-      const base = actual ? Date.parse(actual) : last + 290 * 864e5;
-      if (base > now) continue;
-      rows.push({ ...cow, days: (now - base) / 864e5, base: new Date(base).toISOString().slice(0, 10), actual: !!actual });
+      const base = actual || expected;
+      if (base > day) continue;
+      rows.push({ ...cow, days: (now - Date.parse(base)) / 864e5, base, actual: !!actual, calvingFrom: cow.lastDate });
     }
   }
   return rows;
@@ -1423,26 +1464,30 @@ function cowStatusGroupHtml(rows, pregnant) {
       const [mid, first, four, end] = fmtTag(row.tag.slice(0, 3), row.tag.slice(3)).split(' ');
       const kpn = kpnName(row.lastRec?.kpn);
       const badge = row.confirmed ? '<span class="badge">임신 확인</span>' : '<span class="badge wait">추정임신</span>';
-      const calving = pregnant ? `분만예정 ${calvingDate(row.lastDate)}`
+      const calving = pregnant ? `분만예정 ${monthDay(row.expected)}`
         : row.open ? `공태 판정 · ${row.noCalving ? '분만일 모름 (수정 후 일수)' : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`}`
         : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`;
       return `<div class="cow-status-row">
         <div><div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} ${pregnant ? badge : row.open ? '<span class="badge due">공태</span>' : ''}</div>
           <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div></div>
         <strong class="cow-status-days">${pregnant ? '<small>수정일</small>' : row.noCalving ? '<small>수정 후</small>' : '<small>분만일</small>'}+${esc(row.days)}${pregnant ? '' : '일'}</strong>
-        ${pregnant || row.actual ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${pregnant ? '분만' : '분만 수정'}</button>` : ''}
+        ${pregnant || row.base ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
       </div>`;
     }).join('')}
   </div>`).join('');
 }
 let pregFarm = null;
+let pregLogFarm = null, pregLogDays = 7;
 const cowStatusFarms = { pregnant: null, 'breed-wait': null };
-const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기' };
+const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정' };
 function pickStatusFarm(tab, id) {
   if (tab === 'preg') {
     if (pregFarm !== id) $('presumedSearch').value = '';
     pregFarm = id;
     renderPregTab();
+  } else if (tab === 'preg-log') {
+    pregLogFarm = id;
+    renderPregLog();
   } else {
     cowStatusFarms[tab] = id;
     renderCowStatusTab(tab);
@@ -1458,7 +1503,8 @@ function statusFarmPicker(tab, label) {
     <div class="ddlist hide"></div>`;
   const [input, selectedButton, clearButton, list] = field.children;
   let items = [], selected = null, searching = false;
-  const count = (item) => `${label} ${item.n}두`;
+  const count = (item) => tab === 'preg-log' ? `${label} ${item.n}건`
+    : `${label} ${item.n}두${tab === 'preg' && item.presumed ? ` · 추정임신 ${item.presumed}두` : ''}`;
   const renderSelection = () => {
     const showSelected = !!selected && !searching;
     input.classList.toggle('hide', showSelected);
@@ -1551,13 +1597,13 @@ let calvingEdit = null;
 const calvingDialog = $('calvingDialog');
 function openCalving(tab, farmId, tag) {
   const row = cowStatusRows(tab).find((r) => String(r.farm.id) === farmId && r.tag === tag);
-  if (!row || !/^\d{12}$/.test(tag) || (tab === 'breed-wait' && !row.actual)) return;
-  const oldDate = calvingOf(tag), editing = tab === 'breed-wait';
-  calvingEdit = { row, oldDate, editing };
+  if (!row || !/^\d{12}$/.test(tag) || (tab === 'breed-wait' && !row.base)) return;
+  const oldDate = calvingOf(tag), editing = !!row.actual, from = calvingInseminationDay(row);
+  calvingEdit = { tab, row, oldDate, editing, from };
   $('calvingLabel').textContent = `${fmtTag(tag.slice(0, 3), tag.slice(3))} · ${editing ? '분만 수정' : '분만일'}`;
   const input = $('calvingInput');
   input.value = editing ? oldDate : today();
-  input.min = new Date(Date.parse(row.lastDate) + 864e5).toISOString().slice(0, 10);
+  input.min = from ? shiftDay(from, 1) : '';
   input.max = today();
   $('calvingError').textContent = '';
   $('calvingDelete').classList.toggle('hide', !editing);
@@ -1565,29 +1611,29 @@ function openCalving(tab, farmId, tag) {
 }
 function finishCalving(remove = false) {
   if (!calvingEdit) return;
-  const { row, oldDate, editing } = calvingEdit;
+  const { tab, row, oldDate, editing, from } = calvingEdit;
   const { tag, farm, lastDate } = row;
   const date = $('calvingInput').value, day = today();
   const error = $('calvingError');
   if (remove) {
     if (!editing || !confirm(`${monthDay(oldDate)} 분만 기록을 삭제할까요?`)) return;
-  } else if (!validDay(date) || date <= lastDate || date > day) {
-    error.textContent = `마지막 수정일(${lastDate}) 다음 날부터 오늘 사이의 날짜를 입력하세요.`;
+  } else if (!validDay(date) || (from && date <= from) || date > day) {
+    error.textContent = from ? `해당 수정일(${from}) 다음 날부터 오늘 사이의 날짜를 입력하세요.` : '오늘까지의 올바른 날짜를 입력하세요.';
     return;
   }
   const calvings = LS.get('calvings', {});
-  const latest = latestInseminationIndex().get(JSON.stringify([farm.id, tag]));
-  if (oldDate !== calvingOf(tag, calvings) || latest?.lastDate !== lastDate) {
+  const current = cowStatusRows(tab).find((r) => r.farm.id === farm.id && r.tag === tag);
+  if (oldDate !== calvingOf(tag, calvings) || current?.lastDate !== lastDate || calvingInseminationDay(current) !== from) {
     error.textContent = '기록이 바뀌었습니다. 닫은 뒤 다시 열어 주세요.';
     return;
   }
-  if (remove) delete calvings[tag];
+  if (remove) calvings[tag] = null; // 삭제 표시를 남겨 옛 백업이 분만일을 채우지 않게 한다.
   else calvings[tag] = date;
   if (!LS.set('calvings', calvings)) { error.textContent = '분만 기록을 저장하지 못했습니다.'; return; }
   calvingDialog.close();
   renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
   if (remove) toast('분만 기록 삭제');
-  else toast(`분만 ${monthDay(date)} ${editing ? '수정' : '기록 · 수정대기로 옮김'}`);
+  else toast(`분만 ${monthDay(date)} ${editing ? '수정' : '기록'}`);
 }
 for (const tab of ['pregnant', 'breed-wait']) {
   $('tab-' + tab).addEventListener('click', (e) => {
@@ -1599,9 +1645,10 @@ $('calvingForm').addEventListener('submit', (e) => { e.preventDefault(); finishC
 $('calvingDelete').addEventListener('click', () => finishCalving(true));
 $('calvingCancel').addEventListener('click', () => calvingDialog.close());
 calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calvingEdit = null; });
+const isPregPending = (r) => pstate(r) === null || (!r.preg && r.pregReopened);
 function renderPregTab() {
   const all = records(); refreshLater(all);
-  const rs = all.filter((r) => pstate(r) === null);
+  const rs = all.filter(isPregPending);
   const g = new Map();
   for (const r of rs) {
     const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), resp: r.resp, tags: new Set(), n: 0, first: r.date };
@@ -1610,7 +1657,13 @@ function renderPregTab() {
     g.set(r.farmId, x);
   }
   const list = [...g.values()].sort((a, b) => (b.resp - a.resp) || a.first.localeCompare(b.first));
-  const items = list.map(({ id, name, owner, tags }) => ({ id, name, owner, n: tags.size }));
+  const candidates = new Map(list.map(({ id, name, owner, tags }) => [id, { id, name, owner, n: tags.size, presumed: 0 }]));
+  for (const { farm } of presumedCows()) {
+    const item = candidates.get(farm.id) || { ...farm, n: 0, presumed: 0 };
+    item.presumed++;
+    candidates.set(farm.id, item);
+  }
+  const items = [...candidates.values()];
   const selected = pregFarm != null;
   $('pregFarms').classList.toggle('hide', selected);
   $('pregHead').classList.toggle('hide', !selected);
@@ -1624,7 +1677,8 @@ function renderPregTab() {
     const name = record?.farm || FARMS.find((f) => f.id === pregFarm)?.name || pregFarm;
     const owner = ownerOf(pregFarm, record?.owner), farmName = fl(name, owner);
     const resp = record?.resp ?? respNames().includes(name);
-    statusFarmPickers.preg.update(items, { name, owner, n: fr.length });
+    const counts = candidates.get(pregFarm);
+    statusFarmPickers.preg.update(items, { name, owner, n: counts?.n ?? 0, presumed: counts?.presumed });
     const rd = cowRounds(groupCowRecords(all));
     const billingNote = respFee(name) > 0 ? '단가 설정 농가: 시작일 이후 기록은 저장된 금액, 이전 기록은 임신 확인 시 청구' : `임신 확인 시 1두 ${won(RESP_FEE)}원 미수`;
     const disabled = fr.length ? '' : ' disabled';
@@ -1647,10 +1701,13 @@ $('pregFarms').addEventListener('click', (e) => {
   const card = e.target.closest('[data-pfarm]');
   if (card) pickStatusFarm('preg', records().find((r) => String(r.farmId) === card.dataset.pfarm)?.farmId ?? null);
 });
+function presumedCows() {
+  return cowStatusRows('pregnant').filter((row) => !row.confirmed && !row.lastRec?.preg);
+}
 function presumedMatches(farmId, digits) {
   if (farmId == null || !digits) return [];
   const groupMatch = (row) => Number(row.tag.slice(7, 11).includes(digits));
-  return cowStatusRows('pregnant').filter((row) => row.farm.id === farmId && row.confirmed === false && !row.lastRec?.preg && row.tag.includes(digits))
+  return presumedCows().filter((row) => row.farm.id === farmId && row.tag.includes(digits))
     .sort((a, b) => groupMatch(b) - groupMatch(a)).slice(0, 5);
 }
 function renderPresumedSearch() {
@@ -1674,6 +1731,66 @@ $('presumedList').addEventListener('click', (e) => {
     $('presumedSearch').value = '';
     renderPresumedSearch();
   }
+});
+
+function pregLogRows(all) {
+  return all.filter((r) => r.preg === 'Y' || r.preg === 'N').map((r) => {
+    const at = Date.parse(r.pregAt);
+    return { r, at, day: Number.isFinite(at) ? localDay(at) : null };
+  }).sort((a, b) => (b.day ? b.at : -Infinity) - (a.day ? a.at : -Infinity));
+}
+function pregLogCounts(rows) {
+  const yes = rows.filter(({ r }) => r.preg === 'Y').length;
+  return `임신 ${yes} · 공태 ${rows.length - yes}`;
+}
+function renderPregLog() {
+  const all = pregLogRows(records()), day = today();
+  const start = pregLogDays ? shiftDay(day, 1 - pregLogDays) : null;
+  const farms = new Map(), groups = new Map(), visible = [];
+  for (const row of all) {
+    const { r } = row;
+    if (!farms.has(r.farmId)) farms.set(r.farmId, { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), n: 0 });
+    if (start && (!row.day || row.day < start || row.day > day)) continue;
+    farms.get(r.farmId).n++;
+    if (pregLogFarm != null && r.farmId !== pregLogFarm) continue;
+    if (!groups.has(row.day)) groups.set(row.day, []);
+    groups.get(row.day).push(row);
+    visible.push(row);
+  }
+  const selected = pregLogFarm == null ? null : farms.get(pregLogFarm) || {
+    name: FARMS.find((f) => f.id === pregLogFarm)?.name || pregLogFarm, owner: ownerOf(pregLogFarm), n: 0,
+  };
+  statusFarmPickers['preg-log'].update([...farms.values()], selected);
+  $('pregLogTotal').textContent = `감정 ${visible.length}건 · ${pregLogCounts(visible)}`;
+  $('pregLogList').innerHTML = [...groups].map(([date, rows]) => {
+    const heading = date ? `${date.slice(5).replace('-', '/')}(${weekday(date, 'short')})` : '날짜 모름';
+    return `<div class="cow-status-farm"><h2>${esc(heading)} · ${esc(pregLogCounts(rows))}</h2>
+      ${rows.map(({ r, at }) => {
+        const [mid, first, four, end] = fmtTag(r.tag.slice(0, 3), r.tag.slice(3)).split(' ');
+        const other = r.preg === 'Y' ? 'N' : 'Y';
+        const time = Number.isFinite(at) ? new Date(at).toTimeString().slice(0, 5) : '';
+        return `<div class="cow-status-row"><div>
+          <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
+          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
+          <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}</div></div>
+          <button type="button" class="pay status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
+          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정대기로</button></div>`;
+      }).join('')}</div>`;
+  }).join('') || '<div class="cow-status-row mut">표시할 감정 기록이 없습니다</div>';
+}
+$('pregLogPeriods').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-days]');
+  if (!button) return;
+  pregLogDays = Number(button.dataset.days);
+  for (const b of $('pregLogPeriods').querySelectorAll('button')) {
+    b.classList.toggle('on', b === button);
+    b.setAttribute('aria-pressed', String(b === button));
+  }
+  renderPregLog();
+});
+$('pregLogList').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-log-preg]');
+  if (button) setPreg(button.dataset.id, button.dataset.logPreg || null);
 });
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
 // 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
@@ -1707,7 +1824,7 @@ function pregListOf(rs, farmId) {
 }
 function pregText(farmId) {
   const all = records(); refreshLater(all);
-  const fr = pregListOf(all.filter((r) => pstate(r) === null), farmId);
+  const fr = pregListOf(all.filter(isPregPending), farmId);
   if (!fr.length) return '';
   const rd = cowRounds(groupCowRecords(all)), t = today();
   const lines = fr.map((r, i) => {
@@ -2215,7 +2332,7 @@ if (window.visualViewport) {
 $('memo').addEventListener('focus', () => liftTo($('memo')));
 $('cowQ').addEventListener('focus', () => liftTo($('cowQ').closest('.card'), true));
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && (initDate() || curTab === 'input' || isCowStatusTab(curTab))) renderTab(curTab);
+  if (!document.hidden && (initDate() || curTab === 'input' || curTab === 'preg-log' || isCowStatusTab(curTab))) renderTab(curTab);
   saveDraft();
 });
 addEventListener('pagehide', saveDraft); // 화면 잠금/앱 전환 때 마지막 자리 저장 (일부 폰은 이쪽만 옴)
@@ -2611,11 +2728,14 @@ function applyBackup(b) {
   }
   if (isObj(b.calvings)) {
     const cur = LS.get('calvings', {});
+    let changed = false;
     for (const [tag, date] of Object.entries(b.calvings)) {
-      if (!/^\d{12}$/.test(tag) || !validDay(date) || Object.hasOwn(cur, tag)) continue;
-      cur[tag] = date; out.calvings++;
+      if (!/^\d{12}$/.test(tag) || (date !== null && !validDay(date)) || Object.hasOwn(cur, tag)) continue;
+      cur[tag] = date;
+      changed = true;
+      if (date !== null) out.calvings++;
     }
-    if (out.calvings && !LS.set('calvings', cur)) throw new Error('분만 기록 저장 안 됨');
+    if (changed && !LS.set('calvings', cur)) throw new Error('분만 기록 저장 안 됨');
   }
   if (isObj(b.farmKpn)) {
     const cur = LS.get('farmKpn', {}); let n = 0;
@@ -2725,7 +2845,7 @@ setInterval(sync, 60000);
 // ---------- 탭 ----------
 let curTab = 'input';
 const tabScroll = {};
-const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait'];
+const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log'];
 const headerMenuButton = $('headerMenuButton'), headerMenu = $('headerMenu');
 function setHeaderMenu(open) {
   headerMenu.classList.toggle('hide', !open);
@@ -2754,6 +2874,7 @@ function renderTab(t) {
   if (t === 'settings') { updateStorageInfo(); showRespFarms(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
+  if (t === 'preg-log') renderPregLog();
   if (t === 'list') renderList();
   if (t === 'unpaid') renderUnpaid();
   if (isCowStatusTab(t)) renderCowStatusTab(t);
