@@ -369,8 +369,8 @@
   <div class="conception-note">
     <strong>계산 방법</strong>
     <div>가져온 기록도 포함해, 같은 농가·개체의 3일 이내 연속 수정은 한 회로 묶고 첫 수정일에 집계합니다.</div>
-    <div>임신 기록이 있으면 확정임신, 그 외 공태 기록이 있거나 200일 전에 다시 수정했으면 공태입니다.</div>
-    <div>결과가 없고 200일째 이후 재수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다.</div>
+    <div>임신 기록이 있으면 확정임신, 그 외 공태 기록이 있거나 200일 안(200일째 포함)에 다시 수정했으면 공태입니다.</div>
+    <div>결과가 없고 201일 이후 재수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다.</div>
     <div>수태율은 임신 ÷ 수정, 수태당 수정횟수는 수정 ÷ 임신입니다. A는 확정·추정·공태, B는 확정·공태를 셉니다.</div>
     <div id="conceptionPending"></div>
   </div>
@@ -1626,7 +1626,7 @@ function statusFarmPicker(tab, label) {
   const [input, selectedButton, clearButton, list] = field.children;
   let items = [], selected = null, searching = false;
   const count = (item) => tab === 'preg-log' ? `${label} ${item.n}건`
-    : `${tab === 'conception' ? '수정' : label} ${item.n}두${tab === 'preg' && item.presumed ? ` · 추정임신 ${item.presumed}두` : ''}`;
+    : `${tab === 'conception' ? '수정 기록 소' : label} ${item.n}두${tab === 'preg' && item.presumed ? ` · 추정임신 ${item.presumed}두` : ''}`;
   const renderSelection = () => {
     const showSelected = !!selected && !searching;
     input.classList.toggle('hide', showSelected);
@@ -1979,7 +1979,7 @@ function conceptionCowIndex() {
 }
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
-  if (service.result === 'N' || (next && next.time - service.time < 200 * 864e5)) return 'open';
+  if (service.result === 'N' || (next && next.time - service.time <= 200 * 864e5)) return 'open';
   if (next || now - service.time >= 120 * 864e5) return 'presumed';
   return 'pending';
 }
@@ -1999,11 +1999,11 @@ function conceptionStats(services, includePresumed) {
 function conceptionCard(title, stats) {
   const rate = stats.rate == null ? '—' : `${stats.rate.toFixed(1)}%`;
   const attempts = stats.pregnancies ? `${(stats.total / stats.pregnancies).toFixed(1)}회` : '—';
-  const farms = conceptionFarm == null ? stats.farms : 1;
+  const farms = stats.farms; // 분모에 실제 들어간 농가만
   return `<div class="card conception-card"><h2>${esc(title)}</h2>
     <div class="conception-rate"><span>수태율</span> ${esc(rate)}</div>
     <div>수태당 수정횟수 <strong>${esc(attempts)}</strong></div>
-    <p class="conception-counts">수정 ${esc(stats.total)}회 · 임신 ${esc(stats.pregnancies)}두(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 공태 ${esc(stats.open)} · 농가 ${esc(farms)}곳 · ${esc(stats.cows)}두</p></div>`;
+    <p class="conception-counts">수정 ${esc(stats.total)}회 · 임신 ${esc(stats.pregnancies)}회(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 공태 ${esc(stats.open)} · 농가 ${esc(farms)}곳 · 소 ${esc(stats.cows)}두</p></div>`;
 }
 function conceptionMonth(services, index) {
   const a = conceptionStats(services, true), b = conceptionStats(services, false);
