@@ -1476,11 +1476,13 @@ function refreshLater(rs = records()) { LATER = new Map(); BYTAG = new Map(); fo
 const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 // 연수정(대표 결정 2026-12-01): 다음 날(1일 간격)까지는 같은 발정. 2일 이상 뒤 수정이 있으면 재수정 공태(R).
 // 같은 발정의 다른 기록에 감정이 있으면 그 결과를 화면 상태로 따름 (청구는 billable이 각 기록의 preg만 봄)
-const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, r.date) > 1) ? 'R' : ((BYTAG.get(r.tag) || []).find((x) => x.id !== r.id && x.preg && Math.abs(dayGap(x.date, r.date)) <= 1) || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+const heatEnd = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d >= r.date).sort().reduce((end, d) => (dayGap(d, end) <= 1 ? d : end), r.date); // 하루 간격으로 이어진 연수정의 마지막 날
+const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1) ? 'R' : ((BYTAG.get(r.tag) || []).find((x) => x.id !== r.id && x.preg && dayGap(x.date, r.date) >= -1 && dayGap(x.date, heatEnd(r)) <= 0) || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
 const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', O: '' };
 const priceLabel = (r) => {
   const p = pstate(r);
   if (!r.resp) return won(r.price);
+  if (!r.preg && (p === 'Y' || p === 'N')) return '책임수정 · 연수정(같은 발정) · 청구 없음'; // 같은 발정 다른 기록의 감정을 따른 화면 상태
   if (isNewR(r)) {
     if ((Number(r.price) || 0) > 0) return `책임 첫 수정 ${won(r.price)}`;
     if (r.respMode === 'new' || p === 'Y') return '책임 재수정 · 청구 없음';
