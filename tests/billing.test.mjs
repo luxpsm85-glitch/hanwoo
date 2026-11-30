@@ -28,7 +28,7 @@ function makeEnv(settings = {}, recs = []) {
     won: (n) => String(n),
   };
   vm.createContext(ctx);
-  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'pstate', 'canFirst', 'records']
+  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'pstate', 'canFirst', 'records']
     .map(grab).join('\n')
     + '\nlet LATER = new Map();\n' + refreshLine
     + '\nthis.api = { respFee, respStartOf, isNewR, billable, remainingDue, due, pstate, canFirst, records, refreshLater, PREG_FROM };';
@@ -180,6 +180,23 @@ test('pstate: 책임수정 기록, hist 아닌 기록은 오래돼도 O 가 아�
   a.refreshLater([]);
   assert.equal(a.pstate(R({ hist: true, resp: true, date: '2026-08-01' })), null);
   assert.equal(a.pstate(R({ hist: false, date: '2026-08-01' })), null);
+});
+
+test('pstate: 다음 날 연수정은 같은 발정 (R 아님), 2일 뒤 수정이 있으면 R (2026-12-01 대표 결정)', () => {
+  const a = makeEnv();
+  const r1 = R({ id: '1', date: '2026-10-01' }), r2 = R({ id: '2', date: '2026-10-02' }), r3 = R({ id: '3', date: '2026-10-03' });
+  a.refreshLater([r1, r2]);
+  assert.equal(a.pstate(r1), null);
+  assert.equal(a.pstate(r2), null);
+  a.refreshLater([r1, r3]);
+  assert.equal(a.pstate(r1), 'R');
+});
+test('pstate: 같은 발정의 다른 기록에 감정이 있으면 그 결과를 따름, 청구는 각 기록의 preg만', () => {
+  const a = makeEnv();
+  const r1 = R({ id: '1', date: '2026-10-01', resp: true, price: 0 }), r2 = R({ id: '2', date: '2026-10-02', preg: 'Y', resp: true, price: 100000 });
+  a.refreshLater([r1, r2]);
+  assert.equal(a.pstate(r1), 'Y');
+  assert.equal(a.billable(r1), false);
 });
 
 // ---------- [첫 수정 120,000으로] 버튼 (canFirst) ----------

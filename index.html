@@ -1471,8 +1471,12 @@ function farmSearch(inputId, listId, getItems, onPick) {
 // 돈: 책임수정 임신(Y)만 100,000원 미수. 일반 농가 감정은 기록만.
 const PREG_FROM = '2026-08-27';
 let LATER = new Map(); // 소별 마지막 수정일
-function refreshLater(rs = records()) { LATER = new Map(); for (const r of rs) if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); }
-const pstate = (r) => r.preg || (LATER.get(r.tag) > r.date ? 'R' : (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+let BYTAG = new Map(); // 소별 수정 기록 {date, preg, id}
+function refreshLater(rs = records()) { LATER = new Map(); BYTAG = new Map(); for (const r of rs) { if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); if (!BYTAG.has(r.tag)) BYTAG.set(r.tag, []); BYTAG.get(r.tag).push({ date: r.date, preg: r.preg, id: r.id }); } }
+const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+// 연수정(대표 결정 2026-12-01): 다음 날(1일 간격)까지는 같은 발정. 2일 이상 뒤 수정이 있으면 재수정 공태(R).
+// 같은 발정의 다른 기록에 감정이 있으면 그 결과를 화면 상태로 따름 (청구는 billable이 각 기록의 preg만 봄)
+const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, r.date) > 1) ? 'R' : ((BYTAG.get(r.tag) || []).find((x) => x.id !== r.id && x.preg && Math.abs(dayGap(x.date, r.date)) <= 1) || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
 const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', O: '' };
 const priceLabel = (r) => {
   const p = pstate(r);
@@ -1935,10 +1939,11 @@ $('pregLogList').addEventListener('click', (e) => {
 const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
 const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''));
 function nextCowRound(date, prev, round) {
-  if (!prev || prev.preg === 'Y') return 1;
+  if (!prev) return 1;
   const gap = Math.round((new Date(date) - new Date(prev.date)) / 864e5);
-  if (gap > 200) return 1;
-  return gap > 1 ? round + 1 : round;
+  if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
+  if (prev.preg === 'Y' || gap > 200) return 1;
+  return round + 1;
 }
 function cowRounds(groups) {
   const out = new Map();
