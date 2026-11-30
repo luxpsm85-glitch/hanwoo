@@ -368,7 +368,7 @@
   </div>
   <div class="conception-note">
     <strong>계산 방법</strong>
-    <div>가져온 기록도 포함해, 같은 농가·개체의 3일 이내 연속 수정은 한 회로 묶고 첫 수정일에 집계합니다.</div>
+    <div>가져온 기록도 포함해, 같은 농가·개체의 이틀 연속(다음 날) 수정만 한 회로 묶고(2일 이상 간격은 따로 셈: 앞은 공태) 첫 수정일에 집계합니다.</div>
     <div>임신 기록이 있으면 확정임신, 그 외 공태 기록이 있거나 200일 안(200일째 포함)에 다시 수정했으면 공태입니다.</div>
     <div>결과가 없고 201일 이후 재수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다.</div>
     <div>수태율은 임신 ÷ 수정, 수태당 수정횟수는 수정 ÷ 임신입니다. A는 확정·추정·공태, B는 확정·공태를 셉니다.</div>
@@ -586,7 +586,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v25'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v26'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1930,7 +1930,7 @@ $('pregLogList').addEventListener('click', (e) => {
 });
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
 // 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
-//  · 3일 안에 다시 한 수정은 같은 발정(같은 회차)
+//  · 다음 날(1일 간격) 다시 한 수정만 같은 발정(같은 회차). 2일 이상 간격은 새 회차 (대표 결정 2026-12-01: 발정이 아니면 수정하지 않음)
 //  · 임신(Y) 확인 뒤나 200일 넘게 비었으면 분만한 것으로 보고 1회차부터 다시
 const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
 const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''));
@@ -1938,7 +1938,7 @@ function nextCowRound(date, prev, round) {
   if (!prev || prev.preg === 'Y') return 1;
   const gap = Math.round((new Date(date) - new Date(prev.date)) / 864e5);
   if (gap > 200) return 1;
-  return gap > 3 ? round + 1 : round;
+  return gap > 1 ? round + 1 : round;
 }
 function cowRounds(groups) {
   const out = new Map();
@@ -1952,7 +1952,7 @@ function cowRounds(groups) {
   }
   return out;
 }
-// 수태율: 삭제 및 가져오기는 records() 기준. 농가·개체별로 연속 수정 간격이 3일 이하면 첫 수정일의 한 회로 묶는다.
+// 수태율: 삭제 및 가져오기는 records() 기준. 농가·개체별로 연속 수정 간격이 1일(다음 날)이면 첫 수정일의 한 회로 묶는다 (2026-12-01 대표 결정).
 // 회차 내 Y가 있으면 확정임신, 그 외 N 또는 첫 수정 후 200일 전 재수정은 공태.
 // 결과 없이 200일째 이후 재수정했거나 재수정 없이 120일 이상 지났으면 추정임신, 나머지는 판정 전으로 제외.
 // A는 확정·추정·공태, B는 확정·공태로 집계. 수태율은 임신/수정, 수태당 수정횟수는 수정/임신.
@@ -1966,7 +1966,7 @@ function conceptionCowIndex() {
     let previousTime, service;
     for (const r of rows.sort(compareCowRecords)) {
       const time = Date.parse(r.date);
-      if (!service || time - previousTime > 3 * 864e5) {
+      if (!service || time - previousTime > 1 * 864e5) {
         service = { date: r.date, time, result: null, key, farmId: r.farmId };
         services.push(service);
       }
