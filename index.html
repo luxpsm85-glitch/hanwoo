@@ -79,10 +79,31 @@
   #tab-input .chip { min-height:36px; padding:6px 10px; font-size:14px; }
   #recentBtn { flex-shrink:0; }
   #recentList .pay { min-height:44px; }
-  #farmQ, #farmSel { min-height:44px; }
-  #farmSel { width:100%; display:flex; align-items:center; gap:7px; padding:5px 10px; text-align:left; border:1px solid var(--g); border-radius:10px; background:var(--g2); color:var(--tx); }
-  #farmSel strong { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px; }
-  #farmSel small { flex-shrink:0; color:#565f58; font-size:12px; }
+  #farmQ, .farm-selected { min-height:44px; }
+  .farm-selected { width:100%; display:flex; align-items:center; gap:7px; padding:5px 10px; text-align:left; border:1px solid var(--g); border-radius:10px; background:var(--g2); color:var(--tx); }
+  .farm-selected strong { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px; }
+  .farm-selected small { flex-shrink:0; color:#565f58; font-size:12px; }
+  .status-farm { margin-bottom:8px; }
+  .status-farm input { min-height:44px; padding:8px 10px; font-size:17px; }
+  .status-farm .farm-selected { padding-right:46px; }
+  .status-farm .ddlist button { min-height:44px; gap:6px; }
+  .status-farm .ddlist button > span { overflow-wrap:anywhere; }
+  .status-farm .ddlist button > small { flex:none; }
+  .status-farm-clear { position:absolute; top:0; right:0; width:44px; height:44px; border:0; background:none; color:var(--mut); font-size:16px; }
+  #pregHead { display:flex; align-items:center; gap:4px; padding:2px 6px; margin-bottom:6px; }
+  #pregHead > strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+  #pregHead .mut { flex:none; white-space:nowrap; font-size:11px; }
+  .status-action { flex:none; min-height:40px; min-width:42px; padding:4px 5px; font-size:13px; white-space:nowrap; }
+  .status-action:disabled { opacity:.5; }
+  #presumedSearch { min-height:44px; padding:7px 9px; font-size:15px; }
+  #presumedSearch:disabled { background:#f0f1ef; }
+  #presumedList { background:#fff; margin-bottom:6px; }
+  .cow-status-row > :first-child { flex:1; min-width:0; }
+  #calvingDialog { width:100%; max-width:560px; margin:auto auto 0; padding:0; border:0; border-radius:16px 16px 0 0; }
+  #calvingDialog::backdrop { background:rgba(0,0,0,.4); }
+  #calvingDialog .row { margin-top:8px; }
+  #calvingError { margin:5px 0 0; color:var(--red); }
+  #calvingError:empty { display:none; }
   #tab-input .ddlist button { min-height:44px; }
   #cowChips { display:grid; gap:3px; margin-top:4px; }
   #cowChips:empty { display:none; }
@@ -219,7 +240,7 @@
   <div class="card" id="farmField">
     <div class="lbl"><span>농가</span><span class="mut" id="farmHint"></span></div>
     <input id="farmQ" placeholder="농가명·농장주 검색 (GPS로 자동 선택)" autocomplete="off">
-    <button id="farmSel" class="hide" type="button" aria-label="선택한 농가 변경"></button>
+    <button id="farmSel" class="farm-selected hide" type="button" aria-label="선택한 농가 변경"></button>
     <div class="chips" id="farmChips"></div>
   </div>
 
@@ -260,13 +281,13 @@
 </section>
 
 <section id="tab-pregnant" class="hide" aria-label="임신">
-  <input type="search" id="pregnantSearch" aria-label="임신 농가 검색" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
+  <div class="dd status-farm" id="pregnantFarmField"></div>
   <div class="cow-status-total" id="pregnantTotal"></div>
   <div id="pregnantFarms"></div>
 </section>
 
 <section id="tab-breed-wait" class="hide" aria-label="수정대기">
-  <input type="search" id="breed-waitSearch" aria-label="수정대기 농가 검색" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
+  <div class="dd status-farm" id="breed-waitFarmField"></div>
   <div class="cow-status-total" id="breed-waitTotal"></div>
   <div id="breed-waitFarms"></div>
   <details class="cow-status-old hide" id="breedWaitOld">
@@ -277,16 +298,13 @@
 
 <!-- 감정대기 -->
 <section id="tab-preg" class="hide">
-  <div class="dd" id="pregSearchBox" style="margin-bottom:10px">
-    <input id="pregSearch" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
-    <div class="ddlist hide" id="pregSearchList"></div>
-  </div>
+  <div class="dd status-farm" id="pregFarmField"></div>
+  <div class="card hide" id="pregHead"></div>
+  <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off" disabled
+    aria-label="추정임신 소 불러오기 (번호 4자리)" placeholder="농가를 먼저 고르세요">
+  <div id="presumedList"></div>
   <div id="pregFarms"></div>
-  <div id="pregDetail" class="hide">
-    <button class="chip" id="pregBack" style="margin-bottom:10px">← 농가 목록</button>
-    <div class="card" id="pregHead"></div>
-    <div id="pregList"></div>
-  </div>
+  <div id="pregList" class="hide"></div>
 </section>
 
 <!-- 미수 -->
@@ -397,6 +415,18 @@
 </div>
 <div class="toast" id="toast"></div>
 <div id="saveNotice" class="hide" role="status"></div>
+<dialog id="calvingDialog" aria-labelledby="calvingLabel">
+  <form class="sheet" id="calvingForm" novalidate>
+    <label class="lbl" id="calvingLabel" for="calvingInput"></label>
+    <input type="date" id="calvingInput" aria-describedby="calvingError" required>
+    <p class="mut" id="calvingError" role="alert"></p>
+    <div class="row">
+      <button type="button" class="x hide" id="calvingDelete">삭제</button>
+      <button type="button" class="btn2" id="calvingCancel">취소</button>
+      <button type="submit" class="btn1">저장</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dateDialog" aria-labelledby="dateLabel">
   <form method="dialog">
     <label id="dateLabel" class="lbl" for="date">수정일</label>
@@ -455,7 +485,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync'], APP_VER = 'insem-v23'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v23'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -475,6 +505,7 @@ const LS = {
     try { v = JSON.parse(raw); } catch { return LS.broken(k, raw, d); }
     // 기록·일정은 반드시 목록(배열). 모양이 틀리면 깨진 자료와 똑같이 보관·보호
     if ((k === 'records' || k === 'schedule') && v !== null && !Array.isArray(v)) return LS.broken(k, raw, d);
+    if (k === 'calvings' && v !== null && (typeof v !== 'object' || Array.isArray(v))) return LS.broken(k, raw, d);
     return v ?? d;
   },
   broken: (k, raw, d) => {
@@ -491,8 +522,8 @@ const LS = {
     return d;
   },
   set: (k, v) => {
-    if (k === 'records' || k === 'schedule') {
-      LS.get(k, []);
+    if (k === 'records' || k === 'schedule' || k === 'calvings') {
+      LS.get(k, k === 'calvings' ? {} : []);
       if (brokenKeys.has(k)) { storageWarn(`저장 자료 '${k}' 보호 중: 저장 안 됨`); return false; }
     }
     try { localStorage.setItem(k, JSON.stringify(v)); if (BK_KEYS.includes(k)) backupSoon(); return true; }
@@ -628,6 +659,7 @@ async function refreshLists() {
     renderFarms(); checkDup(); validate();
     if (curTab === 'schedule') renderScheduleSuggestions();
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
+    if (curTab === 'preg') renderPregTab();
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
@@ -656,6 +688,7 @@ function recordsChanged() {
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
+  if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === null)) renderPregTab();
 });
 const records = () => allRecs().filter((r) => !r.deleted); // 화면·계산용 (지운 기록 빠짐)
 // records()로 고친 목록을 저장할 때 지운 기록은 그대로 붙여 둠
@@ -1275,9 +1308,9 @@ function rankFarms(q, items) {
   if (q.length < 3 && list.some((x) => x.s >= 2)) list = list.filter((x) => x.s >= 2);
   return list;
 }
-function farmMatches(q) {
-  if (!isCho(q)) return rankFarms(q, FARMS);
-  return FARMS.map((f) => {
+function farmMatches(q, items = FARMS) {
+  if (!isCho(q)) return rankFarms(q, items);
+  return items.map((f) => {
     const initials = [chosung(f.name), chosung(f.owner || '')];
     const s = initials.some((c) => c.startsWith(q)) ? 3 : initials.some((c) => c.includes(q)) ? 2 : 0;
     return { ...f, s };
@@ -1324,11 +1357,13 @@ const priceLabel = (r) => {
 };
 function setPreg(id, v) {
   const r = records().find((x) => x.id === id);
+  if (!r) return false;
   const tag = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
   const label = v === 'Y' ? (r.resp && !isNewR(r) ? `임신 → 책임수정 ${won(RESP_FEE)}원 미수로 등록` : '임신') : v === 'N' ? '공태' : '감정 결과 취소';
   if (!confirm(`${tag}\n${label}할까요?`)) return;
   if (!saveRecords(records().map((x) => (x.id === id ? { ...x, preg: v, pregAt: v ? new Date().toISOString() : null, ...(x.resp && !isNewR(x) ? { price: v === 'Y' ? RESP_FEE : 0 } : {}), synced: false } : x)))) return toast('저장 안 됨');
   renderList(); renderPregTab(); renderUnpaid(); sync();
+  return true;
 }
 
 // 감정대기 탭: 농가별 묶음 (책임수정 농가 맨 위)
@@ -1395,23 +1430,114 @@ function cowStatusGroupHtml(rows, pregnant) {
         <div><div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} ${pregnant ? badge : row.open ? '<span class="badge due">공태</span>' : ''}</div>
           <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div></div>
         <strong class="cow-status-days">${pregnant ? '<small>수정일</small>' : row.noCalving ? '<small>수정 후</small>' : '<small>분만일</small>'}+${esc(row.days)}${pregnant ? '' : '일'}</strong>
+        ${pregnant || row.actual ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${pregnant ? '분만' : '분만 수정'}</button>` : ''}
       </div>`;
     }).join('')}
   </div>`).join('');
 }
+let pregFarm = null;
+const cowStatusFarms = { pregnant: null, 'breed-wait': null };
+const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기' };
+function pickStatusFarm(tab, id) {
+  if (tab === 'preg') {
+    if (pregFarm !== id) $('presumedSearch').value = '';
+    pregFarm = id;
+    renderPregTab();
+  } else {
+    cowStatusFarms[tab] = id;
+    renderCowStatusTab(tab);
+  }
+  saveDraft();
+  scrollTo(0, 0);
+}
+function statusFarmPicker(tab, label) {
+  const field = $(tab + 'FarmField');
+  field.innerHTML = `<input type="search" aria-label="${esc(label)} 농가 검색" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
+    <button type="button" class="farm-selected hide"></button>
+    <button type="button" class="status-farm-clear hide" aria-label="농가 선택 해제">✕</button>
+    <div class="ddlist hide"></div>`;
+  const [input, selectedButton, clearButton, list] = field.children;
+  let items = [], selected = null, searching = false;
+  const count = (item) => `${label} ${item.n}두`;
+  const renderSelection = () => {
+    const showSelected = !!selected && !searching;
+    input.classList.toggle('hide', showSelected);
+    selectedButton.classList.toggle('hide', !showSelected);
+    clearButton.classList.toggle('hide', !showSelected);
+    if (selected) {
+      const name = fl(selected.name, selected.owner);
+      selectedButton.title = name;
+      selectedButton.innerHTML = `<strong>${esc(name)}</strong><small>· ${esc(count(selected))}</small>`;
+    }
+  };
+  const renderSearch = () => {
+    const q = input.value.trim().replace(/\s/g, '');
+    list.classList.toggle('hide', !q);
+    if (!q) { list.textContent = ''; return; }
+    const matches = farmMatches(q, items).slice(0, 8);
+    list.innerHTML = matches.length ? matches.map((item) => `<button type="button" data-id="${esc(item.id)}"><span>${esc(fl(item.name, item.owner))}${item.s < 1.5 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${esc(count(item))}</small></button>`).join('')
+      : '<div class="head">맞는 농가가 없습니다</div>';
+  };
+  const close = () => {
+    searching = false;
+    input.value = '';
+    list.classList.add('hide');
+    renderSelection();
+  };
+  input.addEventListener('focus', () => { searching = true; renderSearch(); });
+  input.addEventListener('input', renderSearch);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    close();
+    if (selected) selectedButton.focus();
+  });
+  selectedButton.addEventListener('click', () => {
+    searching = true;
+    input.value = '';
+    renderSelection();
+    input.focus();
+  });
+  clearButton.addEventListener('click', () => { close(); pickStatusFarm(tab, null); });
+  field.addEventListener('focusout', (e) => {
+    if (searching && !field.contains(e.relatedTarget)) {
+      setTimeout(() => { if (searching && !field.contains(document.activeElement)) close(); }, 0);
+    }
+  });
+  document.addEventListener('click', (e) => { if (searching && !field.contains(e.target)) close(); });
+  list.addEventListener('mousedown', (e) => e.preventDefault());
+  list.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-id]');
+    const item = button && items.find((f) => String(f.id) === button.dataset.id);
+    if (!item) return;
+    close();
+    pickStatusFarm(tab, item.id);
+  });
+  return { close, update(next, current) {
+    items = next; selected = current;
+    renderSelection();
+    if (searching && document.activeElement === input) renderSearch();
+  } };
+}
+const statusFarmPickers = Object.fromEntries(Object.entries(statusFarmLabels).map(([tab, label]) => [tab, statusFarmPicker(tab, label)]));
 function renderCowStatusTab(tab) {
   const pregnant = tab === 'pregnant';
-  const q = $(tab + 'Search').value.trim().replace(/\s/g, '');
   let rows = cowStatusRows(tab);
-  const groups = cowStatusGroups(rows);
-  const matches = q ? rankFarms(q, groups) : groups;
-  if (q) {
-    const ids = new Set(matches.map((f) => f.id));
-    rows = rows.filter((row) => ids.has(row.farm.id));
+  const items = cowStatusGroups(rows).map(({ id, name, owner, rows: farmRows }) => ({ id, name, owner, n: farmRows.length }));
+  const id = cowStatusFarms[tab];
+  let selected = null;
+  if (id != null) {
+    selected = items.find((f) => f.id === id);
+    if (!selected) {
+      const farm = FARMS.find((f) => f.id === id) || [...latestInseminationIndex().values()].find((row) => row.farm.id === id)?.farm;
+      selected = { name: farm?.name || id, owner: farm?.owner, n: 0 };
+    }
+    rows = rows.filter((row) => row.farm.id === id);
   }
+  statusFarmPickers[tab].update(items, selected);
   const confirmed = pregnant ? rows.filter((r) => r.confirmed).length : 0;
   $(tab + 'Total').textContent = (pregnant
-    ? `임신 ${rows.length}두 (확인 ${confirmed} · 추정 ${rows.length - confirmed})` : `대기 ${rows.length}두`) + ` · 농가 ${matches.length}곳`;
+    ? `임신 ${rows.length}두 (확인 ${confirmed} · 추정 ${rows.length - confirmed})` : `대기 ${rows.length}두`) + ` · 농가 ${selected ? Number(rows.length > 0) : items.length}곳`;
   $(tab + 'Farms').innerHTML = cowStatusGroupHtml(pregnant ? rows : rows.filter((r) => r.days <= 365), pregnant);
   if (!pregnant) {
     const old = rows.filter((r) => r.days > 365);
@@ -1420,35 +1546,135 @@ function renderCowStatusTab(tab) {
     $('breedWaitOldFarms').innerHTML = $('breedWaitOld').open ? cowStatusGroupHtml(old, false) : '';
   }
 }
-for (const tab of ['pregnant', 'breed-wait']) {
-  $(tab + 'Search').addEventListener('input', () => renderCowStatusTab(tab));
-}
 $('breedWaitOld').addEventListener('toggle', () => renderCowStatusTab('breed-wait'));
-let pregFarm = null;
+let calvingEdit = null;
+const calvingDialog = $('calvingDialog');
+function openCalving(tab, farmId, tag) {
+  const row = cowStatusRows(tab).find((r) => String(r.farm.id) === farmId && r.tag === tag);
+  if (!row || !/^\d{12}$/.test(tag) || (tab === 'breed-wait' && !row.actual)) return;
+  const oldDate = calvingOf(tag), editing = tab === 'breed-wait';
+  calvingEdit = { row, oldDate, editing };
+  $('calvingLabel').textContent = `${fmtTag(tag.slice(0, 3), tag.slice(3))} · ${editing ? '분만 수정' : '분만일'}`;
+  const input = $('calvingInput');
+  input.value = editing ? oldDate : today();
+  input.min = new Date(Date.parse(row.lastDate) + 864e5).toISOString().slice(0, 10);
+  input.max = today();
+  $('calvingError').textContent = '';
+  $('calvingDelete').classList.toggle('hide', !editing);
+  calvingDialog.showModal();
+}
+function finishCalving(remove = false) {
+  if (!calvingEdit) return;
+  const { row, oldDate, editing } = calvingEdit;
+  const { tag, farm, lastDate } = row;
+  const date = $('calvingInput').value, day = today();
+  const error = $('calvingError');
+  if (remove) {
+    if (!editing || !confirm(`${monthDay(oldDate)} 분만 기록을 삭제할까요?`)) return;
+  } else if (!validDay(date) || date <= lastDate || date > day) {
+    error.textContent = `마지막 수정일(${lastDate}) 다음 날부터 오늘 사이의 날짜를 입력하세요.`;
+    return;
+  }
+  const calvings = LS.get('calvings', {});
+  const latest = latestInseminationIndex().get(JSON.stringify([farm.id, tag]));
+  if (oldDate !== calvingOf(tag, calvings) || latest?.lastDate !== lastDate) {
+    error.textContent = '기록이 바뀌었습니다. 닫은 뒤 다시 열어 주세요.';
+    return;
+  }
+  if (remove) delete calvings[tag];
+  else calvings[tag] = date;
+  if (!LS.set('calvings', calvings)) { error.textContent = '분만 기록을 저장하지 못했습니다.'; return; }
+  calvingDialog.close();
+  renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
+  if (remove) toast('분만 기록 삭제');
+  else toast(`분만 ${monthDay(date)} ${editing ? '수정' : '기록 · 수정대기로 옮김'}`);
+}
+for (const tab of ['pregnant', 'breed-wait']) {
+  $('tab-' + tab).addEventListener('click', (e) => {
+    const button = e.target.closest('[data-calving]');
+    if (button) openCalving(tab, button.dataset.farm, button.dataset.calving);
+  });
+}
+$('calvingForm').addEventListener('submit', (e) => { e.preventDefault(); finishCalving(); });
+$('calvingDelete').addEventListener('click', () => finishCalving(true));
+$('calvingCancel').addEventListener('click', () => calvingDialog.close());
+calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calvingEdit = null; });
 function renderPregTab() {
   const all = records(); refreshLater(all);
   const rs = all.filter((r) => pstate(r) === null);
-  if (pregFarm) {
+  const g = new Map();
+  for (const r of rs) {
+    const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), resp: r.resp, tags: new Set(), n: 0, first: r.date };
+    x.n++; x.tags.add(r.tag);
+    if (r.date < x.first) x.first = r.date;
+    g.set(r.farmId, x);
+  }
+  const list = [...g.values()].sort((a, b) => (b.resp - a.resp) || a.first.localeCompare(b.first));
+  const items = list.map(({ id, name, owner, tags }) => ({ id, name, owner, n: tags.size }));
+  const selected = pregFarm != null;
+  $('pregFarms').classList.toggle('hide', selected);
+  $('pregHead').classList.toggle('hide', !selected);
+  $('pregList').classList.toggle('hide', !selected);
+  const search = $('presumedSearch');
+  search.disabled = !selected;
+  search.placeholder = selected ? '추정임신 소 불러오기 (번호 4자리)' : '농가를 먼저 고르세요';
+  if (selected) {
     const fr = pregListOf(rs, pregFarm);
-    if (!fr.length) { pregFarm = null; return renderPregTab(); }
-    $('pregFarms').classList.add('hide'); $('pregDetail').classList.remove('hide');
-    const resp = fr[0].resp, rd = cowRounds(groupCowRecords(all));
-    $('pregHead').innerHTML = `<div style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))} ${resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">감정 대기 ${esc(fr.length)}두 · 오래된 수정일 순${resp ? (respFee(fr[0].farm) > 0 ? ' · 단가 설정 농가: 시작일 이후 기록은 저장된 금액, 이전 기록은 임신 확인 시 청구' : ` · 임신 확인 시 1두 ${esc(won(RESP_FEE))}원 미수`) : ''}</div>
-      <div class="row" style="margin-top:10px"><button class="btn1" data-pcopy="1">📋 감정리스트 복사</button>${navigator.share ? '<button class="btn2" data-pshare="1">카톡·문자 보내기</button>' : ''}</div>`;
+    const record = fr[0] || all.find((r) => r.farmId === pregFarm);
+    const name = record?.farm || FARMS.find((f) => f.id === pregFarm)?.name || pregFarm;
+    const owner = ownerOf(pregFarm, record?.owner), farmName = fl(name, owner);
+    const resp = record?.resp ?? respNames().includes(name);
+    statusFarmPickers.preg.update(items, { name, owner, n: fr.length });
+    const rd = cowRounds(groupCowRecords(all));
+    const billingNote = respFee(name) > 0 ? '단가 설정 농가: 시작일 이후 기록은 저장된 금액, 이전 기록은 임신 확인 시 청구' : `임신 확인 시 1두 ${won(RESP_FEE)}원 미수`;
+    const disabled = fr.length ? '' : ' disabled';
+    $('pregHead').innerHTML = `<strong title="${esc(farmName)}">${esc(farmName)}</strong>
+      ${resp ? `<span class="badge due" title="${esc(billingNote)}">책임수정</span>` : ''}
+      <span class="mut">감정 대기 ${esc(fr.length)}두</span>
+      <button type="button" class="pay status-action" data-pcopy="1"${disabled}>복사</button>${navigator.share ? `<button type="button" class="pay status-action" data-pshare="1"${disabled}>보내기</button>` : ''}`;
     $('pregList').innerHTML = fr.map((r) => `<div class="card frow"><div class="m"><div style="font-weight:700">${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))} <span class="badge">${esc(rd.get(r.id) || 1)}회차</span></div><div class="mut">${esc(r.date)} 수정 · ${esc(kpnName(r.kpn))}${r.dupKpn ? ' 외 ' + esc(r.dupKpn.map(kpnName).join(', ')) : ''} · <b>${esc(daysAgo(r.date))}일째</b></div><div class="safety-info">분만예정 ${esc(calvingDate(r.date))}</div></div>
       <div style="display:flex;gap:6px"><button class="pay" data-preg="Y" data-id="${esc(r.id)}">임신</button><button class="x" style="color:var(--mut)" data-preg="N" data-id="${esc(r.id)}">공태</button></div></div>`).join('');
+    renderPresumedSearch();
     return;
   }
-  $('pregFarms').classList.remove('hide'); $('pregDetail').classList.add('hide');
-  const g = new Map();
-  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), resp: r.resp, n: 0, first: r.date }; x.n++; if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
-  const list = [...g.values()].sort((a, b) => (b.resp - a.resp) || a.first.localeCompare(b.first));
+  statusFarmPickers.preg.update(items, null);
+  renderPresumedSearch();
   const respN = list.filter((x) => x.resp).reduce((a, x) => a + x.n, 0);
   $('pregFarms').innerHTML = `<div class="sum" style="margin-bottom:10px"><div><span class="mut">감정 대기</span><b>${esc(rs.length)}</b></div><div><span class="mut">책임수정</span><b>${esc(respN)}</b></div><div><span class="mut">농가</span><b>${esc(list.length)}</b></div></div>` +
     (list.length ? list.map((x) => `<div class="card frow" data-pfarm="${esc(x.id)}" style="cursor:pointer"><div class="m"><div style="font-weight:700">${esc(fl(x.name, x.owner))} ${x.resp ? '<span class="badge due">책임수정</span>' : ''}</div><div class="mut">${esc(x.first)} 수정부터 · 가장 오래된 ${esc(daysAgo(x.first))}일째</div></div><b>${esc(x.n)}두</b></div>`).join('') : '<div class="mut" style="text-align:center;padding:30px">감정 대기가 없습니다</div>');
 }
-$('pregFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-pfarm]'); if (c) { pregFarm = c.dataset.pfarm; renderPregTab(); scrollTo(0, 0); } });
-$('pregBack').addEventListener('click', () => { pregFarm = null; renderPregTab(); });
+$('pregFarms').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-pfarm]');
+  if (card) pickStatusFarm('preg', records().find((r) => String(r.farmId) === card.dataset.pfarm)?.farmId ?? null);
+});
+function presumedMatches(farmId, digits) {
+  if (farmId == null || !digits) return [];
+  const groupMatch = (row) => Number(row.tag.slice(7, 11).includes(digits));
+  return cowStatusRows('pregnant').filter((row) => row.farm.id === farmId && row.confirmed === false && !row.lastRec?.preg && row.tag.includes(digits))
+    .sort((a, b) => groupMatch(b) - groupMatch(a)).slice(0, 5);
+}
+function renderPresumedSearch() {
+  const digits = $('presumedSearch').value.replace(/\D/g, '');
+  const matches = presumedMatches(pregFarm, digits);
+  $('presumedList').innerHTML = matches.map((row) => {
+    const [mid, first, four, end] = fmtTag(row.tag.slice(0, 3), row.tag.slice(3)).split(' ');
+    const kpn = kpnName(row.lastRec?.kpn);
+    return `<div class="cow-status-row"><div>
+      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}</div>
+      <div class="cow-status-meta">수정 ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}</div></div>
+      ${row.lastRec
+        ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.lastRec.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.lastRec.id)}">공태</button>`
+        : '<small class="cow-status-meta">앱 기록 없음</small>'}</div>`;
+  }).join('') || (pregFarm != null && digits ? '<div class="cow-status-row mut">맞는 추정임신 소가 없습니다</div>' : '');
+}
+$('presumedSearch').addEventListener('input', renderPresumedSearch);
+$('presumedList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-presumed]');
+  if (b && setPreg(b.dataset.id, b.dataset.presumed)) {
+    $('presumedSearch').value = '';
+    renderPresumedSearch();
+  }
+});
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
 // 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
 //  · 3일 안에 다시 한 수정은 같은 발정(같은 회차)
@@ -1507,13 +1733,6 @@ $('pregHead').addEventListener('click', async (e) => {
   }
 });
 $('pregList').addEventListener('click', (e) => { const b = e.target.closest('[data-preg]'); if (b) setPreg(b.dataset.id, b.dataset.preg); });
-// 감정대기 농가 검색: 대기 있는 농가만
-farmSearch('pregSearch', 'pregSearchList', () => {
-  const all = records(); refreshLater(all);
-  const g = new Map();
-  for (const r of all) if (pstate(r) === null) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, resp: r.resp }; x.n++; g.set(r.farmId, x); }
-  return [...g.values()].sort((a, b) => (b.resp - a.resp) || b.n - a.n).map((x) => ({ ...x, meta: `${x.resp ? '책임수정 ' : ''}${x.n}두` }));
-}, (id) => { pregFarm = id; renderPregTab(); });
 function openPay(ids) {
   const rs = records().filter((r) => ids.includes(r.id) && due(r) > 0).sort((a, b) => a.date.localeCompare(b.date));
   if (!rs.length) return;
@@ -1897,7 +2116,8 @@ function saveDraft() {
   LS.set('draft', {
     t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, ...farmFields, memo: $('memo').value,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
-    tab: curTab, pregFarm, unpaidFarm, listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
+    tab: curTab, pregFarm, pregnantFarm: cowStatusFarms.pregnant, breedWaitFarm: cowStatusFarms['breed-wait'], unpaidFarm,
+    listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
     tabScroll, scheduleDate: $('scheduleDate').value, scheduleHalf, scheduleText: $('scheduleText').value,
   });
 }
@@ -1964,7 +2184,9 @@ function restoreDraft() {
     restoreDraftPrice(d);
     $('memo').value = d.memo || '';
     // 화면이 꺼지기 전 보고 있던 탭·농가·스크롤 위치로 그대로 되돌림
-    if (d.pregFarm) pregFarm = d.pregFarm;
+    pregFarm = d.pregFarm ?? null;
+    cowStatusFarms.pregnant = d.pregnantFarm ?? null;
+    cowStatusFarms['breed-wait'] = d.breedWaitFarm ?? null;
     if (d.unpaidFarm) unpaidFarm = d.unpaidFarm;
     if (d.tabScroll) Object.assign(tabScroll, d.tabScroll);
     $('scheduleText').value = d.scheduleText || ''; setScheduleHalf(d.scheduleHalf); setScheduleForm(!!d.scheduleText, false);
@@ -2333,7 +2555,8 @@ function backupSnapshot() {
   if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
   const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmSemen = bkRead('farmSemen', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
   const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {}), rst = bkRead('respStart', 'obj', {}), rsa = bkRead('respSetAt', 'obj', {});
-  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs].includes(undefined) || rf === undefined || rfe === undefined || rst === undefined || rsa === undefined || brokenKeys.size) return null;
+  const calvings = bkRead('calvings', 'obj', null);
+  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings].includes(undefined) || brokenKeys.size) return null;
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
@@ -2344,8 +2567,8 @@ function backupSnapshot() {
     }
   }
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length;
-  if (empty) return null; // 빈 폰이 백업을 덮지 못하게
-  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}) };
+  if (empty && calvings === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 분만 목록은 삭제 결과)
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(calvings === null ? {} : { calvings }) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -2374,7 +2597,7 @@ setTimeout(() => { if (bkHold) bkMsg('자동 백업이 멈춰 있습니다 (지�
 addEventListener('online', backupSoon); setInterval(backupNow, 60000); setTimeout(backupSoon, 0); // 연결 복귀·주기·앱 열 때
 // 백업 → 이 폰에 없는 것만 채움. 돈 합계(received·discount·paid)는 절대 바꾸지 않음
 function applyBackup(b) {
-  const out = { sch: 0, farm: 0, pays: 0 };
+  const out = { sch: 0, farm: 0, pays: 0, calvings: 0 };
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   if (Array.isArray(b.schedule)) {
     const cur = LS.get('schedule', []), ids = new Set(cur.map((x) => x.id));
@@ -2385,6 +2608,14 @@ function applyBackup(b) {
     const cur = LS.get(k, {}); let n = 0;
     for (const id of Object.keys(b[k])) if (!(id in cur)) { cur[id] = b[k][id]; n++; }
     if (n) { if (!LS.set(k, cur)) throw new Error('저장 안 됨'); out.farm += k === 'farmGeo' ? n : 0; }
+  }
+  if (isObj(b.calvings)) {
+    const cur = LS.get('calvings', {});
+    for (const [tag, date] of Object.entries(b.calvings)) {
+      if (!/^\d{12}$/.test(tag) || !validDay(date) || Object.hasOwn(cur, tag)) continue;
+      cur[tag] = date; out.calvings++;
+    }
+    if (out.calvings && !LS.set('calvings', cur)) throw new Error('분만 기록 저장 안 됨');
   }
   if (isObj(b.farmKpn)) {
     const cur = LS.get('farmKpn', {}); let n = 0;
@@ -2442,7 +2673,7 @@ $('bkRestore').addEventListener('click', async () => {
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
     backupSoon();
-    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건 추가`);
+    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건, 분만 ${o.calvings}건 추가`);
     renderSchedule(); renderUnpaid();
   } catch (e) { bkMsg(bkNoScript(e) || '되살리기 실패: ' + e.message); }
 });
@@ -2502,6 +2733,7 @@ function setHeaderMenu(open) {
 }
 function setActiveTab(t) {
   if (!tabNames.includes(t)) return false;
+  if (t !== curTab) statusFarmPickers[curTab]?.close();
   curTab = t;
   setHeaderMenu(false);
   for (const b of document.querySelectorAll('.bottom nav button')) b.classList.toggle('on', b.dataset.tab === t);
