@@ -84,7 +84,7 @@
   .batch-item .cow-history:empty, .batch-note:empty { display:none; }
   .batch-semen { display:grid; justify-items:end; gap:2px; }
   .batch-kpn { min-height:38px; min-width:84px; }
-  #tab-input .batch-semen .seg button { min-width:43px; min-height:36px; font-size:12px; padding:3px 4px; }
+  #tab-input .batch-semen .seg button { min-width:50px; min-height:36px; font-size:12px; padding:3px 4px; white-space:nowrap; }
   .batch-note { margin:2px 0; color:#565f58; font-size:12px; overflow-wrap:anywhere; }
   .batch-dup { color:#9c3914; }
   #tab-input .batch-sire { min-height:40px; margin-top:3px; font-size:14px; }
@@ -564,7 +564,7 @@ const AI_ON = new Set(['등록완료', '수정필요', '삭제필요']); // 한�
 let dateDay = LS.get('dateDay', '');
 const currentAmpm = () => new Date().getHours() < 12 ? '01' : '02';
 let inputAmpm = currentAmpm();
-let ampmManual = false; // 대표가 직접 누른 값이면 true → 그 기록을 저장할 때까지 유지. 아니면 늘 지금 시각을 따름
+let ampmManual = false; // 지난 날짜에 직접 고른 값은 오늘로 돌아갈 때까지 유지
 function setAmpm(v, manual = false) {
   inputAmpm = v === '02' ? '02' : '01'; ampmManual = manual;
   for (const b of $('ampm').children) { b.classList.toggle('on', b.dataset.v === inputAmpm); b.setAttribute('aria-pressed', String(b.dataset.v === inputAmpm)); }
@@ -620,8 +620,8 @@ function checkDate() {
   checkDup();
 }
 function updateInputDate() {
-  setAmpm(currentAmpm());
-  if (st.farm) defaultPrice({ background: true });
+  if (!ampmManual || $('date').value === today()) setAmpm(currentAmpm());
+  if (st.farm) defaultPrice();
   checkDate(); validate();
 }
 $('date').addEventListener('change', updateInputDate);
@@ -660,12 +660,16 @@ function respSuggest() {
   if (prev.preg === 'Y' || gap > 200) return { v: 'RF', why: `${md} 수정 기록은 지난 산차 → 첫 수정` };
   return { v: 'RN', why: `${md} 수정 기록 있음 → 재수정` };
 }
-const hasRespFee = (f) => !!f && respFee(f.name) > 0 && respNames().includes(f.name);
+const hasRespFee = (f) => !!f && respFee(f.name) > 0;
 function priceOptions() {
   const f = st.farm;
-  if (f && respNames().includes(f.name)) {
-    const fee = respFee(f.name);
-    return fee > 0 ? { ...respSuggest(), fee } : { v: 'R', fee: 0, why: '' };
+  if (f) {
+    const fee = respFee(f.name), start = respStartOf(f.name);
+    if (fee > 0) {
+      if (start && ($('date').value || today()) < start) return { v: 'R', fee: 0, why: '시작일 전' };
+      return { ...respSuggest(), fee };
+    }
+    if (respNames().includes(f.name)) return { v: 'R', fee: 0, why: '' };
   }
   return { v: '50000', fee: 0, why: '' };
 }
@@ -912,14 +916,15 @@ function checkDup() {
   const feeWarning = batchFeeLimit() ? '<div class="warn" style="display:block">책임수정 단가 농가는 한 마리씩 입력하세요</div>' : '';
   const priceLabel = st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
     : st.priceType === 'RN' ? `책임 재수정 0원 · ${st.priceWhy}`
-    : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}원` : '';
+    : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}${st.priceWhy ? ` (${st.priceWhy})` : '원'}` : '';
   $('batchList').innerHTML = feeWarning + st.batch.map((c, i) => {
     const tag = fmtTag(c.mid, c.nine), hist = index.get(cowTag(c));
+    const [mid, first, last, check] = tag.split(' ');
     const dup = hist?.rows.find((r) => r.date === d);
     const farmSemen = c.semenBy === 'farm';
     return `<div class="batch-item">
       <div class="batch-main">
-        <div><div class="batch-tag">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 5))}<b>${esc(c.nine.slice(-4))}</b></div>
+        <div><div class="batch-tag">KOR ${esc(mid)} ${esc(first)} <b>${esc(last)}</b> ${esc(check)}</div>
           <span class="cow-history">${esc(cowHistory(c, hist))}</span>
           ${c.missing ? '<span class="badge wait">목록에 없음</span>' : c.manual ? '<span class="badge wait">새 개체</span>' : ''}
         </div>
@@ -1734,7 +1739,6 @@ $('saveBtn').addEventListener('click', () => {
   const now = new Date();
   const newR = st.priceType === 'RF' || st.priceType === 'RN', fee = respFee(st.farm.name);
   if (st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
-  if (newR && d < respStartOf(st.farm.name)) return toast(`수정일이 책임수정 시작일(${respStartOf(st.farm.name)}) 전입니다`);
   const resp = st.priceType === 'R' || newR;
   const price = st.priceType === 'RF' ? fee : resp ? 0 : Number(st.priceType);
   const all = records();
@@ -1775,8 +1779,7 @@ $('saveBtn').addEventListener('click', () => {
   }
   showSaveNotice(saved.length);
   st.kpn = st.cow.kpn;
-  setAmpm(currentAmpm());
-  // 다음 소 입력 준비 (농가·정액·날짜는 유지)
+  // 다음 소 입력 준비 (농가·정액·날짜·직접 고른 오전/오후는 유지)
   $('cowQ').value = ''; $('cowNine').value = ''; $('memo').value = '';
   st.batch = []; st.cow = null;
   resetFarmPrice(); selectLastBatchCow(); checkDate();
@@ -1822,11 +1825,12 @@ function delCard(r) {
     </div>`;
 }
 function recCard(r) {
+  const semen = r.semenBy === 'farm' ? '농가 정액' : r.semenBy === 'tech' ? '수정사 정액' : '';
   return `
     <div class="card rec">
       <div class="m">
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))}</div>
-        <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${esc(r.kpn)} · ${esc(priceLabel(r))}${r.semenBy === 'farm' ? ' · 농가 정액' : r.semenBy === 'tech' ? ' · 수정사 정액' : ''}</div>
+        <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${esc(r.kpn)} · ${esc(priceLabel(r))}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${won(r.semenCost)}원` : ''}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">수금 ${esc(won(r.received))}</span>${r.discount ? ' 할인 ' + esc(won(r.discount)) : ''} · ${esc(new Date(r.paidAt).toLocaleDateString('ko-KR'))}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${esc(PLABEL[p])}</span>` : ''; })()}</div>
         ${!r.paid && r.received > 0 ? `<div class="partial-pay">일부 수금 ${esc(won(r.received))}원 · 남은 미수 ${esc(won(due(r)))}원</div>` : ''}
