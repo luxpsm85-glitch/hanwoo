@@ -374,9 +374,8 @@
     <strong>계산 방법</strong>
     <div>같은 농가·개체의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 집계합니다. 2일 이상 간격이면 따로 셉니다.</div>
     <div>임신 기록이 있으면 확정임신입니다. 임신 기록이 없고 공태 기록이 있거나 마지막 수정일부터 200일 안에 다시 수정했으면 공태입니다.</div>
-    <div>결과가 없고 마지막 수정일에서 200일 넘게 지나 다시 수정했거나, 재수정 없이 첫 수정일부터 120일 이상 지났으면 추정임신입니다.</div>
+    <div>결과가 없고 마지막 수정일부터 200일 넘게 지나 다시 수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다. 120일은 연수정의 마지막 날부터 셉니다.</div>
     <div>임신한 소의 회차를 모두 더해 임신 수로 나누면 수태당 수정횟수입니다. 수태율은 임신 수를 회차 합으로 나눈 비율입니다. 확정 기반은 감정으로 임신을 확인한 경우만 셉니다.</div>
-    <div id="conceptionPending"></div>
   </div>
 </section>
 
@@ -738,7 +737,7 @@ function useLists(f, s) {
   // 폰에서 직접 만든 새 농가(시트 목록에 아직 없음)를 목록 뒤에 붙임
   for (const x of LS.get('myFarms', [])) if (!f.some((y) => y.id === x.id)) f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
   FARMS = f; SEMEN = s;
-  latestInseminationCache = undefined;
+  farmCowInseminationsCache = undefined;
   $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
 }
 // 저장본으로 열었거나 초안의 농가가 없을 때 시트에서 새 목록을 받음
@@ -773,9 +772,9 @@ async function refreshLists() {
 }
 // 지운 기록은 없애지 않고 deleted:true 로 남김 (시트·한우AI에서도 지워야 하므로 시트로 보냄)
 const allRecs = () => LS.get('records', []); // 지운 기록 포함
-let cowHistoryCache, latestInseminationCache, farmCowRoundsCache, conceptionCowCache;
+let cowHistoryCache, farmCowInseminationsCache, farmCowRoundsCache;
 function invalidateCowHistory() {
-  cowHistoryCache = latestInseminationCache = farmCowRoundsCache = conceptionCowCache = undefined;
+  cowHistoryCache = farmCowInseminationsCache = farmCowRoundsCache = undefined;
 }
 const saveAll = (r, { keepDraft = false } = {}) => {
   if (!LS.set('records', r)) return false;
@@ -1076,26 +1075,42 @@ const farmCowKey = (r) => JSON.stringify([r.farmId, r.tag]);
 function farmCowRounds() {
   return farmCowRoundsCache ??= cowRounds(groupCowRecords(records(), farmCowKey));
 }
-function latestInseminationIndex() {
-  if (latestInseminationCache) return latestInseminationCache;
-  const index = new Map(), farms = new Map(FARMS.map((f) => [f.id, f])), rounds = farmCowRounds();
-  for (const r of records()) {
-    if (typeof r.tag !== 'string' || !r.tag || !validDay(r.date)) continue;
-    const key = farmCowKey(r), prev = index.get(key);
-    if (prev && compareCowRecords(prev.lastRec, r) > 0) continue;
-    const farm = farms.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner };
-    index.set(key, { tag: r.tag, farm, lastDate: r.date, lastRec: r, round: rounds.get(r.id) || 1 });
-  }
+function farmCowInseminations() {
+  if (farmCowInseminationsCache) return farmCowInseminationsCache;
+  const groups = groupCowRecords(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date)), farmCowKey);
+  const farms = new Map(FARMS.map((f) => [f.id, f]));
   for (const farm of FARMS) {
     for (const c of farm.cows) {
       if (!validDay(c.last)) continue;
-      const tag = cowTag(c), key = farmCowKey({ farmId: farm.id, tag }), prev = index.get(key);
-      if (prev && prev.lastDate >= c.last) continue;
-      const round = nextCowRound(c.last, prev?.lastRec, prev?.round);
-      index.set(key, { tag, farm, lastDate: c.last, round });
+      const tag = cowTag(c), key = farmCowKey({ farmId: farm.id, tag });
+      if (!groups.has(key)) groups.set(key, { rows: [], farmId: farm.id, tag });
+      const history = groups.get(key);
+      if (c.last > (history.listDate || history.last?.date || '')) history.listDate = c.last;
     }
   }
-  return latestInseminationCache = index;
+  const cows = [];
+  for (const [key, history] of groups) {
+    const { rows, last, listDate } = history;
+    const { farmId, tag } = last || history;
+    const farm = farms.get(farmId) || { id: farmId, name: last.farm, owner: last.owner };
+    rows.sort(compareCowRecords);
+    if (listDate) rows.push({ date: listDate }); // 연수정이면 기존 회차의 마지막 날만 늘어난다.
+    const services = [];
+    let service;
+    for (const r of rows) {
+      if (!service || dayGap(r.date, service.end) > 1) {
+        const prev = service && { date: service.end, preg: service.result };
+        const round = nextCowRound(r.date, prev, service?.round);
+        service = { date: r.date, round, result: null, key, farmId };
+        services.push(service);
+      }
+      if (r.preg === 'Y' || (r.preg === 'N' && service.result !== 'Y')) service.result = r.preg;
+      service.end = r.date;
+    }
+    const cow = { tag, farm, lastDate: service.end, lastRec: listDate ? undefined : last, round: service.round };
+    cows.push({ cow, services });
+  }
+  return farmCowInseminationsCache = cows;
 }
 function groupCowRecords(all, keyOf = (r) => r.tag) {
   const index = new Map();
@@ -1519,6 +1534,7 @@ function calvingDate(date) {
 }
 const shiftDay = (date, days) => new Date(Date.parse(date) + days * 864e5).toISOString().slice(0, 10);
 const expectedCalvingDay = (lastDate) => shiftDay(lastDate, 290);
+const PRESUMED_PREG_DAYS = 120;
 const BREED_WAIT_DAY = 300;
 const isCowStatusTab = (tab) => tab === 'pregnant' || tab === 'breed-wait';
 function calvingOf(tag, calvings = LS.get('calvings', {})) {
@@ -1544,15 +1560,16 @@ function calvingInseminationDay(row) {
 }
 function cowStatusRows(tab, day = today()) {
   const rows = [], calvings = LS.get('calvings', {}), now = Date.parse(day);
-  for (const cow of latestInseminationIndex().values()) {
+  for (const { cow, services } of farmCowInseminations()) {
     const last = Date.parse(cow.lastDate);
     const since = (now - last) / 864e5;
     const calving = calvingOf(cow.tag, calvings);
     const actual = calving && calving > cow.lastDate ? calving : null;
     const expected = expectedCalvingDay(cow.lastDate);
     if (tab === 'pregnant') {
-      if (since < 120 || since >= BREED_WAIT_DAY || cow.lastRec?.preg === 'N' || actual) continue;
-      rows.push({ ...cow, days: since, expected, overdue: day >= expected, calvingFrom: cow.lastDate, confirmed: cow.lastRec?.preg === 'Y' });
+      const result = services.at(-1).result;
+      if (since < PRESUMED_PREG_DAYS || since >= BREED_WAIT_DAY || result === 'N' || actual) continue;
+      rows.push({ ...cow, days: since, expected, overdue: day >= expected, calvingFrom: cow.lastDate, confirmed: result === 'Y' });
     } else if (cow.lastRec?.preg === 'N' && !actual) {
       // 공태 판정 소 (대표 결정 2026-12-01): 수정대기에 올리고 분만일 기준 +N일.
       // 분만일 = 기록된 분만일(마지막 수정 전) → 없으면 그 앞 임신(Y) 수정일 +290 → 없으면 모름(마지막 수정 후 일수로 정렬)
@@ -1708,7 +1725,7 @@ function renderCowStatusTab(tab) {
   if (id != null) {
     selected = items.find((f) => f.id === id);
     if (!selected) {
-      const farm = FARMS.find((f) => f.id === id) || [...latestInseminationIndex().values()].find((row) => row.farm.id === id)?.farm;
+      const farm = FARMS.find((f) => f.id === id) || farmCowInseminations().find(({ cow }) => cow.farm.id === id)?.cow.farm;
       selected = { name: farm?.name || id, owner: farm?.owner, n: 0 };
     }
     rows = rows.filter((row) => row.farm.id === id);
@@ -1968,48 +1985,28 @@ function cowRounds(groups) {
 }
 // 수태율: 임신으로 끝난 회차의 합을 분모로 삼고, 임신한 발정의 첫 수정일에 집계한다.
 let conceptionFarm = null, conceptionYear = null;
-function conceptionCowIndex() {
-  if (conceptionCowCache) return conceptionCowCache;
-  const groups = groupCowRecords(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date)), farmCowKey);
-  const rounds = farmCowRounds(), cows = [];
-  for (const [key, { rows, last }] of groups) {
-    const services = [];
-    let service;
-    for (const r of rows.sort(compareCowRecords)) {
-      if (!service || dayGap(r.date, service.end) > 1) {
-        service = { date: r.date, time: Date.parse(r.date), round: rounds.get(r.id), result: null, key, farmId: r.farmId };
-        services.push(service);
-      }
-      if (r.preg === 'Y' || (r.preg === 'N' && service.result !== 'Y')) service.result = r.preg;
-      service.end = r.date;
-    }
-    cows.push({ last, services });
-  }
-  return conceptionCowCache = cows;
-}
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
   if (service.result === 'N' || (next && dayGap(next.date, service.end) <= 200)) return 'open';
-  if (next || now - service.time >= 120 * 864e5) return 'presumed';
+  if (next || now - Date.parse(service.end) >= PRESUMED_PREG_DAYS * 864e5) return 'presumed';
   return 'pending';
 }
 function conceptionYearServices(services, year, now) {
   const conceptions = [];
-  let excluded = 0, pending = 0, conceived = false;
-  // 뒤에서부터 보면 같은 주기의 앞 수정이 올해 임신으로 이어졌는지 알 수 있다.
+  let excluded = 0, conceived = false;
+  // 연도에 관계없이 같은 주기의 마지막 수정부터 임신 여부를 거슬러 적용한다.
   for (let i = services.length - 1; i >= 0; i--) {
     const service = services[i];
+    const outcome = conceptionOutcome(service, services[i + 1], now);
+    const isConception = outcome === 'confirmed' || outcome === 'presumed';
+    if (isConception) conceived = true;
     if (service.date.startsWith(year)) {
-      const outcome = conceptionOutcome(service, services[i + 1], now);
-      if (outcome === 'confirmed' || outcome === 'presumed') {
-        conceptions.push({ ...service, outcome });
-        conceived = true;
-      } else if (outcome === 'pending') pending++;
+      if (isConception) conceptions.push({ ...service, outcome });
       else if (!conceived) excluded++;
     }
     if (service.round === 1) conceived = false;
   }
-  return { conceptions, excluded, pending };
+  return { conceptions, excluded };
 }
 function conceptionStats(conceptions, includePresumed) {
   const counts = { confirmed: 0, presumed: 0 };
@@ -2036,8 +2033,8 @@ function conceptionCard(title, stats) {
 }
 function conceptionMonth(services, index) {
   const a = conceptionStats(services, true), b = conceptionStats(services, false);
-  const month = `${index + 1}월`, rateA = a.rate == null ? '—' : `${Math.round(a.rate)}%`;
-  const rateB = b.rate == null ? '—' : `${Math.round(b.rate)}%`;
+  const month = `${index + 1}월`, rateA = a.rate == null ? '—' : `${a.rate.toFixed(1).replace(/\.0$/, '')}%`;
+  const rateB = b.rate == null ? '—' : `${b.rate.toFixed(1).replace(/\.0$/, '')}%`;
   const label = `${month}, A ${rateA} (회차 합 ${a.rounds}회), B ${rateB} (회차 합 ${b.rounds}회)`;
   return `<div role="img" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="conception-value">${esc(rateA)}</div><div class="conception-plot">
@@ -2046,7 +2043,7 @@ function conceptionMonth(services, index) {
     </div><div class="conception-month">${esc(month)}</div>${a.rounds ? `<div class="conception-n">n${esc(a.rounds)}</div>` : ''}</div>`;
 }
 function renderConception() {
-  const day = today(), now = Date.parse(day), currentYear = day.slice(0, 4), cows = conceptionCowIndex();
+  const day = today(), now = Date.parse(day), currentYear = day.slice(0, 4), cows = farmCowInseminations();
   const years = new Set([currentYear]);
   for (const { services } of cows) for (const s of services) years.add(s.date.slice(0, 4));
   const year = years.has(conceptionYear) ? conceptionYear : currentYear;
@@ -2055,19 +2052,15 @@ function renderConception() {
 
   const farms = new Map(), farmList = new Map(FARMS.map((f) => [f.id, f]));
   const months = Array.from({ length: 12 }, () => []);
-  let excluded = 0, pending = 0;
-  for (const { last, services } of cows) {
-    const id = last.farmId;
-    if (!farms.has(id)) {
-      const listed = farmList.get(id);
-      farms.set(id, { id, name: listed?.name || last.farm, owner: listed?.owner || last.owner, n: 0 });
-    }
+  let excluded = 0;
+  for (const { cow, services } of cows) {
+    const { id, name, owner } = cow.farm;
+    if (!farms.has(id)) farms.set(id, { id, name, owner, n: 0 });
     if (!services.some((s) => s.date.startsWith(year))) continue;
     farms.get(id).n++;
     if (conceptionFarm != null && id !== conceptionFarm) continue;
     const period = conceptionYearServices(services, year, now);
     excluded += period.excluded;
-    pending += period.pending;
     for (const s of period.conceptions) {
       months[Number(s.date.slice(5, 7)) - 1].push(s);
     }
@@ -2078,10 +2071,9 @@ function renderConception() {
 
   const conceptions = months.flat(), a = conceptionStats(conceptions, true), b = conceptionStats(conceptions, false);
   $('conceptionCards').innerHTML = conceptionCard('추정+확정 기반', a) + conceptionCard('확정 기반', b);
-  $('conceptionExcluded').innerHTML = `임신 안 된 소의 수정 ${esc(excluded)}회(현재 진행 중·공태로 끝난 회차)는 이 계산에서 빠짐`;
+  $('conceptionExcluded').textContent = `이 해의 수정 중 임신으로 이어지지 않은(공태로 끝났거나 아직 진행 중인) 수정 ${excluded}회는 빠짐`;
   $('conceptionChart').innerHTML = '<div aria-hidden="true"><div class="conception-value"></div><div class="conception-axis"><span>100%</span><span>50%</span><span>0%</span></div></div>'
     + months.map(conceptionMonth).join('');
-  $('conceptionPending').innerHTML = `판정 전 ${esc(pending)}회(120일 미만)는 빠짐`;
 }
 $('conceptionYears').addEventListener('click', (e) => {
   const button = e.target.closest('button[data-year]');
