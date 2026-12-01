@@ -165,7 +165,7 @@
   .schedule-date { font-size:17px; margin:8px 2px 4px; font-weight:700; }
   .schedule-nav { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
   .schedule-nav > * { min-width:0; }
-  .schedule-nav button { width:100%; min-height:44px; padding:6px 4px; font-size:16px; }
+  .schedule-nav button { width:100%; min-height:34px; padding:3px 4px; font-size:15px; }
   .schedule-nav button[aria-pressed="true"], .schedule-actions button[aria-pressed="true"] { background:var(--g); color:#fff; border-color:var(--g); font-weight:700; }
   #scheduleCalendar { width:100%; max-width:560px; max-height:90dvh; margin:auto auto 0; padding:0; border:0; border-radius:16px 16px 0 0; color:var(--tx); overscroll-behavior:contain; }
   #scheduleCalendar::backdrop { background:rgba(0,0,0,.45); }
@@ -188,13 +188,15 @@
   #calendarPreview li > span:first-child { flex:none; }
   #calendarPreview li > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #calendarApply { width:100%; min-height:44px; margin-top:6px; padding:4px; font-size:16px; }
-  #scheduleToggle { width:100%; min-height:44px; margin-top:6px; padding:6px; font-size:16px; }
-  #scheduleForm { padding:8px 10px; margin:6px 0 0; }
+  #scheduleToggle { width:100%; min-height:30px; margin-top:4px; padding:2px 6px; font-size:15px; }
+  #scheduleForm { padding:5px 10px 8px; margin:4px 0 0; }
   #scheduleForm .lbl { margin-bottom:3px; }
   #scheduleForm input { padding:8px 10px; font-size:16px; }
-  #scheduleForm .seg button, #scheduleForm .chip { min-height:36px; padding:6px 10px; }
+  #scheduleHalf { margin:0 0 3px; }
+  #scheduleHalf button { min-height:28px; padding:2px 4px; font-size:15px; }
+  #scheduleForm .chip { min-height:36px; padding:6px 10px; }
   #scheduleForm .btn1 { min-height:44px; }
-  #scheduleFormDate { margin:0; font-weight:700; color:var(--g); }
+  #scheduleFormDate { margin:0 0 3px; font-weight:700; color:var(--g); }
   #scheduleSuggestions:empty { display:none; }
   .schedule-hint { font-size:13px; margin:6px 2px 0; }
   .schedule-sec { display:inline-block; margin:6px 2px 2px; padding:2px 8px; border-radius:12px; background:var(--g); color:#fff; font-size:13px; font-weight:700; }
@@ -246,6 +248,7 @@
   .conception-value { height:17px; font-size:9px; letter-spacing:-0.15px; font-weight:700; }
   .conception-n { color:#505b52; font-size:9px; overflow-wrap:anywhere; }
   .conception-note { padding:0 2px; color:#505b52; font-size:13px; line-height:1.55; }
+  #conceptionExcluded { margin:0 0 10px; color:var(--mut); }
 </style>
 </head>
 <body>
@@ -361,6 +364,7 @@
   <div class="dd status-farm" id="conceptionFarmField"></div>
   <div class="chips" id="conceptionYears" role="group" aria-label="수정 연도"></div>
   <div id="conceptionCards" aria-live="polite"></div>
+  <p class="conception-note" id="conceptionExcluded"></p>
   <div class="card conception-chart">
     <h2 id="conceptionChartTitle">월별 수태율</h2>
     <div class="conception-legend"><span>A 추정+확정</span><span>B 확정</span></div>
@@ -368,10 +372,10 @@
   </div>
   <div class="conception-note">
     <strong>계산 방법</strong>
-    <div>가져온 기록도 포함해, 같은 농가·개체의 이틀 연속(다음 날) 수정만 한 회로 묶고(2일 이상 간격은 따로 셈: 앞은 공태) 첫 수정일에 집계합니다.</div>
-    <div>임신 기록이 있으면 확정임신, 그 외 공태 기록이 있거나 200일 안(200일째 포함)에 다시 수정했으면 공태입니다.</div>
-    <div>결과가 없고 201일 이후 재수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다.</div>
-    <div>수태율은 임신 ÷ 수정, 수태당 수정횟수는 수정 ÷ 임신입니다. A는 확정·추정·공태, B는 확정·공태를 셉니다.</div>
+    <div>같은 농가·개체의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 집계합니다. 2일 이상 간격이면 따로 셉니다.</div>
+    <div>임신 기록이 있으면 확정임신입니다. 임신 기록이 없고 공태 기록이 있거나 마지막 수정일부터 200일 안에 다시 수정했으면 공태입니다.</div>
+    <div>결과가 없고 마지막 수정일에서 200일 넘게 지나 다시 수정했거나, 재수정 없이 첫 수정일부터 120일 이상 지났으면 추정임신입니다.</div>
+    <div>임신한 소의 회차를 모두 더해 임신 수로 나누면 수태당 수정횟수입니다. 수태율은 임신 수를 회차 합으로 나눈 비율입니다. 확정 기반은 감정으로 임신을 확인한 경우만 셉니다.</div>
     <div id="conceptionPending"></div>
   </div>
 </section>
@@ -456,11 +460,11 @@
   <input type="hidden" id="scheduleDate">
   <button class="btn2" id="scheduleToggle" type="button" aria-expanded="false">+ 일정추가</button>
   <form class="card hide" id="scheduleForm">
-    <p class="mut" id="scheduleFormDate"></p>
-    <div class="seg" id="scheduleHalf" style="margin:8px 0" aria-label="오전 또는 오후">
+    <div class="seg" id="scheduleHalf" aria-label="오전 또는 오후">
       <button type="button" data-half="am" class="on" aria-pressed="true">오전</button>
       <button type="button" data-half="pm" aria-pressed="false">오후</button>
     </div>
+    <p class="mut" id="scheduleFormDate"></p>
     <label class="lbl" for="scheduleText">세부내용</label>
     <input id="scheduleText" placeholder="농가명, 개체번호, 점심 약속 등" required autocomplete="off">
     <div class="chips" id="scheduleSuggestions"></div>
@@ -586,7 +590,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v26'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v27'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1943,7 +1947,7 @@ const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
 const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''));
 function nextCowRound(date, prev, round) {
   if (!prev) return 1;
-  const gap = Math.round((new Date(date) - new Date(prev.date)) / 864e5);
+  const gap = dayGap(date, prev.date);
   if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
   if (prev.preg === 'Y' || gap > 200) return 1;
   return round + 1;
@@ -1955,31 +1959,29 @@ function cowRounds(groups) {
     let n = 0, prev = null;
     for (const r of rs) {
       n = nextCowRound(r.date, prev, n);
-      out.set(r.id, n); prev = r;
+      out.set(r.id, n);
+      // 같은 발정 중 앞 기록에 남긴 임신 확인도 다음 회차를 초기화한다.
+      prev = prev?.preg === 'Y' && dayGap(r.date, prev.date) <= 1 ? { date: r.date, preg: 'Y' } : r;
     }
   }
   return out;
 }
-// 수태율: 삭제 및 가져오기는 records() 기준. 농가·개체별로 연속 수정 간격이 1일(다음 날)이면 첫 수정일의 한 회로 묶는다 (2026-12-01 대표 결정).
-// 회차 내 Y가 있으면 확정임신, 그 외 N 또는 첫 수정 후 200일 전 재수정은 공태.
-// 결과 없이 200일째 이후 재수정했거나 재수정 없이 120일 이상 지났으면 추정임신, 나머지는 판정 전으로 제외.
-// A는 확정·추정·공태, B는 확정·공태로 집계. 수태율은 임신/수정, 수태당 수정횟수는 수정/임신.
+// 수태율: 임신으로 끝난 회차의 합을 분모로 삼고, 임신한 발정의 첫 수정일에 집계한다.
 let conceptionFarm = null, conceptionYear = null;
 function conceptionCowIndex() {
   if (conceptionCowCache) return conceptionCowCache;
   const groups = groupCowRecords(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date)), farmCowKey);
-  const cows = [];
+  const rounds = farmCowRounds(), cows = [];
   for (const [key, { rows, last }] of groups) {
     const services = [];
-    let previousTime, service;
+    let service;
     for (const r of rows.sort(compareCowRecords)) {
-      const time = Date.parse(r.date);
-      if (!service || time - previousTime > 1 * 864e5) {
-        service = { date: r.date, time, result: null, key, farmId: r.farmId };
+      if (!service || dayGap(r.date, service.end) > 1) {
+        service = { date: r.date, time: Date.parse(r.date), round: rounds.get(r.id), result: null, key, farmId: r.farmId };
         services.push(service);
       }
       if (r.preg === 'Y' || (r.preg === 'N' && service.result !== 'Y')) service.result = r.preg;
-      previousTime = time;
+      service.end = r.date;
     }
     cows.push({ last, services });
   }
@@ -1987,42 +1989,61 @@ function conceptionCowIndex() {
 }
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
-  if (service.result === 'N' || (next && next.time - service.time <= 200 * 864e5)) return 'open';
+  if (service.result === 'N' || (next && dayGap(next.date, service.end) <= 200)) return 'open';
   if (next || now - service.time >= 120 * 864e5) return 'presumed';
   return 'pending';
 }
-function conceptionStats(services, includePresumed) {
-  const counts = { confirmed: 0, presumed: 0, open: 0, pending: 0 };
+function conceptionYearServices(services, year, now) {
+  const conceptions = [];
+  let excluded = 0, pending = 0, conceived = false;
+  // 뒤에서부터 보면 같은 주기의 앞 수정이 올해 임신으로 이어졌는지 알 수 있다.
+  for (let i = services.length - 1; i >= 0; i--) {
+    const service = services[i];
+    if (service.date.startsWith(year)) {
+      const outcome = conceptionOutcome(service, services[i + 1], now);
+      if (outcome === 'confirmed' || outcome === 'presumed') {
+        conceptions.push({ ...service, outcome });
+        conceived = true;
+      } else if (outcome === 'pending') pending++;
+      else if (!conceived) excluded++;
+    }
+    if (service.round === 1) conceived = false;
+  }
+  return { conceptions, excluded, pending };
+}
+function conceptionStats(conceptions, includePresumed) {
+  const counts = { confirmed: 0, presumed: 0 };
   const farms = new Set(), cows = new Set();
-  for (const { outcome, farmId, key } of services) {
+  let rounds = 0;
+  for (const { outcome, farmId, key, round } of conceptions) {
     if (outcome === 'presumed' && !includePresumed) continue;
     counts[outcome]++;
-    if (outcome === 'pending') continue;
+    rounds += round;
     farms.add(farmId);
     cows.add(key);
   }
-  const pregnancies = counts.confirmed + counts.presumed, total = pregnancies + counts.open;
-  return { ...counts, pregnancies, total, farms: farms.size, cows: cows.size, rate: total ? pregnancies / total * 100 : null };
+  const pregnancies = counts.confirmed + counts.presumed;
+  return { ...counts, pregnancies, rounds, farms: farms.size, cows: cows.size,
+    attempts: pregnancies ? rounds / pregnancies : null, rate: rounds ? pregnancies / rounds * 100 : null };
 }
 function conceptionCard(title, stats) {
   const rate = stats.rate == null ? '—' : `${stats.rate.toFixed(1)}%`;
-  const attempts = stats.pregnancies ? `${(stats.total / stats.pregnancies).toFixed(1)}회` : '—';
-  const farms = stats.farms; // 분모에 실제 들어간 농가만
+  const attempts = stats.attempts == null ? '—' : `${stats.attempts.toFixed(2).replace(/0$/, '')}회`;
   return `<div class="card conception-card"><h2>${esc(title)}</h2>
     <div class="conception-rate"><span>수태율</span> ${esc(rate)}</div>
     <div>수태당 수정횟수 <strong>${esc(attempts)}</strong></div>
-    <p class="conception-counts">수정 ${esc(stats.total)}회 · 임신 ${esc(stats.pregnancies)}회(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 공태 ${esc(stats.open)} · 농가 ${esc(farms)}곳 · 소 ${esc(stats.cows)}두</p></div>`;
+    <p class="conception-counts">임신 ${esc(stats.pregnancies)}회(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 회차 합 ${esc(stats.rounds)}회 · 농가 ${esc(stats.farms)}곳 · 소 ${esc(stats.cows)}두</p></div>`;
 }
 function conceptionMonth(services, index) {
   const a = conceptionStats(services, true), b = conceptionStats(services, false);
   const month = `${index + 1}월`, rateA = a.rate == null ? '—' : `${Math.round(a.rate)}%`;
   const rateB = b.rate == null ? '—' : `${Math.round(b.rate)}%`;
-  const label = `${month}, A ${rateA} (${a.total}회), B ${rateB} (${b.total}회)`;
+  const label = `${month}, A ${rateA} (회차 합 ${a.rounds}회), B ${rateB} (회차 합 ${b.rounds}회)`;
   return `<div role="img" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="conception-value">${esc(rateA)}</div><div class="conception-plot">
       ${a.rate == null ? '' : `<div class="conception-bar" style="--a:${esc(a.rate)}%"></div>`}
       ${b.rate == null ? '' : `<div class="conception-marker" style="--b:${esc(b.rate)}%"></div>`}
-    </div><div class="conception-month">${esc(month)}</div>${a.total ? `<div class="conception-n">n${esc(a.total)}</div>` : ''}</div>`;
+    </div><div class="conception-month">${esc(month)}</div>${a.rounds ? `<div class="conception-n">n${esc(a.rounds)}</div>` : ''}</div>`;
 }
 function renderConception() {
   const day = today(), now = Date.parse(day), currentYear = day.slice(0, 4), cows = conceptionCowIndex();
@@ -2034,31 +2055,33 @@ function renderConception() {
 
   const farms = new Map(), farmList = new Map(FARMS.map((f) => [f.id, f]));
   const months = Array.from({ length: 12 }, () => []);
+  let excluded = 0, pending = 0;
   for (const { last, services } of cows) {
     const id = last.farmId;
     if (!farms.has(id)) {
       const listed = farmList.get(id);
       farms.set(id, { id, name: listed?.name || last.farm, owner: listed?.owner || last.owner, n: 0 });
     }
-    let hasService = false;
-    for (const [i, s] of services.entries()) {
-      if (!s.date.startsWith(year)) continue;
-      hasService = true;
-      if (conceptionFarm != null && id !== conceptionFarm) continue;
-      const month = Number(s.date.slice(5, 7)) - 1;
-      months[month].push({ ...s, outcome: conceptionOutcome(s, services[i + 1], now) });
+    if (!services.some((s) => s.date.startsWith(year))) continue;
+    farms.get(id).n++;
+    if (conceptionFarm != null && id !== conceptionFarm) continue;
+    const period = conceptionYearServices(services, year, now);
+    excluded += period.excluded;
+    pending += period.pending;
+    for (const s of period.conceptions) {
+      months[Number(s.date.slice(5, 7)) - 1].push(s);
     }
-    if (hasService) farms.get(id).n++;
   }
   const listed = farmList.get(conceptionFarm);
   const selected = conceptionFarm == null ? null : farms.get(conceptionFarm) || { name: listed?.name || conceptionFarm, owner: listed?.owner, n: 0 };
   statusFarmPickers.conception.update([...farms.values()], selected);
 
-  const services = months.flat(), a = conceptionStats(services, true), b = conceptionStats(services, false);
+  const conceptions = months.flat(), a = conceptionStats(conceptions, true), b = conceptionStats(conceptions, false);
   $('conceptionCards').innerHTML = conceptionCard('추정+확정 기반', a) + conceptionCard('확정 기반', b);
+  $('conceptionExcluded').innerHTML = `임신 안 된 소의 수정 ${esc(excluded)}회(현재 진행 중·공태로 끝난 회차)는 이 계산에서 빠짐`;
   $('conceptionChart').innerHTML = '<div aria-hidden="true"><div class="conception-value"></div><div class="conception-axis"><span>100%</span><span>50%</span><span>0%</span></div></div>'
     + months.map(conceptionMonth).join('');
-  $('conceptionPending').innerHTML = `판정 전 ${esc(a.pending)}회(120일 미만)는 빠짐`;
+  $('conceptionPending').innerHTML = `판정 전 ${esc(pending)}회(120일 미만)는 빠짐`;
 }
 $('conceptionYears').addEventListener('click', (e) => {
   const button = e.target.closest('button[data-year]');
@@ -2364,7 +2387,7 @@ $('scheduleCalendar').onclick = (e) => { if (e.target === e.currentTarget) e.cur
 function setScheduleForm(open, focus = true) {
   $('scheduleForm').classList.toggle('hide', !open); $('scheduleToggle').setAttribute('aria-expanded', String(open));
   $('scheduleToggle').textContent = open ? '− 접기' : '+ 일정추가';
-  if (open) { renderScheduleSuggestions(); if (focus) $('scheduleText').focus(); }
+  if (open) { renderScheduleSuggestions(); if (focus) $('scheduleText').focus({ preventScroll: true }); }
 }
 function renderScheduleSuggestions() {
   const q = $('scheduleText').value.trimStart().split(/\s+/)[0];
@@ -2578,7 +2601,8 @@ function liftTo(el, whole) {
     if (document.hidden || !el.contains(document.activeElement) || !el.offsetParent) return;
     const vv = window.visualViewport;
     if (vv && vv.scale > 1.05) return; // 손가락으로 확대한 상태에서는 건드리지 않음
-    const vh = vv ? vv.height : innerHeight, r = el.getBoundingClientRect(), top = 60;
+    const vh = vv ? vv.height : innerHeight, r = el.getBoundingClientRect();
+    const top = Math.max(60, document.querySelector('header').offsetHeight + 8);
     if (whole || r.bottom > vh - 8 || r.top < top) scrollBy(0, r.top - top);
   }, 350);
 }
@@ -2588,6 +2612,12 @@ if (window.visualViewport) {
 }
 $('memo').addEventListener('focus', () => liftTo($('memo')));
 $('cowQ').addEventListener('focus', () => liftTo($('cowQ').closest('.card'), true));
+function liftScheduleText() {
+  const input = $('scheduleText');
+  if (document.activeElement === input) liftTo(input, true);
+}
+$('scheduleText').addEventListener('focus', liftScheduleText);
+window.visualViewport?.addEventListener('resize', liftScheduleText);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && (initDate() || curTab === 'input' || curTab === 'preg-log' || curTab === 'conception' || isCowStatusTab(curTab))) renderTab(curTab);
   saveDraft();
