@@ -248,6 +248,15 @@
   .conception-value { height:17px; font-size:9px; letter-spacing:-0.15px; font-weight:700; }
   .conception-n { color:#505b52; font-size:9px; overflow-wrap:anywhere; }
   .conception-note { padding:0 2px; color:#505b52; font-size:13px; line-height:1.55; }
+  .conception-sum { margin:0 0 10px; font-size:15px; font-weight:700; }
+  .conception-back { min-height:48px; margin-bottom:8px; padding:0 14px; border:1px solid var(--g); border-radius:10px; background:#fff; color:var(--g); font-size:16px; font-weight:700; }
+  .conception-farm { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:64px; margin-bottom:8px; padding:8px 12px; text-align:left; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--tx); }
+  .conception-farm .cf-main { min-width:0; flex:1; }
+  .conception-farm .cf-name { display:block; font-size:17px; font-weight:700; overflow-wrap:anywhere; }
+  .conception-farm .cf-sub { display:block; margin-top:2px; font-size:12px; color:var(--mut); }
+  .conception-farm .cf-rate { flex:none; text-align:right; }
+  .conception-farm .cf-rate b { display:block; font-size:22px; color:var(--g); }
+  .conception-farm .cf-rate small { font-size:14px; color:#505b52; }
   #conceptionExcluded { margin:0 0 10px; color:var(--mut); }
 </style>
 </head>
@@ -363,12 +372,19 @@
 <section id="tab-conception" class="hide" aria-label="수태율">
   <div class="dd status-farm" id="conceptionFarmField"></div>
   <div class="chips" id="conceptionYears" role="group" aria-label="수정 연도"></div>
+  <div id="conceptionListView" class="hide">
+    <p class="conception-sum" id="conceptionSum"></p>
+    <div id="conceptionList"></div>
+  </div>
+  <div id="conceptionDetail">
+  <button type="button" class="conception-back" id="conceptionBack">← 농가 목록</button>
   <div id="conceptionCards" aria-live="polite"></div>
   <p class="conception-note" id="conceptionExcluded"></p>
   <div class="card conception-chart">
     <h2 id="conceptionChartTitle">월별 수태율</h2>
     <div class="conception-legend"><span>A 추정+확정</span><span>B 확정</span></div>
     <div class="conception-grid" id="conceptionChart" role="group" aria-labelledby="conceptionChartTitle"></div>
+  </div>
   </div>
   <div class="conception-note">
     <strong>계산 방법</strong>
@@ -589,7 +605,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v28'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v29'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1037,6 +1053,7 @@ function selectFarm(f, auto = false) {
     $('cowQ').value = ''; $('cowNine').value = '';
   }
   st.farm = f; st.farmAuto = auto; st.farmSearch = false;
+  setSharedFarm(f.id);
   $('farmQ').value = ''; renderFarms();
   if (changed || !st.batch.length) resetFarmPrice();
   renderFarmSelection(); renderCows(); checkDup();
@@ -1625,22 +1642,33 @@ let pregFarm = null;
 let pregLogFarm = null, pregLogDays = 7;
 const cowStatusFarms = { pregnant: null, 'breed-wait': null };
 const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정', conception: '수태율' };
+// 입력·감정대기·임신·수정대기 탭이 같은 농가를 함께 쓴다 (id가 null이면 세 목록 탭만 전체 농가)
+function setSharedFarm(id) {
+  if (pregFarm !== id) $('presumedSearch').value = '';
+  pregFarm = id; cowStatusFarms.pregnant = id; cowStatusFarms['breed-wait'] = id;
+}
+// 목록 탭에서 고른 농가를 입력 탭에도 반영 (입력 중인 소가 있으면 그대로 둠)
+function shareFarmToInput(id) {
+  if (id == null || st.farm?.id === id) return;
+  const f = FARMS.find((x) => x.id === id);
+  if (!f) return;
+  if (st.batch.length || (pendingDraft && pendingDraft.farmId !== id)) { toast('입력 중인 소가 있어 입력 탭 농가는 그대로 둡니다'); return; }
+  if (pendingDraft && restorePendingDraft()) return;
+  selectFarm(f);
+}
 function pickStatusFarm(tab, id) {
   if (tab === 'conception') {
     conceptionFarm = id;
     renderConception();
     return;
   }
-  if (tab === 'preg') {
-    if (pregFarm !== id) $('presumedSearch').value = '';
-    pregFarm = id;
-    renderPregTab();
-  } else if (tab === 'preg-log') {
+  if (tab === 'preg-log') {
     pregLogFarm = id;
     renderPregLog();
   } else {
-    cowStatusFarms[tab] = id;
-    renderCowStatusTab(tab);
+    setSharedFarm(id);
+    shareFarmToInput(id);
+    if (tab === 'preg') renderPregTab(); else renderCowStatusTab(tab);
   }
   saveDraft();
   scrollTo(0, 0);
@@ -1668,9 +1696,9 @@ function statusFarmPicker(tab, label) {
   };
   const renderSearch = () => {
     const q = input.value.trim().replace(/\s/g, '');
-    list.classList.toggle('hide', !q);
-    if (!q) { list.textContent = ''; return; }
-    const matches = farmMatches(q, items).slice(0, 8);
+    const matches = q ? farmMatches(q, items).slice(0, 8) : items.slice(0, 8);
+    list.classList.toggle('hide', !matches.length);
+    if (!matches.length && !q) { list.textContent = ''; return; }
     list.innerHTML = matches.length ? matches.map((item) => `<button type="button" data-id="${esc(item.id)}"><span>${esc(fl(item.name, item.owner))}${item.s < 1.5 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${esc(count(item))}</small></button>`).join('')
       : '<div class="head">맞는 농가가 없습니다</div>';
   };
@@ -1688,10 +1716,12 @@ function statusFarmPicker(tab, label) {
     close();
     if (selected) selectedButton.focus();
   });
-  selectedButton.addEventListener('click', () => {
+  selectedButton.addEventListener('click', (e) => {
+    e.stopPropagation(); // 안쪽 글자(strong)를 누르면 다시 그려지며 '바깥 누름'으로 오인되어 바로 닫히던 것 방지
     searching = true;
     input.value = '';
     renderSelection();
+    renderSearch();
     input.focus();
   });
   clearButton.addEventListener('click', () => { close(); pickStatusFarm(tab, null); });
@@ -2051,15 +2081,19 @@ function renderConception() {
     `<button type="button" class="chip${esc(y === year ? ' on' : '')}" data-year="${esc(y)}" aria-pressed="${esc(y === year)}">${esc(y)}년</button>`).join('');
 
   const farms = new Map(), farmList = new Map(FARMS.map((f) => [f.id, f]));
-  const months = Array.from({ length: 12 }, () => []);
+  const months = Array.from({ length: 12 }, () => []), byFarm = new Map();
   let excluded = 0;
   for (const { cow, services } of cows) {
     const { id, name, owner } = cow.farm;
     if (!farms.has(id)) farms.set(id, { id, name, owner, n: 0 });
     if (!services.some((s) => s.date.startsWith(year))) continue;
     farms.get(id).n++;
-    if (conceptionFarm != null && id !== conceptionFarm) continue;
     const period = conceptionYearServices(services, year, now);
+    if (conceptionFarm == null) {
+      if (!byFarm.has(id)) byFarm.set(id, []);
+      byFarm.get(id).push(...period.conceptions);
+    }
+    if (conceptionFarm != null && id !== conceptionFarm) continue;
     excluded += period.excluded;
     for (const s of period.conceptions) {
       months[Number(s.date.slice(5, 7)) - 1].push(s);
@@ -2068,6 +2102,9 @@ function renderConception() {
   const listed = farmList.get(conceptionFarm);
   const selected = conceptionFarm == null ? null : farms.get(conceptionFarm) || { name: listed?.name || conceptionFarm, owner: listed?.owner, n: 0 };
   statusFarmPickers.conception.update([...farms.values()], selected);
+  $('conceptionListView').classList.toggle('hide', conceptionFarm != null);
+  $('conceptionDetail').classList.toggle('hide', conceptionFarm == null);
+  if (conceptionFarm == null) { renderConceptionList(farms, byFarm); return; }
 
   const conceptions = months.flat(), a = conceptionStats(conceptions, true), b = conceptionStats(conceptions, false);
   $('conceptionCards').innerHTML = conceptionCard('추정+확정 기반', a) + conceptionCard('확정 기반', b);
@@ -2075,6 +2112,28 @@ function renderConception() {
   $('conceptionChart').innerHTML = '<div aria-hidden="true"><div class="conception-value"></div><div class="conception-axis"><span>100%</span><span>50%</span><span>0%</span></div></div>'
     + months.map(conceptionMonth).join('');
 }
+// 농가를 고르지 않았을 때: 수태율 높은 순 농가 목록 (계산은 conceptionStats 그대로)
+function renderConceptionList(farms, byFarm) {
+  const pct = (v) => (v == null ? '—' : `${v.toFixed(1)}%`);
+  const att = (v) => (v == null ? '—' : `${v.toFixed(2).replace(/0$/, '')}회`);
+  const all = [...byFarm.values()].flat(), sa = conceptionStats(all, true), sb = conceptionStats(all, false);
+  $('conceptionSum').textContent = `전체 A ${pct(sa.rate)} · B ${pct(sb.rate)} · 수태당 ${att(sa.attempts)}`;
+  const rows = [...byFarm].map(([id, list]) => ({ farm: farms.get(id), a: conceptionStats(list, true), b: conceptionStats(list, false) }))
+    .filter((r) => r.farm && r.a.pregnancies > 0)
+    .sort((x, y) => (y.a.rate - x.a.rate) || (y.a.pregnancies - x.a.pregnancies));
+  $('conceptionList').innerHTML = rows.map(({ farm, a, b }) => `<button type="button" class="conception-farm" data-id="${esc(farm.id)}">
+    <span class="cf-main"><span class="cf-name">${esc(fl(farm.name, farm.owner))}</span>
+    <span class="cf-sub">임신 ${esc(a.pregnancies)} (확정 ${esc(a.confirmed)}) · 회차 ${esc(a.rounds)} · 수태당 ${esc(att(a.attempts))}</span></span>
+    <span class="cf-rate"><b>A ${esc(pct(a.rate))}</b><small>B ${esc(pct(b.rate))}</small></span></button>`).join('')
+    || '<div class="conception-note">이 해에 집계된 임신이 있는 농가가 없습니다</div>';
+  conceptionListIds = new Map(rows.map(({ farm }) => [String(farm.id), farm.id]));
+}
+let conceptionListIds = new Map();
+$('conceptionList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-id]');
+  if (b && conceptionListIds.has(b.dataset.id)) pickStatusFarm('conception', conceptionListIds.get(b.dataset.id));
+});
+$('conceptionBack').addEventListener('click', () => { conceptionFarm = null; renderConception(); scrollTo(0, 0); });
 $('conceptionYears').addEventListener('click', (e) => {
   const button = e.target.closest('button[data-year]');
   if (!button || button.dataset.year === conceptionYear) return;
@@ -2505,7 +2564,7 @@ function saveDraft() {
   LS.set('draft', {
     t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, ...farmFields, memo: $('memo').value,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
-    tab: curTab, pregFarm, pregnantFarm: cowStatusFarms.pregnant, breedWaitFarm: cowStatusFarms['breed-wait'], unpaidFarm,
+    tab: curTab, sharedFarm: pregFarm, pregFarm, pregnantFarm: cowStatusFarms.pregnant, breedWaitFarm: cowStatusFarms['breed-wait'], unpaidFarm,
     listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
     tabScroll, scheduleDate: $('scheduleDate').value, scheduleHalf, scheduleText: $('scheduleText').value,
   });
@@ -2573,9 +2632,12 @@ function restoreDraft() {
     restoreDraftPrice(d);
     $('memo').value = d.memo || '';
     // 화면이 꺼지기 전 보고 있던 탭·농가·스크롤 위치로 그대로 되돌림
-    pregFarm = d.pregFarm ?? null;
-    cowStatusFarms.pregnant = d.pregnantFarm ?? null;
-    cowStatusFarms['breed-wait'] = d.breedWaitFarm ?? null;
+    if (Object.hasOwn(d, 'sharedFarm')) setSharedFarm(d.sharedFarm ?? null);
+    else { // 옛 초안: 탭마다 따로 저장된 농가
+      pregFarm = d.pregFarm ?? null;
+      cowStatusFarms.pregnant = d.pregnantFarm ?? null;
+      cowStatusFarms['breed-wait'] = d.breedWaitFarm ?? null;
+    }
     if (d.unpaidFarm) unpaidFarm = d.unpaidFarm;
     if (d.tabScroll) Object.assign(tabScroll, d.tabScroll);
     $('scheduleText').value = d.scheduleText || ''; setScheduleHalf(d.scheduleHalf); setScheduleForm(!!d.scheduleText, false);
