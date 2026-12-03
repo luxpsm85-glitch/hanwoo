@@ -455,6 +455,8 @@
     <input id="depUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="lbl" style="margin-top:10px"><span>중계 비밀 코드 (TOKEN)</span></div>
     <input id="depToken" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="lbl" style="margin-top:10px"><span>앱 전용 코드 (APPKEY)</span></div>
+    <input id="depKey" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="row" style="margin-top:8px"><button class="btn2" id="depTest">연결 확인</button></div>
     <div class="mut" id="depMsg" style="margin-top:6px">이 폰에만 저장됩니다. 비어 있으면 입금 기능은 꺼져 있습니다.</div>
   </div>
@@ -2248,6 +2250,7 @@ $('payOk').addEventListener('click', () => {
 function undoPay(id) {
   const r = records().find((x) => x.id === id);
   const who = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
+  if (Array.isArray(r.pays) && r.pays.length && r.pays[r.pays.length - 1].dep) return toast('계좌 입금으로 받은 수금은 미수 탭의 "최근 입금 수금"에서 되돌리세요');
   let next;
   if (Array.isArray(r.pays) && r.pays.length) {
     // 이력이 있으면 마지막으로 누른 수금 한 번(같은 시각의 받은 돈·할인)만 되돌림
@@ -2266,11 +2269,13 @@ function undoPay(id) {
 
 // ---------- 입금 확인 (농협 입금 문자 → 수금) ----------
 // 시트(문자 중계)가 입금 문자를 '확인필요'로 모아 두면 앱이 받아 와서 오래된 미수부터 갚는다.
-// 딱 맞는 입금(농가가 하나로 정해지고, 오래된 미수 몇 건의 합과 정확히 같음)은 자동 수금, 나머지는 사람이 확인.
-// 주소·비밀 코드는 설정에서 이 폰에만 저장 (코드에 없음).
-const depCfg = () => ({ url: String(LS.get('depUrl', '') || '').trim(), token: String(LS.get('depToken', '') || '').trim() });
-const depState = () => { const s = LS.get('depState', null) || {}; return { auto: Array.isArray(s.auto) ? s.auto : [], pending: Array.isArray(s.pending) ? s.pending : [], noauto: s.noauto && typeof s.noauto === 'object' ? s.noauto : {} }; };
-const depKeyOf = (d) => `${d.row}|${d.when}|${d.payer}|${d.amount}`;
+// 자동 수금은 ① 이 입금자가 같은 농가로 한 번 확인(수금 처리)된 적 있고 ② 농가가 하나로 정해지고
+// ③ 금액이 오래된 미수 몇 건의 합과 정확히 같고 ④ 중복 의심이 아닐 때만. 나머지는 사람이 확인.
+// 주소·코드는 설정에서 이 폰에만 저장 (코드에 없음). 앱 요청은 전부 본문 코드(APPKEY)가 필요.
+const depCfg = () => ({ url: String(LS.get('depUrl', '') || '').trim(), token: String(LS.get('depToken', '') || '').trim(), key: String(LS.get('depKey', '') || '').trim() });
+const depState = () => { const s = LS.get('depState', null) || {}; const o = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}); return { auto: Array.isArray(s.auto) ? s.auto : [], pending: Array.isArray(s.pending) ? s.pending : [], noauto: o(s.noauto), trusted: o(s.trusted) }; };
+const depDev = () => { let v = LS.get('depDev', ''); if (!v) { v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); LS.set('depDev', v); } return v; };
+const depKeyOf = (d) => String(d.id);
 const depOrder = (a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || '') || String(a.created || '').localeCompare(String(b.created || '')) || String(a.id).localeCompare(String(b.id));
 // 오래된 미수부터 입금액을 채운다. recs: 미수 기록들(순서대로 채움). 돌려줌: {items:[{id, amt, full}], rest}
 function depAlloc(recs, amount) {
@@ -2282,8 +2287,8 @@ function depAlloc(recs, amount) {
   }
   return { items, rest: left };
 }
-// 자동 수금 조건: 중복 의심 아님 · 농가 하나로 확정 · 한 건 이상 · 전부 전액 · 남는 돈 없음 · 사람이 되돌린 입금 아님
-const depAutoOk = (d, alloc, farmCount, blocked) => !blocked && !d.dup && farmCount === 1 && d.amount > 0 && alloc.items.length > 0 && alloc.rest === 0 && alloc.items.every((i) => i.full);
+// 자동 수금 조건: 중복 의심 아님 · 농가 하나로 확정 · 한 건 이상 · 전부 전액 · 남는 돈 없음 · 사람이 되돌린 입금 아님 · 이 입금자는 이미 확인된 적 있음
+const depAutoOk = (d, alloc, farmCount, blocked, trusted) => !blocked && !!trusted && !d.dup && farmCount === 1 && d.amount > 0 && alloc.items.length > 0 && alloc.rest === 0 && alloc.items.every((i) => i.full);
 // 시트의 농가 이름 → 앱 농가 번호들 (이름이 같은 농가가 여럿이면 여러 개)
 function depFarmIds(name) {
   const n = String(name || '').trim();
@@ -2293,26 +2298,29 @@ function depFarmIds(name) {
 const depUnpaid = (farmId, all = records()) => all.filter((r) => r.farmId === farmId && due(r) > 0).sort(depOrder);
 const depApplied = (key, all = records()) => all.some((r) => Array.isArray(r.pays) && r.pays.some((p) => p.dep === key));
 let depList = [], depBusy = false, depFarmFor = null, depLast = 0;
-async function depCall(op, body) {
-  const c = depCfg(); if (!c.url || !c.token) throw new Error('입금 중계 미연결');
+async function depCall(action, body = {}) {
+  const c = depCfg(); if (!c.url || !c.token || !c.key) throw new Error('입금 중계 미연결');
   const sep = c.url.includes('?') ? '&' : '?';
-  const res = await fetch(`${c.url}${sep}token=${encodeURIComponent(c.token)}${op === 'deposits' ? '&action=deposits' : '&op=app'}`, op === 'deposits' ? undefined : { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
-  const j = await res.json();
-  if (!j.ok) throw new Error(j.error || '중계 오류');
-  return j;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const res = await fetch(`${c.url}${sep}token=${encodeURIComponent(c.token)}&op=app`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: c.key, dev: depDev(), action, ...body }), signal: ctl.signal });
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error === 'key' ? '앱 전용 코드가 맞지 않습니다' : (j.error || '중계 오류'));
+    return j;
+  } catch (e) { throw e.name === 'AbortError' ? new Error('시간 초과') : e; } finally { clearTimeout(t); }
 }
-// 시트에 처리 결과 알림. 못 보내면 보관했다가 다음에 다시 보냄 (이미 앱에 반영돼 있어 중복 수금은 안 됨)
-async function depSettle(p) {
-  try { await depCall('app', { action: 'settle', ...p }); return true; } catch (e) {
-    const s = depState(); if (!s.pending.some((x) => x.row === p.row && x.when === p.when && x.payer === p.payer && x.amount === p.amount && x.status === p.status)) { s.pending.push(p); LS.set('depState', s); }
-    return false;
+// 시트에 처리 결과 알림 (순번 seq 로 늦게 도착한 옛 요청이 새 상태를 덮지 못하게 함). 못 보내면 보관했다 다시 보냄 — 앱에는 이미 반영돼 있어 중복 수금은 안 됨
+async function depSettle(id, status, memo) {
+  const p = { id, status, memo, seq: Date.now() };
+  try { await depCall('settle', p); return true; } catch (e) {
+    const s = depState(); s.pending.push(p); LS.set('depState', s); return false;
   }
 }
 async function depFlush() {
-  const s = depState(); if (!s.pending.length) return;
-  const keep = [];
-  for (const p of s.pending) { try { await depCall('app', { action: 'settle', ...p }); } catch (e) { if (!/mismatch|row|status/.test(e.message)) keep.push(p); } }
-  const s2 = depState(); s2.pending = keep; LS.set('depState', s2);
+  const snap = depState().pending; if (!snap.length) return;
+  const sent = new Set();
+  for (const p of snap) { try { await depCall('settle', p); sent.add(JSON.stringify(p)); } catch (e) { if (/notfound|status/.test(e.message)) sent.add(JSON.stringify(p)); } }
+  const s = depState(); s.pending = s.pending.filter((p) => !sent.has(JSON.stringify(p))); LS.set('depState', s); // 그 사이 새로 쌓인 것은 남김
 }
 // 입금 한 건을 기록에 반영 (items: depAlloc 결과). 성공하면 true
 function depApply(d, items, mode) {
@@ -2330,14 +2338,21 @@ function depApply(d, items, mode) {
   if (!saveRecords(all.map((r) => updates.get(r.id) || r))) { toast('저장 안 됨'); return false; }
   const first = all.find((r) => byId.has(r.id));
   const s = depState();
-  s.auto = [{ key, row: d.row, when: d.when, payer: d.payer, amount: d.amount, farm: first ? first.farm : d.farm, n: items.length, mode, at: now }, ...s.auto].slice(0, 15);
+  s.auto = [{ key, when: d.when, payer: d.payer, amount: d.amount, farm: first ? first.farm : d.farm, n: items.length, mode, at: now }, ...s.auto].slice(0, 15);
   LS.set('depState', s);
   return true;
+}
+// 처리권 확보(시트가 한 번에 한 폰만 허락) → 기록 반영 → 시트 확정. 반영이 안 되면 처리권을 돌려줌
+async function depProcess(d, items, mode) {
+  try { await depCall('claim', { id: d.id }); } catch (e) { return /taken/.test(e.message) ? 'taken' : 'fail'; }
+  if (!depApply(d, items, mode)) { depSettle(d.id, '확인필요', '앱 반영 실패로 되돌림'); return 'fail'; }
+  depSettle(d.id, '수금확정', mode === 'auto' ? '앱 자동 수금' : `앱 수금 ${items.length}건`);
+  return 'ok';
 }
 // 받아 와서: 자동 수금 처리 → 남은 것은 확인 목록으로
 async function depRefresh(manual) {
   const c = depCfg();
-  if (!c.url || !c.token) { if (manual) toast('설정에서 입금 중계 주소와 비밀 코드를 넣어 주세요'); return; }
+  if (!c.url || !c.token || !c.key) { if (manual) toast('설정에서 입금 중계 주소·비밀 코드·앱 전용 코드를 넣어 주세요'); return; }
   if (!navigator.onLine || depBusy) { if (manual) toast('지금은 받을 수 없습니다'); return; }
   if (!manual && Date.now() - depLast < 20000) return; // 탭을 자주 열어도 20초에 한 번만
   depLast = Date.now(); depBusy = true;
@@ -2345,17 +2360,22 @@ async function depRefresh(manual) {
   try {
     await depFlush();
     const j = await depCall('deposits');
-    const list = (Array.isArray(j.deposits) ? j.deposits : []).filter((d) => d && d.amount > 0).sort((a, b) => String(a.when).localeCompare(String(b.when)));
-    const s0 = depState(), keep = [];
+    const list = (Array.isArray(j.deposits) ? j.deposits : []).filter((d) => d && d.id && d.amount > 0).sort((a, b) => String(a.when).localeCompare(String(b.when)));
+    const keep = [];
     for (const d of list) {
       d.key = depKeyOf(d);
-      if (depApplied(d.key)) { depSettle({ row: d.row, when: d.when, payer: d.payer, amount: d.amount, status: '수금확정', memo: '앱 반영됨' }); continue; }
-      const ids = depFarmIds(d.farm);
+      if (depApplied(d.key)) { depSettle(d.id, '수금확정', '앱 반영됨'); continue; } // 앱에는 반영됐는데 시트가 못 알았던 입금
+      if (d.mine) await depSettle(d.id, '확인필요', '처리 중단 건을 다시 확인으로'); // 처리권만 잡고 끝나지 않은 입금
+      const s0 = depState(), ids = depFarmIds(d.farm);
       const alloc = ids.length === 1 ? depAlloc(depUnpaid(ids[0]), d.amount) : { items: [], rest: d.amount };
       const names = ids.length === 1 ? new Set(records().filter((r) => r.farmId === ids[0] && due(r) > 0).map((r) => (r.farm || '').trim())) : new Set();
-      if (depAutoOk(d, alloc, names.size > 1 ? 2 : ids.length, !!s0.noauto[d.key]) && depApply(d, alloc.items, 'auto')) {
-        autoN++; depSettle({ row: d.row, when: d.when, payer: d.payer, amount: d.amount, status: '수금확정', memo: '앱 자동 수금' });
-      } else keep.push(d);
+      const trusted = ids.length === 1 && s0.trusted[d.payer] === ids[0];
+      if (depAutoOk(d, alloc, names.size > 1 ? 2 : ids.length, !!s0.noauto[d.key], trusted)) {
+        const r = await depProcess(d, alloc.items, 'auto');
+        if (r === 'ok') { autoN++; continue; }
+        if (r === 'taken') continue; // 다른 폰이 처리 중
+      }
+      keep.push(d);
     }
     depList = keep.map((d) => { const old = depList.find((x) => x.key === d.key); return old ? { ...d, farmId: old.farmId, sel: old.sel } : d; });
   } catch (e) { error = e; }
@@ -2375,7 +2395,7 @@ function depPlan(d) {
 }
 function depCard(d) {
   const p = depPlan(d), fr = p.recs[0];
-  const farmLabel = p.farmId ? fl(fr ? fr.farm : (d.farm || ''), fr ? ownerOf(fr.farmId, fr.owner) : '') : (p.ids.length > 1 ? `${esc(d.farm)} · 같은 이름 농가 ${p.ids.length}곳` : '농가를 아직 모릅니다');
+  const farmLabel = p.farmId ? esc(fl(fr ? fr.farm : (d.farm || ''), fr ? ownerOf(fr.farmId, fr.owner) : '')) : (p.ids.length > 1 ? `${esc(d.farm)} · 같은 이름 농가 ${p.ids.length}곳` : '농가를 아직 모릅니다');
   const lines = p.alloc.items.map((i) => { const r = p.recs.find((x) => x.id === i.id); return `<div class="mut" style="font-size:14px">${esc(r.date)} · ${esc(r.kpn || '')} · ${esc(won(i.amt))}원${i.full ? '' : ' (일부)'}</div>`; }).join('');
   const rest = p.alloc.rest > 0 ? `<div style="color:var(--warn);font-weight:700;margin-top:4px">${p.farmId ? (p.recs.length ? '남는 돈' : '이 농가에 미수가 없습니다 ·') : '배정 못 한 돈'} ${esc(won(p.alloc.rest))}원</div>` : '';
   const pick = d.open && p.recs.length ? `<div style="margin-top:6px">${p.recs.map((r) => `<label style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="checkbox" data-dep-sel="${esc(r.id)}" ${!d.sel || d.sel.includes(r.id) ? 'checked' : ''}> <span>${esc(r.date)} · ${esc(r.kpn || '')} · ${esc(won(due(r)))}원</span></label>`).join('')}</div>` : '';
@@ -2393,22 +2413,22 @@ function depCard(d) {
 function depRender() {
   const box = $('depDyn'); if (!box) return;
   const c = depCfg(), s = depState();
-  if (!c.url || !c.token) { box.innerHTML = ''; return; }
+  if (!c.url || !c.token || !c.key) { box.innerHTML = ''; return; }
   const auto = s.auto.filter((a) => Date.now() - new Date(a.at).getTime() < 14 * 864e5);
   box.innerHTML = (depList.length ? `<div style="margin:8px 2px;font-weight:700">입금 확인 대기 ${depList.length}건</div>${depList.map(depCard).join('')}` : '')
     + `<div class="row" style="margin-bottom:10px;gap:6px"><button class="chip" data-dep-act="refresh">${depBusy ? '받는 중…' : '입금 새로 받기'}</button>${auto.length ? `<details style="flex:1"><summary class="mut">최근 입금 수금 ${auto.length}건</summary>${auto.map((a) => `<div class="frow" style="padding:6px 0"><div class="m mut" style="font-size:14px">${esc(String(a.when).slice(5))} · ${esc(a.payer)} · ${esc(won(a.amount))}원 → ${esc(a.farm)} ${esc(a.n)}건 ${a.mode === 'auto' ? '(자동)' : ''}</div><button class="chip" data-dep-act="undo" data-dep-key="${esc(a.key)}">되돌리기</button></div>`).join('')}</details>` : ''}</div>`;
 }
-// 입금 수금 되돌리기: 그 입금으로 들어간 수금만 빼고, 시트는 '확인필요'로 돌려 다시 사람이 확인하게 함 (자동은 막음)
+// 입금 수금 되돌리기: 그 입금으로 들어간 수금을 모두 빼고, 시트는 '확인필요'로 돌려 다시 사람이 확인하게 함 (자동은 막음)
 async function depUndo(key) {
   const s = depState(), a = s.auto.find((x) => x.key === key); if (!a) return;
   if (!confirm(`${a.payer} ${won(a.amount)}원 입금으로 처리한 수금을 취소할까요?`)) return;
   const all = records();
   const next = all.map((r) => (Array.isArray(r.pays) && r.pays.some((p) => p.dep === key) ? { ...withPays(r, r.pays.filter((p) => p.dep !== key)), synced: false } : r));
   if (!saveRecords(next)) return toast('저장 안 됨');
-  s.auto = s.auto.filter((x) => x.key !== key); s.noauto[key] = 1; LS.set('depState', s);
-  depSettle({ row: a.row, when: a.when, payer: a.payer, amount: a.amount, status: '확인필요', memo: '앱에서 되돌림' });
+  const s2 = depState(); s2.auto = s2.auto.filter((x) => x.key !== key); s2.noauto[key] = 1; delete s2.trusted[a.payer]; LS.set('depState', s2); // 되돌린 입금자는 다시 한 번 확인받는다
+  depSettle(key, '확인필요', '앱에서 되돌림');
   toast('수금을 취소했습니다. 입금은 다시 확인 목록에 나옵니다');
-  renderList(); sync(); depRefresh();
+  renderList(); sync(); depRefresh(true);
 }
 function depAssignFarm(id) {
   const d = depList.find((x) => x.key === depFarmFor); depFarmFor = null; $('depFarmBox').classList.add('hide');
@@ -2424,8 +2444,7 @@ farmSearch('depFarmIn', 'depFarmList', depPickItems, depAssignFarm);
 $('depBox').addEventListener('change', (e) => {
   const c = e.target.closest('[data-dep-sel]'); if (!c) return;
   const card = c.closest('[data-dep]'), d = depList.find((x) => x.key === card.dataset.dep); if (!d) return;
-  const boxes = [...card.querySelectorAll('[data-dep-sel]')];
-  d.sel = boxes.filter((b) => b.checked).map((b) => b.dataset.depSel);
+  d.sel = [...card.querySelectorAll('[data-dep-sel]')].filter((b) => b.checked).map((b) => b.dataset.depSel);
   depRender();
 });
 $('depBox').addEventListener('click', async (e) => {
@@ -2438,31 +2457,34 @@ $('depBox').addEventListener('click', async (e) => {
   if (act === 'farm') { depFarmFor = d.key; $('depFarmBox').classList.remove('hide'); $('depFarmIn').focus(); return; }
   if (act === 'skip') {
     if (!confirm(`${d.payer} ${won(d.amount)}원을 수정료 수금이 아닌 입금으로 치울까요?`)) return;
-    depSettle({ row: d.row, when: d.when, payer: d.payer, amount: d.amount, status: '수금아님', memo: '앱에서 수금 아님' }); // 못 보내면 보관했다 다시 보냄
+    depSettle(d.id, '수금아님', '앱에서 수금 아님'); // 못 보내면 보관했다 다시 보냄
     depList = depList.filter((x) => x.key !== d.key); depRender();
     return;
   }
   if (act === 'apply') {
-    const p = depPlan(d); if (!p.alloc.items.length) return;
-    const over = p.alloc.rest > 0 ? `\n남는 ${won(p.alloc.rest)}원은 수금으로 넣지 않습니다.` : '';
-    if (!confirm(`${d.payer} ${won(d.amount)}원\n${p.alloc.items.length}건 ${won(d.amount - p.alloc.rest)}원 수금 처리${over}`)) return;
-    if (!depApply(d, p.alloc.items, 'manual')) return;
-    const memo = `앱 수금 ${p.alloc.items.length}건${p.alloc.rest > 0 ? ` · 남는 ${p.alloc.rest}원` : ''}`;
-    depSettle({ row: d.row, when: d.when, payer: d.payer, amount: d.amount, status: '수금확정', memo });
-    // 입금자 이름을 몰랐다가 사람이 골랐으면 다음부터 알도록 시트 대조표에 기억시킴
-    if (/^(미확인|확인필요|)$/.test(String(d.farm || '').trim().replace(/\(.*$/, '')) && p.recs[0]) depCall('app', { action: 'learn', payer: d.payer, farm: p.recs[0].farm }).catch(() => {});
+    const p = depPlan(d); if (!p.alloc.items.length || !p.farmId) return;
+    const fr = p.recs[0], over = p.alloc.rest > 0 ? `\n남는 ${won(p.alloc.rest)}원은 수금으로 넣지 않습니다.` : '';
+    if (!confirm(`${d.payer} ${won(d.amount)}원 → ${fl(fr.farm, ownerOf(fr.farmId, fr.owner))}\n${p.alloc.items.length}건 ${won(d.amount - p.alloc.rest)}원 수금 처리${over}`)) return;
+    b.disabled = true;
+    const r = await depProcess(d, p.alloc.items, 'manual');
+    if (r !== 'ok') { toast(r === 'taken' ? '다른 폰에서 이미 처리했거나 처리 중입니다' : '처리하지 못했습니다. 다시 시도하세요'); depRefresh(true); return; }
+    // 이 입금자는 이 농가로 확인됨 → 다음부터 딱 맞는 입금은 자동. 이름을 몰랐던 입금자는 시트 대조표에도 기억시킴
+    const s = depState(); s.trusted[d.payer] = p.farmId; LS.set('depState', s);
+    if (/^(미확인|확인필요|)$/.test(String(d.farm || '').trim().replace(/\(.*$/, ''))) depCall('learn', { payer: d.payer, farm: fr.farm }).catch(() => {});
     depList = depList.filter((x) => x.key !== d.key);
-    toast('수금 처리했습니다'); renderList(); sync(); depRender(); renderUnpaid();
+    toast('수금 처리했습니다'); renderList(); sync(); renderUnpaid();
   }
 });
-$('depUrl').addEventListener('change', () => { LS.set('depUrl', $('depUrl').value.trim()); depRender(); });
-$('depToken').addEventListener('change', () => { LS.set('depToken', $('depToken').value.trim()); depRender(); });
+for (const [id, k] of [['depUrl', 'depUrl'], ['depToken', 'depToken'], ['depKey', 'depKey']]) $(id).addEventListener('change', () => { LS.set(k, $(id).value.trim()); depRender(); });
 $('depTest').addEventListener('click', async () => {
-  LS.set('depUrl', $('depUrl').value.trim()); LS.set('depToken', $('depToken').value.trim());
+  for (const [id, k] of [['depUrl', 'depUrl'], ['depToken', 'depToken'], ['depKey', 'depKey']]) LS.set(k, $(id).value.trim());
   $('depMsg').textContent = '확인 중…';
   try { const j = await depCall('deposits'); $('depMsg').textContent = `연결 정상 · 확인필요 입금 ${j.deposits.length}건`; depRefresh(true); } catch (e) { $('depMsg').textContent = `연결 실패: ${e.message}`; }
 });
-$('depUrl').value = LS.get('depUrl', '') || ''; $('depToken').value = LS.get('depToken', '') || '';
+for (const k of ['depUrl', 'depToken', 'depKey']) $(k).value = LS.get(k, '') || '';
+// 화면이 다시 켜지거나 인터넷이 돌아오면 새 입금 확인 (20초 간격 제한은 그대로)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) depRefresh(); });
+addEventListener('online', () => depRefresh());
 
 // ---------- 농가별 미수 ----------
 let unpaidFarm = null;

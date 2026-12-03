@@ -49,7 +49,7 @@ test('이미 일부 받은 건은 남은 금액만 갚는다', () => {
 });
 test('자동 수금은 딱 맞을 때만', () => {
   const ctx = makeEnv([rec('a', '2026-11-10', 50000), rec('b', '2026-11-20', 50000)]);
-  const ok = (amount, extra = {}, count = 1, blocked = false) => run(ctx, `(() => { const d = ${JSON.stringify({ amount, dup: false, ...extra })}; return depAutoOk(d, depAlloc(depUnpaid('F1'), d.amount), ${count}, ${blocked}); })()`);
+  const ok = (amount, extra = {}, count = 1, blocked = false, trusted = true) => run(ctx, `(() => { const d = ${JSON.stringify({ amount, dup: false, ...extra })}; return depAutoOk(d, depAlloc(depUnpaid('F1'), d.amount), ${count}, ${blocked}, ${trusted}); })()`);
   assert.equal(ok(50000), true);
   assert.equal(ok(100000), true);
   assert.equal(ok(70000), false, '일부 수금은 사람이 확인');
@@ -59,6 +59,7 @@ test('자동 수금은 딱 맞을 때만', () => {
   assert.equal(ok(50000, {}, 0), false, '농가를 모름');
   assert.equal(ok(50000, {}, 1, true), false, '사람이 되돌린 입금');
   assert.equal(ok(0), false);
+  assert.equal(ok(50000, {}, 1, false, false), false, '처음 보는 입금자는 한 번 사람이 확인');
 });
 test('시트 농가 이름 → 앱 농가: 하나로 정해질 때만 쓴다', () => {
   const ctx = makeEnv([rec('a', '2026-11-10', 50000), rec('x', '2026-11-10', 50000, { farmId: 'F2' }), rec('y', '2026-11-10', 50000, { farmId: 'F3', farm: '태양농장' })]);
@@ -72,4 +73,7 @@ test('같은 입금은 두 번 반영되지 않는다 (수금 이력의 dep 표�
   const ctx = makeEnv([rec('a', '2026-11-10', 50000, { paid: true, received: 50000, pays: [{ at: 't', amt: 50000, kind: 'cash', via: 'bank', dep: '7|2026-12-03 22:00|진효창|50000' }] })]);
   assert.equal(run(ctx, "depApplied('7|2026-12-03 22:00|진효창|50000')"), true);
   assert.equal(run(ctx, "depApplied('8|2026-12-03 22:05|진효창|50000')"), false);
+});
+test('앱 코드에 주소·코드가 박혀 있지 않다 (공개 저장소)', () => {
+  assert.ok(!/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}/.test(html), '시트 웹앱 주소가 코드에 있음');
 });
