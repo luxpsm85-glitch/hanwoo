@@ -26,7 +26,7 @@ function makeEnv(recs = []) {
   vm.runInContext([grab('remainingDue'), grab('due'), grab('depOrder'), grabFn('depAlloc'), grab('depAutoOk'), grab('depKeyOf'), grabFn('depFarmIds'), grab('depUnpaid'), grab('depApplied')].join('\n'), ctx);
   return ctx;
 }
-const rec = (id, date, price, extra = {}) => ({ id, date, price, farmId: 'F1', farm: '웅이농장', received: 0, discount: 0, paid: false, ...extra });
+const rec = (id, date, price, extra = {}) => ({ id, date, price, farmId: 'F1', farm: '시험농장', received: 0, discount: 0, paid: false, ...extra });
 const run = (ctx, expr) => JSON.parse(JSON.stringify(vm.runInContext(expr, ctx)));
 
 test('입금은 오래된 미수부터 채운다 (입력 순서와 무관)', () => {
@@ -64,15 +64,15 @@ test('자동 수금은 딱 맞을 때만', () => {
 test('시트 농가 이름 → 앱 농가: 하나로 정해질 때만 쓴다', () => {
   const ctx = makeEnv([rec('a', '2026-11-10', 50000), rec('x', '2026-11-10', 50000, { farmId: 'F2' }), rec('y', '2026-11-10', 50000, { farmId: 'F3', farm: '태양농장' })]);
   assert.deepEqual(run(ctx, "depFarmIds('태양농장')"), ['F3']);
-  assert.equal(run(ctx, "depFarmIds('웅이농장')").length, 2);
+  assert.equal(run(ctx, "depFarmIds('시험농장')").length, 2);
   assert.equal(run(ctx, "depFarmIds('미확인')").length, 0);
   assert.equal(run(ctx, "depFarmIds('확인필요(김민철 / 민철농장)')").length, 0);
   assert.equal(run(ctx, "depFarmIds('')").length, 0);
 });
 test('같은 입금은 두 번 반영되지 않는다 (수금 이력의 dep 표시)', () => {
-  const ctx = makeEnv([rec('a', '2026-11-10', 50000, { paid: true, received: 50000, pays: [{ at: 't', amt: 50000, kind: 'cash', via: 'bank', dep: '7|2026-12-03 22:00|진효창|50000' }] })]);
-  assert.equal(run(ctx, "depApplied('7|2026-12-03 22:00|진효창|50000')"), true);
-  assert.equal(run(ctx, "depApplied('8|2026-12-03 22:05|진효창|50000')"), false);
+  const ctx = makeEnv([rec('a', '2026-11-10', 50000, { paid: true, received: 50000, pays: [{ at: 't', amt: 50000, kind: 'cash', via: 'bank', dep: '7|2026-12-03 22:00|가상입금자|50000' }] })]);
+  assert.equal(run(ctx, "depApplied('7|2026-12-03 22:00|가상입금자|50000')"), true);
+  assert.equal(run(ctx, "depApplied('8|2026-12-03 22:05|가상입금자|50000')"), false);
 });
 test('앱 코드에 주소·코드가 박혀 있지 않다 (공개 저장소)', () => {
   assert.ok(!/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}/.test(html), '시트 웹앱 주소가 코드에 있음');

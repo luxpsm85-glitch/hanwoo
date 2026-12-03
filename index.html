@@ -2301,7 +2301,7 @@ let depList = [], depBusy = false, depFarmFor = null, depLast = 0;
 async function depCall(action, body = {}) {
   const c = depCfg(); if (!c.url || !c.token || !c.key) throw new Error('입금 중계 미연결');
   const sep = c.url.includes('?') ? '&' : '?';
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
   try {
     const res = await fetch(`${c.url}${sep}token=${encodeURIComponent(c.token)}&op=app`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: c.key, dev: depDev(), action, ...body }), signal: ctl.signal });
     const j = await res.json();
@@ -2319,7 +2319,7 @@ async function depSettle(id, status, memo) {
 async function depFlush() {
   const snap = depState().pending; if (!snap.length) return;
   const sent = new Set();
-  for (const p of snap) { try { await depCall('settle', p); sent.add(JSON.stringify(p)); } catch (e) { if (/notfound|status/.test(e.message)) sent.add(JSON.stringify(p)); } }
+  for (const p of snap) { try { await depCall('settle', p); sent.add(JSON.stringify(p)); } catch (e) { if (/notfound|status|stale|taken/.test(e.message)) sent.add(JSON.stringify(p)); } }
   const s = depState(); s.pending = s.pending.filter((p) => !sent.has(JSON.stringify(p))); LS.set('depState', s); // 그 사이 새로 쌓인 것은 남김
 }
 // 입금 한 건을 기록에 반영 (items: depAlloc 결과). 성공하면 true
