@@ -398,6 +398,7 @@
     <div>같은 농가·개체의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 집계합니다. 2일 이상 간격이면 따로 셉니다.</div>
     <div>임신 기록이 있으면 확정임신입니다. 임신 기록이 없고 공태 기록이 있거나 마지막 수정일부터 200일 안에 다시 수정했으면 공태입니다.</div>
     <div>결과가 없고 마지막 수정일부터 200일 넘게 지나 다시 수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다. 120일은 연수정의 마지막 날부터 셉니다.</div>
+    <div>분만 기록이 있으면 분만 뒤 첫 수정은 1회차이고, 분만 전의 감정 안 한 수정은 추정임신으로 세지 않습니다. 소가 다른 농가로 옮겨 가면 앞 농가에서는 그 소를 빼고 옮겨 간 농가에서 1회차부터 셉니다.</div>
     <div>임신한 소의 회차를 모두 더해 임신 수로 나누면 수태당 수정횟수입니다. 수태율은 임신 수를 회차 합으로 나눈 비율입니다. 확정 기반은 감정으로 임신을 확인한 경우만 셉니다.</div>
   </div>
 </section>
@@ -1129,25 +1130,26 @@ function farmCowInseminations() {
       if (c.last > (history.listDate || '')) history.listDate = c.last;
     }
   }
-  const cows = [];
+  const cows = [], calvings = LS.get('calvings', {});
   for (const [key, history] of groups) {
     const { rows, last, listDate } = history;
     const { farmId, tag } = last || history;
     const farm = farms.get(farmId) || { id: farmId, name: last.farm, owner: last.owner };
     rows.sort(compareCowRecords);
     if (listDate) rows.push({ date: listDate }); // 연수정이면 기존 회차의 마지막 날만 늘어난다.
-    const services = [];
+    const services = [], calving = calvingOf(tag, calvings);
     let service;
     for (const r of rows) {
       if (!service || dayGap(r.date, service.end) > 1) {
         const prev = service && { date: service.end, preg: service.result };
-        const round = nextCowRound(r.date, prev, service?.round);
+        const round = nextCowRound(r.date, prev, service?.round, calving);
         service = { date: r.date, round, result: null, key, farmId };
         services.push(service);
       }
       if (r.preg === 'Y' || (r.preg === 'N' && service.result !== 'Y')) service.result = r.preg;
       service.end = r.date;
     }
+    for (const s of services) s.calved = !!calving && s.end < calving; // 분만 전 수정: 그 분만으로 한 주기가 끝남
     const cow = { tag, farm, lastDate: service.end, lastRec: listDate ? undefined : last, round: service.round };
     cows.push({ cow, services });
   }
@@ -2118,20 +2120,23 @@ $('pregLogList').addEventListener('click', (e) => {
 //  · 임신(Y) 확인 뒤나 200일 넘게 비었으면 분만한 것으로 보고 1회차부터 다시
 const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
 const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''));
-function nextCowRound(date, prev, round) {
+// 분만(calving, 기록된 분만일)이 기준점 (대표 결정 2026-12-05): 분만 뒤 첫 수정은 항상 1회차
+function nextCowRound(date, prev, round, calving) {
   if (!prev) return 1;
   const gap = dayGap(date, prev.date);
   if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
+  if (calving && prev.date < calving && date >= calving) return 1;
   if (prev.preg === 'Y' || gap > 200) return 1;
   return round + 1;
 }
 function cowRounds(groups) {
-  const out = new Map();
+  const out = new Map(), calvings = LS.get('calvings', {});
   for (const { rows } of groups.values()) {
     const rs = rows.slice().sort(compareCowRecords);
+    const calving = rs.length ? calvingOf(rs[0].tag, calvings) : null;
     let n = 0, prev = null;
     for (const r of rs) {
-      n = nextCowRound(r.date, prev, n);
+      n = nextCowRound(r.date, prev, n, calving);
       out.set(r.id, n);
       // 같은 발정 중 앞 기록에 남긴 임신 확인도 다음 회차를 초기화한다.
       prev = prev?.preg === 'Y' && dayGap(r.date, prev.date) <= 1 ? { date: r.date, preg: 'Y' } : r;
@@ -2143,9 +2148,21 @@ function cowRounds(groups) {
 let conceptionFarm = null, conceptionYear = null;
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
+  if (service.result !== 'N' && service.calved) return 'calved'; // 분만 기록이 뒤에 있는 미감정 수정은 추정임신으로 세지 않음
   if (service.result === 'N' || (next && dayGap(next.date, service.end) <= 200)) return 'open';
   if (next || now - Date.parse(service.end) >= PRESUMED_PREG_DAYS * 864e5) return 'presumed';
   return 'pending';
+}
+// 소가 농가를 옮기면 옮겨 간 농가에서부터 다시 계산 (대표 결정 2026-12-05):
+// 같은 소가 더 늦은 날짜에 다른 농가 기록이 있으면 앞 농가 쪽 그 소는 수태율에서 뺀다 (같은 날이면 둘 다 둠)
+function supersededCows(cows) {
+  const latest = new Map();
+  for (const entry of cows) {
+    const { tag, farm, lastDate } = entry.cow;
+    const best = latest.get(tag);
+    if (!best || lastDate > best.date) latest.set(tag, { date: lastDate });
+  }
+  return new Set(cows.filter((entry) => entry.cow.lastDate < latest.get(entry.cow.tag).date));
 }
 function conceptionYearServices(services, year, now) {
   const conceptions = [];
@@ -2209,12 +2226,18 @@ function renderConception() {
   const farms = new Map(), farmList = new Map(FARMS.map((f) => [f.id, f]));
   const months = Array.from({ length: 12 }, () => []), byFarm = new Map();
   let excluded = 0;
-  for (const { cow, services } of cows) {
+  const moved = supersededCows(cows), movedOut = { confirmed: 0, presumed: 0 };
+  for (const entry of cows) {
+    const { cow, services } = entry;
     const { id, name, owner } = cow.farm;
     if (!farms.has(id)) farms.set(id, { id, name, owner, n: 0 });
     if (!services.some((s) => s.date.startsWith(year))) continue;
-    farms.get(id).n++;
     const period = conceptionYearServices(services, year, now);
+    if (moved.has(entry)) { // 다른 농가로 옮겨 간 소: 앞 농가에서는 뺀다
+      if (conceptionFarm == null || id === conceptionFarm) for (const s of period.conceptions) movedOut[s.outcome]++;
+      continue;
+    }
+    farms.get(id).n++;
     if (conceptionFarm == null) {
       if (!byFarm.has(id)) byFarm.set(id, []);
       byFarm.get(id).push(...period.conceptions);
@@ -2234,7 +2257,7 @@ function renderConception() {
 
   const conceptions = months.flat(), a = conceptionStats(conceptions, true), b = conceptionStats(conceptions, false);
   $('conceptionCards').innerHTML = conceptionCard('추정+확정 기반', a) + conceptionCard('확정 기반', b);
-  $('conceptionExcluded').textContent = `이 해의 수정 중 임신으로 이어지지 않은(공태로 끝났거나 아직 진행 중인) 수정 ${excluded}회는 빠짐`;
+  $('conceptionExcluded').textContent = `이 해의 수정 중 임신으로 이어지지 않은(공태로 끝났거나 아직 진행 중인) 수정 ${excluded}회는 빠짐${movedOut.confirmed + movedOut.presumed ? ` · 다른 농가로 옮겨 간 소의 임신 ${movedOut.confirmed + movedOut.presumed}건(확정 ${movedOut.confirmed} · 추정 ${movedOut.presumed})도 이 농가에서는 뺌` : ''}`;
   $('conceptionChart').innerHTML = '<div aria-hidden="true"><div class="conception-value"></div><div class="conception-axis"><span>100%</span><span>50%</span><span>0%</span></div></div>'
     + months.map(conceptionMonth).join('');
 }
