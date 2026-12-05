@@ -1110,11 +1110,26 @@ function cowHistoryIndex() {
 }
 const farmCowKey = (r) => JSON.stringify([r.farmId, r.tag]);
 function farmCowRounds() {
-  return farmCowRoundsCache ??= cowRounds(groupCowRecords(records(), farmCowKey));
+  return farmCowRoundsCache ??= cowRounds(groupCowRecords(lastStintRows(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date))), farmCowKey));
+}
+// 소가 농가를 옮겼다가 돌아오면(A→B→A) 돌아온 뒤부터 새로 계산: 각 농가에서 그 소의 마지막 체류 기간 기록만 남김 (앞 체류는 수태율에서 제외)
+function lastStintRows(recs) {
+  const byTag = new Map();
+  for (const r of recs) { if (!byTag.has(r.tag)) byTag.set(r.tag, []); byTag.get(r.tag).push(r); }
+  const keep = new Set();
+  for (const rows of byTag.values()) {
+    rows.sort(compareCowRecords);
+    const runs = [];
+    for (const r of rows) { if (!runs.length || runs.at(-1).farmId !== r.farmId) runs.push({ farmId: r.farmId, rows: [] }); runs.at(-1).rows.push(r); }
+    const lastRun = new Map();
+    runs.forEach((run, i) => lastRun.set(run.farmId, i));
+    runs.forEach((run, i) => { if (lastRun.get(run.farmId) === i) for (const r of run.rows) keep.add(r); });
+  }
+  return recs.filter((r) => keep.has(r));
 }
 function farmCowInseminations() {
   if (farmCowInseminationsCache) return farmCowInseminationsCache;
-  const groups = groupCowRecords(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date)), farmCowKey);
+  const groups = groupCowRecords(lastStintRows(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date))), farmCowKey);
   const farms = new Map(FARMS.map((f) => [f.id, f]));
   const recTags = new Set([...groups.values()].map((h) => h.tag || h.last?.tag)); // 앱 기록이 있는 소 (농가 상관없이)
   for (const farm of FARMS) {
@@ -1140,7 +1155,7 @@ function farmCowInseminations() {
     const services = [], calving = calvingOf(tag, calvings);
     let service;
     for (const r of rows) {
-      if (!service || dayGap(r.date, service.end) > 1) {
+      if (!service || dayGap(r.date, service.end) > 1 || (calving && service.end < calving && r.date >= calving)) {
         const prev = service && { date: service.end, preg: service.result };
         const round = nextCowRound(r.date, prev, service?.round, calving);
         service = { date: r.date, round, result: null, key, farmId };
@@ -1272,23 +1287,63 @@ function planPregCards(batch, farmId, day, recs) {
     const want = a === 'preg' ? 'Y' : 'N', s = pregCardState(cowTag(c), farmId, day, recs, want);
     if (!s.rec) { problems.push({ tag: cowTag(c), reason: s.reason }); continue; }
     const r = s.rec;
-    items.push({ tag: cowTag(c), rec: r, want, same: s.same, sig: JSON.stringify([r.id, r.preg ?? null, !!r.paid, r.received || 0, r.discount || 0, r.pays?.length || 0]) });
+    items.push({ tag: cowTag(c), rec: r, want, same: s.same, sig: JSON.stringify([r.id, r.preg ?? null, !!r.paid, r.received || 0, r.discount || 0, r.pays?.length || 0, !!r.resp, r.respMode ?? null, r.price ?? 0, !!isNewR(r)]) });
   }
   return { items, problems };
 }
 // 새로 입력한 소를 농가 목록에 올릴 때: 수정일(last)은 수정 카드로 저장한 소만 (보류·임신·공태는 가짜 수정일을 만들지 않음)
 const newCowRows = (cards, insTags, day) => cards.map((c) => ({ mid: c.mid, nine: c.nine, ...(insTags.has(c.mid + c.nine) ? { last: day } : {}) }));
 const saveDayNote = (day, todayDay) => (day !== todayDay ? '\n※ 임신·공태 감정일은 입력 날짜가 아니라 저장 시각(오늘) 기준으로 기록됩니다' : '');
-// 저장 순서: ① 보류(이미 있는 id는 건너뜀) ② 기록 ③ 기록이 실패하면 보류 되돌리기. 어디서 실패해도 카드는 그대로 두고 재시도하면 중복 없이 이어짐
-function commitCardSave({ prevHolds, holdsBroken, addHolds, writeHolds, writeRecords }) {
-  const have = new Set(prevHolds.map((h) => h?.id));
-  const add = addHolds.filter((h) => !have.has(h.id));
-  if (add.length) {
-    if (holdsBroken) return { ok: false, why: '보류 자료가 깨져 있어 저장할 수 없습니다. 아무것도 저장되지 않았습니다' };
-    if (!writeHolds([...prevHolds, ...add])) return { ok: false, why: '보류를 저장하지 못했습니다. 아무것도 저장되지 않았습니다' };
+// 단가(청구 방식)가 확인 뒤 바뀌었는지: 같은 소에 다른 탭이 기록을 넣으면 재수정(0원)이 첫 수정으로 바뀔 수 있음
+const priceDrift = (used, cur) => used.v !== cur.v || (cur.v === 'RF' && used.fee !== cur.fee);
+// 한 배치 안에서 카드 id(cid)가 겹치면 뒤 카드에 새 id를 줌 (r-cid 중복 방지)
+function dedupeCids(batch, gen) {
+  const seen = new Set();
+  for (const c of batch) { if (!c.cid || seen.has(c.cid)) c.cid = gen(); seen.add(c.cid); }
+}
+// 이미 r-cid 기록이 있는데 내용(소·농가·날짜·정액)이 다르면 충돌 (같으면 이미 저장된 것으로 건너뜀)
+const sameSavedRecord = (rec, c, farmId, day) => rec.tag === c.mid + c.nine && rec.farmId === farmId && rec.date === day && rec.kpn === c.kpn;
+function cardConflict(batch, recs, farmId, day) {
+  for (const c of batch) {
+    if (!c.cid || cardAct(c) !== 'ins') continue;
+    const rec = recs.find((x) => x.id === 'r-' + c.cid);
+    if (rec && !sameSavedRecord(rec, c, farmId, day)) return c;
+  }
+  return null;
+}
+// 보류 자료 합치기 (쓰는 순간 새로 읽은 목록 위에서): 같은 id는 내용이 같으면 건너뛰고 다르면 갱신
+const sameHold = (a, b) => a?.tag === b.tag && a?.date === b.date && a?.farmId === b.farmId && a?.note === b.note;
+function mergeHolds(list, rows) {
+  const next = list.slice(), added = [], replaced = new Map();
+  for (const row of rows) {
+    const i = next.findIndex((h) => h?.id === row.id);
+    if (i < 0) { next.push(row); added.push(row.id); }
+    else if (!sameHold(next[i], row)) { replaced.set(row.id, next[i]); next[i] = row; }
+  }
+  return { next, added, replaced, changed: added.length + replaced.size };
+}
+// 되돌리기: 내가 넣은 것만 빼고 (다른 탭이 넣은 보류는 보존), 갱신했던 것은 옛 내용으로
+const undoHolds = (list, m) => list.filter((h) => !m.added.includes(h?.id)).map((h) => (m.replaced.has(h?.id) ? m.replaced.get(h.id) : h));
+function removeHoldNow(id, { readHolds, writeHolds }) {
+  const cur = readHolds();
+  if (cur.broken) return { ok: false };
+  if (!cur.list.some((h) => h?.id === id)) return { ok: true, gone: true };
+  return { ok: writeHolds(cur.list.filter((h) => h?.id !== id)) };
+}
+// 저장 순서: ① 보류(쓰는 순간 새로 읽어 합침) ② 기록 ③ 기록이 실패하면 내가 넣은 보류만 되돌림. 어디서 실패해도 카드는 그대로 두고 재시도하면 중복 없이 이어짐
+function commitCardSave({ readHolds, addHolds, writeHolds, writeRecords }) {
+  let m = null;
+  if (addHolds.length) {
+    const cur = readHolds();
+    if (cur.broken) return { ok: false, why: '보류 자료가 깨져 있어 저장할 수 없습니다. 아무것도 저장되지 않았습니다' };
+    m = mergeHolds(cur.list, addHolds);
+    if (m.changed && !writeHolds(m.next)) return { ok: false, why: '보류를 저장하지 못했습니다. 아무것도 저장되지 않았습니다' };
   }
   if (!writeRecords()) {
-    if (add.length && !writeHolds(prevHolds)) return { ok: false, partial: true, why: '기록을 저장하지 못했고 보류를 되돌리지도 못했습니다. 카드는 그대로이니 다시 저장하면 중복 없이 이어집니다' };
+    if (m?.changed) {
+      const cur = readHolds();
+      if (cur.broken || !writeHolds(undoHolds(cur.list, m))) return { ok: false, partial: true, why: '기록을 저장하지 못했고 보류를 되돌리지도 못했습니다. 카드는 그대로이니 다시 저장하면 중복 없이 이어집니다' };
+    }
     return { ok: false, why: '저장 안 됨. 아무것도 바뀌지 않았습니다' };
   }
   return { ok: true };
@@ -1316,10 +1371,13 @@ function cardStatus(history) {
 // 보류 자료: 배열이 아니거나 깨졌으면 빈 목록으로 보되 원본은 덮어쓰지 않음
 function holdState() {
   const raw = LS.get('holds', []);
-  return { list: Array.isArray(raw) ? raw : [], broken: !Array.isArray(raw) || brokenKeys.has('holds') };
+  const list = Array.isArray(raw) ? raw : [];
+  // valid: 필수 칸이 갖춰진 항목만 화면에 씀 (손상 항목은 건너뛰되 원본은 보존)
+  const valid = list.filter((h) => h && typeof h === 'object' && typeof h.id === 'string' && typeof h.tag === 'string' && h.tag.length >= 12 && validDay(h.date) && h.farmId != null && typeof h.note === 'string');
+  return { list, valid, broken: !Array.isArray(raw) || brokenKeys.has('holds') };
 }
 function lastHold(c) {
-  return holdState().list.filter((h) => h?.tag === cowTag(c) && h.farmId === st.farm?.id).sort((a, b) => String(b.created).localeCompare(String(a.created)))[0];
+  return holdState().valid.filter((h) => h.tag === cowTag(c) && h.farmId === st.farm?.id).sort((a, b) => String(b.created).localeCompare(String(a.created)))[0];
 }
 function batchSummary(c, history) {
   const hold = lastHold(c);
@@ -2184,9 +2242,9 @@ const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.cre
 // 분만(calving, 기록된 분만일)이 기준점 (대표 결정 2026-12-05): 분만 뒤 첫 수정은 항상 1회차
 function nextCowRound(date, prev, round, calving) {
   if (!prev) return 1;
+  if (calving && prev.date < calving && date >= calving) return 1; // 분만이 연수정 묶기보다 먼저 (10/17 수정, 10/18 분만 뒤 수정은 다른 회)
   const gap = dayGap(date, prev.date);
   if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
-  if (calving && prev.date < calving && date >= calving) return 1;
   if (prev.preg === 'Y') return 1; // 200일 넘게 비어도 재수정 = 유산 추정, 회차를 잇는다 (대표 결정 2026-12-05)
   return round + 1;
 }
@@ -3180,7 +3238,9 @@ $('saveBtn').addEventListener('click', () => {
   if (ins.length && st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
   const resp = st.priceType === 'R' || newR;
   const price = st.priceType === 'RF' ? fee : resp ? 0 : Number(st.priceType);
-  for (const c of st.batch) c.cid ||= newCid();
+  dedupeCids(st.batch, newCid);
+  if (cardConflict(st.batch, recs0, st.farm.id, d)) return toast('같은 카드가 이미 다른 내용으로 저장돼 있습니다. 그 카드를 지우고 다시 입력하세요');
+  const usedPrice = { v: st.priceType, fee: st.priceFee };
   // 팝업 확인은 여기 한 번 (개체별 결과 목록)
   const planned = new Map(plan0.items.map((x) => [x.tag, x]));
   const sum = saveSummary(st.batch, (tag) => planned.get(tag)?.rec, (c) => fmtTag(c.mid, c.nine), (c) => {
@@ -3193,6 +3253,11 @@ $('saveBtn').addEventListener('click', () => {
   if (!confirm(`${fl(st.farm.name, st.farm.owner)} · ${d}\n${sum.text}${dayNote}\n\n저장할까요?`)) return;
   // 확인하는 동안 다른 화면에서 기록이 바뀌었을 수 있어, 다시 읽어 같은지 확인하고 새로 읽은 목록 위에서 반영
   const all = records(); refreshLater(all);
+  if (ins.length && priceDrift(usedPrice, priceOptions())) { // 확인하는 동안 다른 화면에서 같은 소 기록이 들어와 청구 방식이 달라짐
+    defaultPrice({ current: priceOptions() }); checkDup(); saveDraft();
+    return toast('단가/대상이 바뀌었습니다. 다시 확인하세요');
+  }
+  if (cardConflict(st.batch, all, st.farm.id, d)) return toast('같은 카드가 이미 다른 내용으로 저장돼 있습니다. 그 카드를 지우고 다시 입력하세요');
   const plan = planPregCards(st.batch, st.farm.id, d, all);
   if (plan.problems.length || plan.items.map((x) => x.sig).join('|') !== plan0.items.map((x) => x.sig).join('|')) {
     checkDup(); validate();
@@ -3224,9 +3289,8 @@ $('saveBtn').addEventListener('click', () => {
     };
   });
   // 저장 순서: 보류 → 기록 (기록이 실패하면 보류 되돌림). 실패하면 카드는 그대로 둠
-  const hs = holdState();
   const res = commitCardSave({
-    prevHolds: hs.list, holdsBroken: hs.broken, addHolds: holdRows,
+    readHolds: holdState, addHolds: holdRows,
     writeHolds: (v) => LS.set('holds', v),
     writeRecords: () => saveRecords([...all.map((x) => pregChanges.get(x.id) || x), ...saved], { keepDraft: true }),
   });
@@ -3275,8 +3339,8 @@ function renderList() {
   const tech = rs.filter((r) => r.semenBy === 'tech').length, farm = rs.filter((r) => r.semenBy === 'farm').length;
   $('semenSum').textContent = `수정사 정액 ${tech}개 · 농가 정액 ${farm}개${tech + farm < rs.length ? ' · 공급 기록 있는 건만' : ''}`;
   const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
-  const holds = holdState().list.filter((h) => h?.date === d).sort((a, b) => String(b.created).localeCompare(String(a.created)));
-  const holdHtml = holds.map((h) => `<div class="hold-card frow"><div class="m"><div style="font-weight:700">${esc(fl(h.farm, ownerOf(h.farmId, h.owner)))} · ${esc(fmtTag(h.tag.slice(0, 3), h.tag.slice(3)))}</div>
+  const holds = holdState().valid.filter((h) => h.date === d).sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  const holdHtml = holds.map((h) => `<div class="hold-card frow"><div class="m"><div style="font-weight:700">${esc(fl(h.farm || '', ownerOf(h.farmId, h.owner)))} · ${esc(fmtTag(h.tag.slice(0, 3), h.tag.slice(3)))}</div>
     <div class="mut"><span class="badge wait">검진만 · 수정 보류</span> ${esc(h.note)}</div></div>
     <button class="x" type="button" data-hdel="${esc(h.id)}">삭제</button></div>`).join('');
   $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true)).join('') : holds.length ? '' : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>') + holdHtml
@@ -3449,9 +3513,9 @@ function setFirst(id) {
 function recClick(e) {
   const hd = e.target.closest('[data-hdel]');
   if (hd) {
-    const hs = holdState(), h = hs.list.find((x) => x?.id === hd.dataset.hdel);
+    const h = holdState().valid.find((x) => x.id === hd.dataset.hdel);
     if (!h || !confirm(`${h.farm} ${fmtTag(h.tag.slice(0, 3), h.tag.slice(3))} 보류 기록(${h.note})을 삭제할까요?`)) return;
-    if (hs.broken || !LS.set('holds', hs.list.filter((x) => x?.id !== h.id))) return toast('삭제 안 됨 (보류 자료를 저장하지 못했습니다)');
+    if (!removeHoldNow(h.id, { readHolds: holdState, writeHolds: (v) => LS.set('holds', v) }).ok) return toast('삭제 안 됨 (보류 자료를 저장하지 못했습니다)');
     renderList(); checkDup(); return;
   }
   const edit = e.target.closest('[data-edit]'); if (edit) return openRecordEdit(edit.dataset.edit);

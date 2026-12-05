@@ -13,13 +13,14 @@ function between(start, end) {
   return html.slice(a, b);
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
-const src = ['dayGap', 'compareCowRecords'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(');
+const src = ['dayGap', 'compareCowRecords'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'function lastHold(');
 const ctx = {
   st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
+  brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -91,45 +92,118 @@ test('6) 새 소 목록: 수정 카드로 저장한 소만 수정일(last)을 �
   assert.equal(rows[0].last, undefined);
   assert.equal(rows[1].last, '2026-12-05');
 });
-// ---- 4) 저장 순서·실패 주입 ----
-function store(initialHolds, { failHolds = false, failRecords = false, failRollback = false } = {}) {
-  const s = { holds: initialHolds, recordWrites: 0, holdWrites: [] };
+// ---- 4) 저장 순서·실패 주입 (쓰는 순간 새로 읽음) ----
+function store(initial, { failHolds = false, failRecords = false, failRollback = false, other = null } = {}) {
+  const s = { holds: initial, recordWrites: 0, holdWrites: 0 };
   return {
     s,
-    writeHolds: (v) => { s.holdWrites.push(v); if (failHolds || (failRollback && s.holdWrites.length > 1)) return false; s.holds = v; return true; },
-    writeRecords: () => { s.recordWrites++; return !failRecords; },
+    readHolds: () => ({ list: s.holds, broken: false }),
+    writeHolds: (v) => { s.holdWrites++; if (failHolds || (failRollback && s.holdWrites > 1)) return false; s.holds = v; return true; },
+    writeRecords: () => { s.recordWrites++; if (other) { s.holds = [...s.holds, other]; } return !failRecords; },
   };
 }
-const H = (id) => ({ id, tag: TAG });
+const H = (id, note = 'x') => ({ id, tag: TAG, date: '2026-12-05', farmId: 'F1', note });
+const ids = (arr) => JSON.stringify(arr.map((h) => h.id));
 test('4) 보류 저장 실패: 기록은 쓰지 않음', () => {
   const k = store([], { failHolds: true });
-  const r = api.commitCardSave({ prevHolds: [], holdsBroken: false, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  const r = api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
   assert.equal(r.ok, false); assert.equal(k.s.recordWrites, 0); assert.equal(k.s.holds.length, 0);
 });
-test('4) 기록 저장 실패: 보류를 되돌림, 카드 유지(재시도 가능)', () => {
+test('4) 기록 저장 실패: 내가 넣은 보류만 되돌림, 카드 유지', () => {
   const k = store([H('old')], { failRecords: true });
-  const r = api.commitCardSave({ prevHolds: [H('old')], holdsBroken: false, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
-  assert.equal(r.ok, false); assert.equal(JSON.stringify(k.s.holds.map((h) => h.id)), JSON.stringify(['old']));
+  const r = api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(r.ok, false); assert.equal(ids(k.s.holds), '["old"]');
+});
+test('B) 롤백할 때 그사이 다른 탭이 넣은 보류는 보존', () => {
+  const k = store([], { failRecords: true, other: H('other-tab') });
+  const r = api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(r.ok, false); assert.equal(ids(k.s.holds), '["other-tab"]');
+});
+test('B) 저장은 쓰는 순간 새로 읽은 목록 위에 더함 (다른 탭 보류 유실 없음)', () => {
+  const k = store([H('a')]);
+  const stale = [H('a')]; // 화면이 들고 있던 옛 목록
+  k.s.holds = [H('a'), H('b-from-other-tab')];
+  api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(ids(k.s.holds), '["a","b-from-other-tab","h-1"]');
+  assert.equal(stale.length, 1);
+});
+test('B) 삭제: confirm 뒤 새로 읽어 그 id만 지움 (그 사이 다른 탭이 넣은 B 보존)', () => {
+  const k = store([H('A')]);
+  k.s.holds = [H('A'), H('B')]; // 삭제 확인 중에 다른 쪽이 B를 추가
+  const r = api.removeHoldNow('A', { readHolds: k.readHolds, writeHolds: k.writeHolds });
+  assert.equal(r.ok, true); assert.equal(ids(k.s.holds), '["B"]');
+  assert.equal(api.removeHoldNow('A', { readHolds: k.readHolds, writeHolds: k.writeHolds }).gone, true);
+  const broken = { readHolds: () => ({ list: [], broken: true }), writeHolds: () => true };
+  assert.equal(api.removeHoldNow('A', broken).ok, false);
 });
 test('4) 되돌리기까지 실패하면 알리고, 재시도하면 보류가 중복되지 않음', () => {
   const k = store([], { failRecords: true, failRollback: true });
-  const r = api.commitCardSave({ prevHolds: [], holdsBroken: false, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
-  assert.equal(r.ok, false); assert.equal(r.partial, true);
-  assert.equal(JSON.stringify(k.s.holds.map((h) => h.id)), JSON.stringify(['h-1'])); // 남아 있음
+  const r = api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(r.partial, true); assert.equal(ids(k.s.holds), '["h-1"]');
   const k2 = store(k.s.holds);
-  const again = api.commitCardSave({ prevHolds: k.s.holds, holdsBroken: false, addHolds: [H('h-1')], writeHolds: k2.writeHolds, writeRecords: k2.writeRecords });
-  assert.equal(again.ok, true); assert.equal(JSON.stringify(k2.s.holds.map((h) => h.id)), JSON.stringify(['h-1'])); assert.equal(k2.s.holdWrites.length, 0);
+  const again = api.commitCardSave({ readHolds: k2.readHolds, addHolds: [H('h-1')], writeHolds: k2.writeHolds, writeRecords: k2.writeRecords });
+  assert.equal(again.ok, true); assert.equal(ids(k2.s.holds), '["h-1"]'); assert.equal(k2.s.holdWrites, 0);
 });
-test('4) 성공하면 보류와 기록이 한 번씩, 보류가 없으면 보류 쓰기 없음', () => {
+test('4) 성공: 보류 1번·기록 1번, 보류가 없으면 보류 쓰기 없음', () => {
   const k = store([]);
-  assert.equal(api.commitCardSave({ prevHolds: [], holdsBroken: false, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords }).ok, true);
-  assert.equal(k.s.holdWrites.length, 1); assert.equal(k.s.recordWrites, 1);
+  assert.equal(api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords }).ok, true);
+  assert.equal(k.s.holdWrites, 1); assert.equal(k.s.recordWrites, 1);
   const k2 = store([]);
-  api.commitCardSave({ prevHolds: [], holdsBroken: false, addHolds: [], writeHolds: k2.writeHolds, writeRecords: k2.writeRecords });
-  assert.equal(k2.s.holdWrites.length, 0);
+  api.commitCardSave({ readHolds: k2.readHolds, addHolds: [], writeHolds: k2.writeHolds, writeRecords: k2.writeRecords });
+  assert.equal(k2.s.holdWrites, 0);
 });
 test('10) 보류 자료가 깨져 있으면 덮어쓰지 않고 저장 중단', () => {
-  const k = store([]);
-  const r = api.commitCardSave({ prevHolds: [], holdsBroken: true, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
-  assert.equal(r.ok, false); assert.equal(k.s.holdWrites.length, 0); assert.equal(k.s.recordWrites, 0);
+  const k = store([]); k.readHolds = () => ({ list: [], broken: true });
+  const r = api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(r.ok, false); assert.equal(k.s.holdWrites, 0); assert.equal(k.s.recordWrites, 0);
+});
+test('C) 이미 저장된 h-cid: 같으면 건너뜀, 소견을 고쳤으면 갱신, 롤백하면 옛 소견 복원', () => {
+  const m = api.mergeHolds([H('h-1', '낭종')], [H('h-1', '낭종'), H('h-2', 'b')]);
+  assert.equal(JSON.stringify(m.added), '["h-2"]'); assert.equal(m.replaced.size, 0);
+  const k = store([H('h-1', '낭종')], { failRecords: true });
+  const r = api.commitCardSave({ readHolds: k.readHolds, addHolds: [H('h-1', '난소정지')], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(r.ok, false); assert.equal(k.s.holds[0].note, '낭종');
+  const k2 = store([H('h-1', '낭종')]);
+  api.commitCardSave({ readHolds: k2.readHolds, addHolds: [H('h-1', '난소정지')], writeHolds: k2.writeHolds, writeRecords: k2.writeRecords });
+  assert.equal(k2.s.holds[0].note, '난소정지');
+});
+test('C) 한 배치 안 cid 중복은 새 cid, r-cid 기록이 다른 내용이면 충돌', () => {
+  const batch = [{ mid: '002', nine: '111111111', kpn: 'KPN1', cid: 'x' }, { mid: '002', nine: '222222222', kpn: 'KPN1', cid: 'x' }, { mid: '002', nine: '333333333', kpn: 'KPN1' }];
+  let k = 0; api.dedupeCids(batch, () => 'new' + ++k);
+  assert.equal(JSON.stringify(batch.map((c) => c.cid)), '["x","new1","new2"]');
+  const rec = { id: 'r-x', tag: '002111111111', farmId: 'F1', date: DAY, kpn: 'KPN1' };
+  assert.equal(api.cardConflict(batch, [rec], 'F1', DAY), null);
+  assert.equal(api.cardConflict(batch, [{ ...rec, kpn: 'KPN9' }], 'F1', DAY)?.cid, 'x');
+  assert.equal(api.cardConflict(batch, [{ ...rec, tag: '002999999999' }], 'F1', DAY)?.cid, 'x');
+});
+test('F) 보류 자료에 손상 항목이 있어도 표시용 목록은 걸러내고 원본은 그대로', () => {
+  ctx.__holds = [{ date: '2026-12-05' }, null, 7, H('ok'), { ...H('bad-date'), date: 'zz' }];
+  const hs = api.holdState();
+  assert.equal(hs.list.length, 5); assert.equal(ids(hs.valid), '["ok"]'); assert.equal(hs.broken, false);
+  ctx.__holds = { not: 'array' };
+  const hb = api.holdState();
+  assert.equal(hb.broken, true); assert.equal(hb.valid.length, 0);
+  ctx.__holds = undefined;
+});
+// ---- A) 확인 뒤 오청구 ----
+test('A) 수정: confirm 사이 다른 탭이 같은 소의 미감정 기록을 넣으면 첫 수정→재수정으로 바뀜을 잡아냄', () => {
+  ctx.st.farm = { id: 'F1', name: '책임농장' }; ctx.st.cow = { mid: '002', nine: '111111111' };
+  ctx.respNames = () => ['책임농장']; ctx.LS.get = (k, d) => (k === 'holds' ? d : d);
+  ctx.__recs = []; ctx.__day = '2026-12-05';
+  const before = { ...api.respSuggest(), fee: 120000 };
+  assert.equal(before.v, 'RF');
+  ctx.__recs = [{ id: 'x', resp: true, farmId: 'F1', tag: '002111111111', date: '2026-11-10', preg: null, created: '2026-11-10T09:00:00Z' }];
+  const after = { ...api.respSuggest(), fee: 120000 };
+  assert.equal(after.v, 'RN');
+  assert.equal(api.priceDrift({ v: before.v, fee: before.fee }, after), true);
+  assert.equal(api.priceDrift({ v: 'RN', fee: 0 }, { v: 'RN', fee: 120000 }), false);
+  ctx.__recs = [];
+});
+test('A) 감정: respMode·청구 방식이 확인 뒤 바뀌면 서명이 달라짐 (10만 원 안내 후 0원 저장 방지)', () => {
+  const rec = R({ id: 'a', resp: true, price: 0 });
+  const sig = (isNew) => { ctx.isNewR = () => isNew; return api.planPregCards([card('preg')], 'F1', DAY, [rec]).items[0].sig; };
+  const was = ctx.isNewR;
+  assert.notEqual(sig(false), sig(true));
+  assert.notEqual(api.planPregCards([card('preg')], 'F1', DAY, [rec]).items[0].sig, api.planPregCards([card('preg')], 'F1', DAY, [{ ...rec, respMode: 'new' }]).items[0].sig);
+  ctx.isNewR = was;
 });

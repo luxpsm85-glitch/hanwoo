@@ -30,7 +30,7 @@ function make({ records = [], calvings = {}, farms = [] } = {}) {
   };
   vm.createContext(ctx);
   const src = ['dayGap', 'compareCowRecords', 'farmCowKey'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
-    + ['calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats'].map(fn).join('\n')
+    + ['lastStintRows', 'calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats'].map(fn).join('\n')
     + '\nthis.api = { nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats };';
   vm.runInContext(src, ctx);
   return ctx.api;
@@ -121,4 +121,33 @@ test('200일 넘게 비었다 재수정: 앞 수정은 공태(유산 추정), �
   assert.equal(s.a.pregnancies, 1);
   assert.equal(s.a.presumed, 0);
   assert.equal(s.list[0].round, 2);
+});
+test('D) 분만 경계가 연수정에 묻히지 않음: 1/1 N, 10/17 N, 10/18 분만 뒤 10/18 Y → 확정 1건 ÷ 회차 1 = 100%', () => {
+  const api = make({ records: [R('F1', '2026-01-01', 'N'), R('F1', '2026-10-17', 'N'), R('F1', '2026-10-18', 'Y')], calvings: { [TAG]: '2026-10-18' } });
+  const s = yearStats(api, '2026', NOW, 'F1');
+  assert.equal(s.b.confirmed, 1);
+  assert.equal(s.b.rounds, 1);
+  assert.equal(s.b.rate, 100);
+  // 분만 경계가 없으면 10/17·10/18이 한 회로 합쳐져 (연수정) 회차가 달라짐
+  const old = make({ records: [R('F1', '2026-01-01', 'N'), R('F1', '2026-10-17', 'N'), R('F1', '2026-10-18', 'Y')] });
+  assert.equal(yearStats(old, '2026', NOW, 'F1').b.rounds, 2);
+});
+test('D) nextCowRound: 분만이 하루 간격 연수정보다 먼저 경계', () => {
+  const api = make();
+  assert.equal(api.nextCowRound('2026-10-18', { date: '2026-10-17', preg: null }, 3, '2026-10-18'), 1);
+  assert.equal(api.nextCowRound('2026-10-18', { date: '2026-10-17', preg: null }, 3, null), 3);
+});
+test('E) 농가 복귀 A→B→A: A 1/1 N → B 2/1 Y → A 3/1 Y 는 A 확정 1건·1회차 (50%가 아님)', () => {
+  const api = make({ records: [R('A', '2026-01-01', 'N'), R('B', '2026-02-01', 'Y'), R('A', '2026-03-01', 'Y')] });
+  const a = yearStats(api, '2026', NOW, 'A'), b = yearStats(api, '2026', NOW, 'B');
+  assert.equal(a.b.confirmed, 1);
+  assert.equal(a.b.rounds, 1);
+  assert.equal(a.b.rate, 100);
+  assert.equal(b.b.confirmed, 0); // 앞 농가 쪽 (옮겨 갔다 해도 마지막이 아님)
+  assert.equal(b.movedOut, 1);
+});
+test('E) 옮기지 않은 소는 그대로 (A 1/1 N → A 3/1 Y = 2회차 50%)', () => {
+  const api = make({ records: [R('A', '2026-01-01', 'N'), R('A', '2026-03-01', 'Y')] });
+  const a = yearStats(api, '2026', NOW, 'A');
+  assert.equal(a.b.rounds, 2);
 });
