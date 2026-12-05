@@ -106,7 +106,7 @@
   .preg-farm-pick { width:100%; border:0; background:none; color:inherit; font:inherit; text-align:left; padding:0; min-height:34px; }
   .status-action { flex:none; min-height:40px; min-width:42px; padding:4px 5px; font-size:13px; white-space:nowrap; }
   .status-action:disabled { opacity:.5; }
-  #presumedSearch { min-height:44px; padding:7px 9px; font-size:15px; border-radius:0; }
+  #presumedSearch { display:block; width:100%; box-sizing:border-box; min-height:44px; padding:7px 9px; font-size:15px; border:1px solid var(--line); border-radius:10px; margin:0 0 6px; }
   #presumedList { background:#fff; margin-bottom:6px; }
   .cow-status-row > :first-child { flex:1; min-width:0; }
   #calvingDialog { width:100%; max-width:560px; margin:auto auto 0; padding:0; border:0; border-radius:16px 16px 0 0; }
@@ -346,12 +346,12 @@
 <!-- 감정대기 -->
 <section id="tab-preg" class="hide">
   <div class="dd status-farm" id="pregFarmField"></div>
+  <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off"
+    aria-label="개체 번호 검색 (감정대기·추정임신)" placeholder="개체 번호 4자리 (감정대기·추정임신)">
+  <div id="presumedList"></div>
   <div class="cow-status-total" id="pregTotal"></div>
   <div class="cow-status-farm hide" id="pregSelected">
     <h2 id="pregHead"></h2>
-    <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off"
-      aria-label="추정임신 소 불러오기 (번호 4자리)" placeholder="추정임신 소 불러오기 (번호 4자리)">
-    <div id="presumedList"></div>
     <div id="pregList"></div>
   </div>
   <div id="pregFarms"></div>
@@ -616,7 +616,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v30'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v31'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1111,9 +1111,12 @@ function farmCowInseminations() {
     for (const c of farm.cows) {
       if (!validDay(c.last)) continue;
       const tag = cowTag(c), key = farmCowKey({ farmId: farm.id, tag });
+      // 농가 목록 날짜(한우AI 날짜가 섞임)는 앱에 기록이 하나도 없는 소에만 쓴다.
+      // 기록이 있으면 수기 엑셀·앱 입력 날짜가 진짜 (대표 결정 2026-12-05)
       if (!groups.has(key)) groups.set(key, { rows: [], farmId: farm.id, tag });
       const history = groups.get(key);
-      if (c.last > (history.listDate || history.last?.date || '')) history.listDate = c.last;
+      if (history.rows.length) continue;
+      if (c.last > (history.listDate || '')) history.listDate = c.last;
     }
   }
   const cows = [];
@@ -1594,11 +1597,13 @@ function cowStatusRows(tab, day = today()) {
     const calving = calvingOf(cow.tag, calvings);
     const actual = calving && calving > cow.lastDate ? calving : null;
     const expected = expectedCalvingDay(cow.lastDate);
+    const result = services.at(-1).result;
     if (tab === 'pregnant') {
-      const result = services.at(-1).result;
-      if (since < PRESUMED_PREG_DAYS || since >= BREED_WAIT_DAY || result === 'N' || actual) continue;
+      // 임신 탭 (대표 결정 2026-12-05): 임신 확인(Y)은 일수와 상관없이, 감정 안 한 소는 120일부터 '추정'
+      if (since >= BREED_WAIT_DAY || result === 'N' || actual) continue;
+      if (result !== 'Y' && since < PRESUMED_PREG_DAYS) continue;
       rows.push({ ...cow, days: since, expected, overdue: day >= expected, calvingFrom: cow.lastDate, confirmed: result === 'Y' });
-    } else if (cow.lastRec?.preg === 'N' && !actual) {
+    } else if (result === 'N' && !actual) {
       // 공태 판정 소 (대표 결정 2026-12-01): 수정대기에 올리고 분만일 기준 +N일.
       // 분만일 = 기록된 분만일(마지막 수정 전) → 없으면 그 앞 임신(Y) 수정일 +290 → 없으면 모름(마지막 수정 후 일수로 정렬)
       const prevY = inseminationsBeforeCalving(cow, cow.lastDate).confirmed;
@@ -1836,7 +1841,9 @@ $('calvingForm').addEventListener('submit', (e) => { e.preventDefault(); finishC
 $('calvingDelete').addEventListener('click', () => finishCalving(true));
 $('calvingCancel').addEventListener('click', () => calvingDialog.close());
 calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calvingEdit = null; });
-const isPregPending = (r) => pstate(r) === null || (!r.preg && r.pregReopened);
+// 감정대기 (대표 결정 2026-12-05): 감정 안 했고 재수정도 없는 기록 중 마지막 수정(연수정 마지막 날) 후 120일 미만.
+// 120일부터는 임신 탭 '추정'으로 넘어간다. 과거 기록(O)도 같은 기준 — 두 목록 사이에 빠지는 소가 없게.
+const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened)) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS;
 function pregQueueRows(rows, rounds) {
   return rows.map((r) => `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
@@ -1872,6 +1879,8 @@ function renderPregTab() {
     item.presumed++;
     candidates.set(farm.id, item);
   }
+  // 감정할 소가 없는 농가도 이름으로 찾을 수 있게 (0두로 표시)
+  for (const f of FARMS) if (!candidates.has(f.id)) candidates.set(f.id, { id: f.id, name: f.name, owner: f.owner, n: 0, presumed: 0 });
   const items = [...candidates.values()];
   const selected = pregFarm != null;
   const group = selected ? groups.find(({ id }) => id === pregFarm) : null;
@@ -1894,6 +1903,7 @@ function renderPregTab() {
     return;
   }
   statusFarmPickers.preg.update(items, null);
+  renderPresumedSearch();
   $('pregFarms').innerHTML = groups.map((g) => `<div class="cow-status-farm">
     <h2><button type="button" class="preg-farm-pick" data-pfarm="${esc(g.id)}">${pregGroupLabel(g)}</button></h2>
     ${pregQueueRows(g.rows, rounds)}
@@ -1906,25 +1916,38 @@ $('pregFarms').addEventListener('click', (e) => {
 function presumedCows() {
   return cowStatusRows('pregnant').filter((row) => !row.confirmed && !row.lastRec?.preg);
 }
+// 감정대기 검색 (2026-12-05): 감정대기 소 + 추정임신(120일 넘은 미감정) 소를 함께 찾는다.
+// 농가를 골랐으면 그 농가, 안 골랐으면 전체 농가. 굵은 4자리가 같은 소 → 끝자리가 같은 소 → 번호 어딘가에 있는 소 순.
+// 4자리가 같은 소가 여럿이면 모두 보여 주고 농가명·전체 번호로 구분한다.
+function pregSearchPool(farmId) {
+  const all = records(); refreshLater(all);
+  const byFarm = new Map();
+  for (const r of all) if (isPregPending(r) && (farmId == null || r.farmId === farmId)) { if (!byFarm.has(r.farmId)) byFarm.set(r.farmId, []); byFarm.get(r.farmId).push(r); }
+  const pool = [];
+  for (const rs of byFarm.values()) for (const r of pregListOf(rs)) pool.push({ kind: '감정대기', tag: r.tag, farmId: r.farmId, farm: r.farm, owner: ownerOf(r.farmId, r.owner), date: heatEnd(r), kpn: r.kpn, days: daysAgo(heatEnd(r)), id: r.id });
+  for (const row of presumedCows()) if (farmId == null || row.farm.id === farmId) pool.push({ kind: '추정임신', tag: row.tag, farmId: row.farm.id, farm: row.farm.name, owner: row.farm.owner, date: row.lastDate, kpn: row.lastRec?.kpn, days: row.days, id: row.lastRec?.id });
+  return pool;
+}
 function presumedMatches(farmId, digits) {
-  if (farmId == null || !digits) return [];
-  const groupMatch = (row) => Number(row.tag.slice(7, 11).includes(digits));
-  return presumedCows().filter((row) => row.farm.id === farmId && row.tag.includes(digits))
-    .sort((a, b) => groupMatch(b) - groupMatch(a)).slice(0, 5);
+  if (!digits) return [];
+  const rank = (x) => (x.tag.slice(7, 11) === digits ? 3 : x.tag.endsWith(digits) ? 2 : x.tag.slice(7, 11).startsWith(digits) ? 1 : x.tag.includes(digits) ? 0 : -1);
+  return pregSearchPool(farmId).map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
+    .sort((a, b) => b.s - a.s || a.farm.localeCompare(b.farm) || a.tag.localeCompare(b.tag)).slice(0, 20);
 }
 function renderPresumedSearch() {
   const digits = $('presumedSearch').value.replace(/\D/g, '');
   const matches = presumedMatches(pregFarm, digits);
   $('presumedList').innerHTML = matches.map((row) => {
     const [mid, first, four, end] = fmtTag(row.tag.slice(0, 3), row.tag.slice(3)).split(' ');
-    const kpn = kpnName(row.lastRec?.kpn);
+    const kpn = kpnName(row.kpn);
     return `<div class="cow-status-row"><div>
-      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}</div>
-      <div class="cow-status-meta">수정 ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}</div></div>
-      ${row.lastRec
-        ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.lastRec.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.lastRec.id)}">공태</button>`
+      <div class="cow-status-meta">${esc(fl(row.farm, row.owner))}</div>
+      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${row.kind === '감정대기' ? '' : ' wait'}">${esc(row.kind)}</span></div>
+      <div class="cow-status-meta">수정 ${esc(row.date)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}일</div></div>
+      ${row.id
+        ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
         : '<small class="cow-status-meta">앱 기록 없음</small>'}</div>`;
-  }).join('') || (pregFarm != null && digits ? '<div class="cow-status-row mut">맞는 추정임신 소가 없습니다</div>' : '');
+  }).join('') || (digits ? `<div class="cow-status-row mut">${pregFarm != null ? '이 농가에 ' : ''}맞는 감정대기·추정임신 소가 없습니다</div>` : '');
 }
 $('presumedSearch').addEventListener('input', renderPresumedSearch);
 $('presumedList').addEventListener('click', (e) => {
@@ -3305,6 +3328,15 @@ $('sheetTest').addEventListener('click', async () => {
     await loadData(); sync();
   } catch (e) { $('sheetMsg').textContent = '연결 실패: ' + e.message; }
 });
+// 시트에서 기록을 바로잡았을 때(날짜·농가 등) 앱을 새 버전으로 열면 한 번 자동으로 받는다. 다음에 또 바로잡으면 번호를 올림.
+const PULL_VER = 1;
+let lastPullFresh = false;
+async function autoPull() {
+  if (!LS.get('sheetUrl', '') || !LS.get('sheetKey', '') || !navigator.onLine || LS.get('pullVer', 0) >= PULL_VER) return;
+  const n = await pullRecords();
+  if (n >= 0 && lastPullFresh) LS.set('pullVer', PULL_VER);
+  if (n >= 0 && curTab === 'preg') renderPregTab();
+}
 // 시트에 있는데 휴대폰에 없는 기록을 받아 옴 (휴대폰을 바꿨을 때)
 async function pullRecords() {
   $('sheetMsg').textContent = '받는 중…';
@@ -3313,12 +3345,14 @@ async function pullRecords() {
     const j = await sheetCall('records');
     const all = allRecs(), have = new Set(all.map((r) => r.id)); // 지운 기록도 포함 (다시 살아나지 않게)
     const fresh = !syncing && gen0 === syncGen; // 받는 사이에 이 폰이 시트로 보낸 게 있으면 받은 내용이 옛것일 수 있어 덮어쓰지 않음
+    lastPullFresh = fresh;
     const add = j.records.filter((r) => !have.has(r.id));
     // 이미 있는 기록: 이 폰에 안 보낸 변경이 없으면 시트(다른 폰이 바꾼 수금·감정·메모)를 따름
     const MERGE = ['preg', 'pregAt', 'price', 'paid', 'discount', 'received', 'paidAt', 'memo'];
     const norm = (v) => (v === undefined || v === '' ? null : v);
+    const KEY_SYNC = ['date', 'farmId', 'farm', 'owner', 'tag', 'kpn'];
     const byId = new Map(j.records.map((r) => [r.id, r]));
-    let upd = 0, del = 0;
+    let upd = 0, del = 0, fix = 0;
     const merged = all.map((r) => {
       const s = byId.get(r.id);
       if (!s) return r;
@@ -3327,14 +3361,16 @@ async function pullRecords() {
       if (!fresh || !r.synced) return o;
       // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
       if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
-      if (s.tag !== r.tag || s.date !== r.date || MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
+      // 수정일·농가·개체·정액은 앱에서 못 고치고 시트가 정본(손으로 바로잡은 값) → 시트 값을 따름 (2026-12-05)
+      if (KEY_SYNC.some((k) => s[k] && norm(s[k]) !== norm(r[k]))) { fix++; o = { ...o }; for (const k of KEY_SYNC) if (s[k]) o[k] = s[k]; }
+      if (MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
       upd++; o = { ...o }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]);
       if (!paysMatch(o)) delete o.pays; // 다른 폰에서 수금이 바뀌어 이력과 안 맞으면 이력을 버리고 옛 방식(합계 칸)으로
       return o;
     });
     if (!saveAll([...add, ...merged])) throw new Error('저장 안 됨');
     LS.set('histVer', HIST_VER);
-    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}`;
+    $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo(); renderList(); renderUnpaid();
     return add.length;
   } catch (e) { $('sheetMsg').textContent = '받기 실패: ' + e.message; return -1; }
@@ -3638,7 +3674,7 @@ function migrateTodayPrice() {
   migrateTodayPrice();
   if (curTab === 'list') renderList();
   if (curTab === 'unpaid') renderUnpaid();
-  sync();
+  sync().then(autoPull);
   depRefresh();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js');
 })();
