@@ -1933,10 +1933,11 @@ function pregSearchPool(farmId) {
 }
 function presumedMatches(farmId, digits) {
   if (!digits) return [];
+  let others = 0;
   const rank = (x) => (x.tag.slice(7, 11) === digits ? 3 : x.tag.endsWith(digits) ? 2 : x.tag.slice(7, 11).startsWith(digits) ? 1 : x.tag.includes(digits) ? 0 : -1);
   return pregSearchPool(farmId).map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s || a.farm.localeCompare(b.farm) || a.tag.localeCompare(b.tag))
-    .filter((x, i) => x.s === 3 || i < 20); // 굵은 4자리가 같은 소는 모두, 나머지는 20두까지
+    .filter((x) => x.s === 3 || ++others <= 20); // 굵은 4자리가 같은 소는 모두, 나머지는 따로 20두까지
 }
 function renderPresumedSearch() {
   const digits = $('presumedSearch').value.replace(/\D/g, '');
@@ -3353,7 +3354,6 @@ async function pullRecordsOnce() {
     const j = await sheetCall('records');
     const all = allRecs(), have = new Set(all.map((r) => r.id)); // 지운 기록도 포함 (다시 살아나지 않게)
     const fresh = !syncing && gen0 === syncGen; // 받는 사이에 이 폰이 시트로 보낸 게 있으면 받은 내용이 옛것일 수 있어 덮어쓰지 않음
-    lastPullFresh = fresh;
     const add = j.records.filter((r) => !have.has(r.id));
     // 이미 있는 기록: 이 폰에 안 보낸 변경이 없으면 시트(다른 폰이 바꾼 수금·감정·메모)를 따름
     const MERGE = ['preg', 'pregAt', 'price', 'paid', 'discount', 'received', 'paidAt', 'memo'];
@@ -3361,16 +3361,17 @@ async function pullRecordsOnce() {
     const KEY_SYNC = ['date', 'farmId', 'farm', 'owner', 'tag', 'kpn'];
     // 형식이 맞는 값만 받음: 날짜 YYYY-MM-DD, 개체·정액은 글자, 농가는 목록에 있는 농가ID와 이름·농장주를 한 묶음으로
     const farmIds = new Set(FARMS.map((f) => f.id));
-    const keyFromSheet = (s) => {
+    const keyFromSheet = (s, r0) => {
       const o = {};
-      if (typeof s.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.date)) o.date = s.date;
+      if (typeof s.date === 'string' && validDay(s.date) && /^\d{4}-\d\d-\d\d$/.test(s.date)) o.date = s.date;
       if (typeof s.tag === 'string' && s.tag.trim()) o.tag = s.tag.trim();
       if (typeof s.kpn === 'string' && s.kpn.trim()) o.kpn = s.kpn.trim();
-      if (typeof s.farmId === 'string' && farmIds.has(s.farmId) && typeof s.farm === 'string' && s.farm.trim()) Object.assign(o, { farmId: s.farmId, farm: s.farm.trim(), owner: typeof s.owner === 'string' ? s.owner.trim() : '' });
+      if (typeof s.farmId === 'string' && s.farmId && s.farmId !== r0.farmId && !farmIds.has(s.farmId)) farmWait++; // 농가 목록이 아직 옛것 → 다음에 다시
+      else if (typeof s.farmId === 'string' && farmIds.has(s.farmId) && typeof s.farm === 'string' && s.farm.trim()) Object.assign(o, { farmId: s.farmId, farm: s.farm.trim() }, typeof s.owner === 'string' ? { owner: s.owner.trim() } : {});
       return o;
     };
     const byId = new Map(j.records.map((r) => [r.id, r]));
-    let upd = 0, del = 0, fix = 0;
+    let upd = 0, del = 0, fix = 0, farmWait = 0;
     const merged = all.map((r) => {
       const s = byId.get(r.id);
       if (!s) return r;
@@ -3380,14 +3381,17 @@ async function pullRecordsOnce() {
       // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
       if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
       // 수정일·농가·개체·정액은 앱에서 못 고치고 시트가 정본(손으로 바로잡은 값) → 시트 값을 따름 (2026-12-05)
-      const sk = keyFromSheet(s);
+      const sk = keyFromSheet(s, r);
       if (KEY_SYNC.some((k) => k in sk && sk[k] !== r[k])) { fix++; o = { ...o, ...sk }; }
       if (MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
       upd++; o = { ...o }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]);
       if (!paysMatch(o)) delete o.pays; // 다른 폰에서 수금이 바뀌어 이력과 안 맞으면 이력을 버리고 옛 방식(합계 칸)으로
       return o;
     });
-    if (!saveAll([...add, ...merged])) throw new Error('저장 안 됨');
+    lastPullFresh = fresh && !farmWait;
+    // 개체번호가 숫자로 온 새 기록은 12자리 글자로 (앞 0 살림)
+    const addOk = add.map((r) => (typeof r.tag === 'number' ? { ...r, tag: String(r.tag).padStart(12, '0') } : r));
+    if (!saveAll([...addOk, ...merged])) throw new Error('저장 안 됨');
     LS.set('histVer', HIST_VER);
     $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo(); renderList(); renderUnpaid();
