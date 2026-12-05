@@ -1298,7 +1298,14 @@ function dedupeCids(batch, gen) {
   for (const c of batch) { if (!c.cid || seen.has(c.cid)) c.cid = gen(); seen.add(c.cid); }
 }
 // 저장 시작 전에 카드 id(재시도 id)를 초안에 먼저 확정해 씀. 초안 쓰기가 실패하면 저장하지 않음 (재시작 뒤에도 같은 카드는 같은 id)
-function prepareSave(batch, gen, writeDraft) { dedupeCids(batch, gen); return !!writeDraft(); }
+// 지운 기록(deleted)의 id는 다시 쓰지 않음: 수정 카드의 r-cid 가 지운 기록과 같으면 카드에 새 cid를 줌 (지운 기록의 수금·감정은 그대로 둠). 바꾼 카드 수를 돌려줌
+function reissueDeletedCids(batch, allList, gen) {
+  const gone = new Set(allList.filter((r) => r?.deleted).map((r) => r.id));
+  let n = 0;
+  for (const c of batch) if (c.cid && cardAct(c) === 'ins' && gone.has('r-' + c.cid)) { c.cid = gen(); n++; }
+  return n;
+}
+function prepareSave(batch, gen, writeDraft, allList = []) { reissueDeletedCids(batch, allList, gen); dedupeCids(batch, gen); return !!writeDraft(); }
 // 초안 복구: 이미 저장된 카드는 빼고, 같은 id의 보류인데 소견이 다른 초안은 '갱신' 대상으로 되살림
 function restorableCards(cards, { recs, holds, farmId, day }) {
   const rec = new Map(recs.map((r) => [r?.id, r])), hold = new Map(holds.map((h) => [h?.id, h]));
@@ -1767,7 +1774,7 @@ const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 const calvDay = (tag) => { const d = typeof CALV === 'object' && CALV ? CALV[tag] : null; return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; };
 const heatStart = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d <= r.date && !crossesCalving(d, r.date, calvDay(r.tag))).sort().reverse().reduce((start, d) => (dayGap(start, d) <= 1 ? d : start), r.date); // 하루 간격으로 이어진 연수정의 첫날
 const heatEnd = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d >= r.date && !crossesCalving(r.date, d, calvDay(r.tag))).sort().reduce((end, d) => (dayGap(d, end) <= 1 ? d : end), r.date); // 하루 간격으로 이어진 연수정의 마지막 날
-const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1 && !crossesCalving(r.date, x.date, calvDay(r.tag))) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
 const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', O: '' };
 const priceLabel = (r) => {
   const p = pstate(r);
@@ -3103,9 +3110,9 @@ function restoreDraftFarm(d, f) {
     ...c, kpn: Object.hasOwn(c, 'kpn') ? c.kpn : st.kpn,
     semenBy: (c.semenBy ?? d.semenBy) === 'farm' ? 'farm' : 'tech', cid: c.cid || newCid(),
   }));
-  { // 이미 저장된 카드(저장은 됐는데 초안 비우기가 안 된 경우)는 되살리지 않음
+  { // 옛 초안의 공용 메모를 먼저 카드로 옮긴 뒤, 이미 저장된 카드(저장은 됐는데 초안 비우기가 안 된 경우)를 가려냄
+    applyLegacyMemo(st.batch, d.memo);
     st.batch = restorableCards(st.batch, { recs: allRecs(), holds: holdState().list, farmId: f.id, day: d.date });
-    applyLegacyMemo(st.batch, d.memo); // 옛 초안의 공용 메모 → 메모가 빈 수정 카드
   }
   refreshBatchCows(f);
   selectLastBatchCow();
@@ -3269,7 +3276,7 @@ $('saveBtn').addEventListener('click', () => {
   if (ins.length && st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
   const resp = st.priceType === 'R' || newR;
   const price = st.priceType === 'RF' ? fee : resp ? 0 : Number(st.priceType);
-  if (!prepareSave(st.batch, newCid, saveDraft)) return toast('초안을 저장하지 못해 저장을 중단합니다. 휴대폰 저장 공간을 확인하세요');
+  if (!prepareSave(st.batch, newCid, saveDraft, allRecs())) return toast('초안을 저장하지 못해 저장을 중단합니다. 휴대폰 저장 공간을 확인하세요');
   if (cardConflict(st.batch, recs0, st.farm.id, d)) return toast('같은 카드가 이미 다른 내용으로 저장돼 있습니다. 그 카드를 지우고 다시 입력하세요');
   const usedPrice = { v: st.priceType, fee: st.priceFee };
   // 팝업 확인은 여기 한 번 (개체별 결과 목록)
@@ -3284,6 +3291,10 @@ $('saveBtn').addEventListener('click', () => {
   if (!confirm(`${fl(st.farm.name, st.farm.owner)} · ${d}\n${sum.text}${dayNote}\n\n저장할까요?`)) return;
   // 확인하는 동안 다른 화면에서 기록이 바뀌었을 수 있어, 다시 읽어 같은지 확인하고 새로 읽은 목록 위에서 반영
   const all = records(); refreshLater(all);
+  if (reissueDeletedCids(st.batch, allRecs(), newCid)) { // 확인하는 동안 같은 카드의 기록이 지워짐: 새 id로 다시 확인
+    saveDraft(); checkDup(); validate();
+    return toast('그사이 같은 카드의 기록이 지워졌습니다. 다시 확인하세요');
+  }
   if (ins.length && priceDrift(usedPrice, priceOptions())) { // 확인하는 동안 다른 화면에서 같은 소 기록이 들어와 청구 방식이 달라짐
     defaultPrice({ current: priceOptions() }); checkDup(); saveDraft();
     return toast('단가/대상이 바뀌었습니다. 다시 확인하세요');

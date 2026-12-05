@@ -259,3 +259,20 @@ test('첫수정 버튼: 책임수정이 아니거나 설정 시각·시작일·�
   assert.ok(!makeEnv({ ...FIRST, respStart: {} }).canFirst(fr()));
   assert.ok(!makeEnv({ ...FIRST, respFees: { A: 0 } }).canFirst(fr()));
 });
+
+test('pstate: 분만 전 연수정은 분만 뒤 수정 때문에 재수정(R)이 되지 않음', () => {
+  const a = makeEnv({ calvings: { '123456789': '2026-10-18' } });
+  const r16 = R({ id: '16', date: '2026-10-16', preg: 'Y' }), r17 = R({ id: '17', date: '2026-10-17' }), r18 = R({ id: '18', date: '2026-10-18' }), r19 = R({ id: '19', date: '2026-10-19' });
+  a.refreshLater([r16, r17, r18, r19]);
+  assert.equal(a.pstate(r16), 'Y');
+  assert.equal(a.pstate(r17), 'Y'); // 같은 발정의 임신을 따름 (공태·재수정 아님)
+  assert.equal(a.pstate(r19), null);
+  // 감정이 없어도 분만 앞 기록은 R 이 아님
+  const n16 = R({ id: '16', date: '2026-10-16' });
+  a.refreshLater([n16, r17, r18, r19]);
+  assert.equal(a.pstate(r17), null); assert.equal(a.pstate(n16), null);
+  // 분만 기록이 없으면 옛 규칙 그대로
+  const b = makeEnv();
+  b.refreshLater([r17, r19]);
+  assert.equal(b.pstate(r17), 'R');
+});

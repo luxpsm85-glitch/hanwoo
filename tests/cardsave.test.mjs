@@ -20,7 +20,7 @@ const ctx = {
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -282,4 +282,30 @@ test('카드 메모: 이미 저장된 r-cid 기록과 메모만 다르면 충돌
   // 초안 복구: 메모가 달라졌으면 카드를 살려 갱신
   assert.equal(api.restorableCards([c], { recs: [rec], holds: [], farmId: 'F1', day: DAY }).length, 1);
   assert.equal(api.restorableCards([{ ...c, memo: '옛 메모' }], { recs: [rec], holds: [], farmId: 'F1', day: DAY }).length, 0);
+});
+test('지운 기록의 r-cid 는 다시 쓰지 않음: 카드에 새 cid, 지운 기록(수금·감정)은 불변', () => {
+  const dead = { id: 'r-x', tag: '002111111111', farmId: 'F1', date: DAY, kpn: 'KPN1', memo: '옛', deleted: true, preg: 'Y', price: 110000, received: 95000 };
+  const before = JSON.stringify(dead);
+  const live = [], all = [dead];
+  const batch = [{ mid: '002', nine: '111111111', kpn: 'KPN1', act: 'ins', cid: 'x', memo: '새 메모' }, { mid: '002', nine: '222222222', kpn: 'KPN1', act: 'ins', cid: 'y' }];
+  let n = 0, drafted = 0;
+  assert.equal(api.prepareSave(batch, () => 'new' + (++n), () => { drafted++; return true; }, all), true);
+  assert.equal(drafted, 1); assert.notEqual(batch[0].cid, 'x'); assert.equal(batch[1].cid, 'y');
+  // 새 cid 는 지운 기록과 겹치지 않아 충돌·갱신 대상이 아니고 새 기록으로 저장됨
+  assert.equal(api.cardConflict(batch, live, 'F1', DAY), null);
+  assert.equal(api.planMemoUpdates(batch, live, 'F1', DAY).size, 0);
+  assert.equal(JSON.stringify(dead), before);
+  assert.equal(api.reissueDeletedCids(batch, all, () => 'zz'), 0);
+  // 지우지 않은 기록의 cid 는 그대로 (같은 카드 재시도)
+  const keep = [{ mid: '002', nine: '1', act: 'ins', cid: 'k' }];
+  assert.equal(api.reissueDeletedCids(keep, [{ id: 'r-k', deleted: false }], () => 'zz'), 0); assert.equal(keep[0].cid, 'k');
+});
+test('옛 공용 메모 이전을 먼저 하고 저장본과 비교: 저장된 카드는 빠지고 안 저장된 카드는 메모를 받아 복구', () => {
+  const M = '옛 공용';
+  const a = { mid: '002', nine: '111111111', kpn: 'KPN1', act: 'ins', cid: 'a', memo: '' };
+  const b = { mid: '002', nine: '222222222', kpn: 'KPN1', act: 'ins', cid: 'b', memo: '' };
+  const rec = { id: 'r-a', tag: '002111111111', farmId: 'F1', date: DAY, kpn: 'KPN1', memo: M };
+  const cards = api.applyLegacyMemo([a, b], M);
+  const out = api.restorableCards(cards, { recs: [rec], holds: [], farmId: 'F1', day: DAY });
+  assert.deepEqual(out.map((c) => c.cid), ['b']); assert.equal(out[0].memo, M);
 });
