@@ -136,10 +136,16 @@
   .batch-kpn { min-height:36px; max-width:104px; padding:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #tab-input .batch-semen .seg button { min-width:50px; min-height:36px; font-size:12px; padding:3px 4px; white-space:nowrap; }
   #tab-input .batch-sire { min-height:40px; margin-top:3px; font-size:14px; }
+  .batch-act { margin-top:4px; }
+  #tab-input .batch-act button { min-height:36px; font-size:14px; padding:4px 2px; white-space:nowrap; }
+  .batch-act button:disabled { color:#a5aca6; background:#f3f4f2; }
+  #tab-input .batch-note { min-height:40px; margin-top:3px; font-size:14px; }
+  #loadRow { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .hold-card { margin-top:6px; padding:8px 10px; border:1px dashed var(--line); border-radius:8px; font-size:14px; }
   #kpnPicker { position:absolute; z-index:4; left:0; right:0; top:44px; }
   #kpnList { max-height:var(--kpn-list-height, 250px); overscroll-behavior:contain; }
   #memo { display:block; min-height:44px; }
-  #saveNotice { position:fixed; z-index:9; top:28%; left:50%; transform:translate(-50%,-50%); text-align:center; padding:10px 22px; border-radius:10px; background:#173d24; color:white; font-weight:700; white-space:nowrap; }
+  #saveNotice { position:fixed; z-index:9; top:28%; left:50%; transform:translate(-50%,-50%); text-align:center; padding:10px 22px; border-radius:10px; background:#173d24; color:white; font-weight:700; max-width:92vw; }
   #dateChip { margin:0 0 6px; min-height:40px; border:1px solid #b4541a; border-radius:10px; background:var(--warnbg); color:#833b11; padding:4px 10px; text-align:left; font-size:14px; font-weight:700; }
   #dateWarn { margin:0 0 6px; padding:6px 10px; font-size:14px; }
   #dateDialog { width:min(340px, 94vw); padding:14px; border:1px solid var(--g); border-radius:12px; }
@@ -295,6 +301,7 @@
     <div class="lbl"><span>개체번호 (뒤 4자리, 앞자리만 쳐도 추천)</span><button class="chip" id="recentBtn" style="padding:2px 10px;font-size:13px">최근 개체</button></div>
     <input id="cowQ" inputmode="numeric" placeholder="예: 7 → 7로 시작하는 소 추천" autocomplete="off">
     <div id="cowChips"></div>
+    <div class="hide" id="loadRow"><button class="chip" id="loadPreg" type="button">감정대기 불러오기</button><button class="chip" id="loadBreed" type="button">수정대기 불러오기</button></div>
     <div class="hide" id="cowManual">
       <div class="mut" style="margin:8px 0 6px">목록에 없는 소입니다. 9자리 전체를 입력하세요.</div>
       <div class="row">
@@ -616,7 +623,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v31'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v32'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1071,6 +1078,7 @@ function selectFarm(f, auto = false) {
 }
 function renderFarmSelection() {
   const f = st.farm;
+  $('loadRow').classList.toggle('hide', !f);
   $('farmQ').classList.toggle('hide', !!f && !st.farmSearch);
   $('farmSel').classList.toggle('hide', !f || st.farmSearch);
   if (!f) return;
@@ -1204,10 +1212,10 @@ $('cowMid').addEventListener('change', manualCow);
 function pickCow(c) {
   if (!st.farm || !c) return false;
   if (st.batch.some((row) => cowTag(row) === cowTag(c))) { toast('이미 추가한 개체입니다'); return false; }
-  if (st.batch.length && hasRespFee(st.farm) && !(respStartOf(st.farm.name) && ($('date').value || today()) < respStartOf(st.farm.name))) { toast('책임수정 단가 농가는 한 마리씩 입력하세요'); return false; }
+  if (insCards().length && hasRespFee(st.farm) && !(respStartOf(st.farm.name) && ($('date').value || today()) < respStartOf(st.farm.name))) { toast('책임수정 단가 농가는 한 마리씩 입력하세요'); return false; }
   if (st.batch.length >= 10) { toast('한 번에 10두까지 입력할 수 있습니다'); return false; }
   closeKpn();
-  st.batch.push({ ...c, kpn: st.cow ? st.cow.kpn : st.kpn, kpnPicked: false, semenBy: 'tech', sireIn: '' });
+  st.batch.push({ ...c, kpn: insCards().length ? insCards().at(-1).kpn : st.kpn, kpnPicked: false, semenBy: 'tech', sireIn: '', act: 'ins' });
   addRecentCow(c);
   $('cowQ').value = ''; $('cowNine').value = '';
   selectLastBatchCow();
@@ -1216,7 +1224,7 @@ function pickCow(c) {
   return true;
 }
 function selectLastBatchCow() {
-  st.cow = st.batch.at(-1) || null;
+  st.cow = insCards().at(-1) || st.batch.at(-1) || null;
   if (!restoring) defaultPrice();
   checkDup(); validate();
 }
@@ -1228,28 +1236,63 @@ function batchInb(c) {
   const warning = r.v >= 6.25 ? ' · 경고' : r.v >= 3.125 ? ' · 주의' : '';
   return `근친 ${r.v.toFixed(2)}%(${basis})${warning}`;
 }
+// 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
+const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
+const cardAct = (c) => (Object.hasOwn(ACTS, c?.act) ? c.act : c?.act === '' ? '' : 'ins');
+const insCards = () => st.batch.filter((c) => cardAct(c) === 'ins');
+const cardOk = (c, hasTarget) => { const a = cardAct(c); return a === 'ins' ? !!c.kpn : a === 'hold' ? !!String(c.note || '').trim() : a === 'preg' || a === 'open' ? !!hasTarget : false; };
+function cardCounts(batch) { const n = { ins: 0, preg: 0, open: 0, hold: 0 }; for (const c of batch) { const a = cardAct(c); if (a) n[a]++; } return n; }
+// 저장 전 확인 창 글. lastOf(tag)=대상 기록, fmt(c)=개체번호 글
+function saveSummary(batch, lastOf, fmt) {
+  const n = cardCounts(batch);
+  const head = `수정 ${n.ins} · 임신 ${n.preg} · 공태 ${n.open} · 보류 ${n.hold}`;
+  const lines = batch.map((c, i) => {
+    const a = cardAct(c), last = lastOf(cowTag(c)), was = last?.preg === 'Y' ? '임신' : last?.preg === 'N' ? '공태' : '';
+    const what = a === 'ins' ? `수정 ${c.kpn}${c.semenBy === 'farm' ? ' (농가 정액)' : ''}`
+      : a === 'preg' ? `임신${was && was !== '임신' ? ` (기존 ${was}→임신)` : ''}`
+      : a === 'open' ? `공태${was && was !== '공태' ? ` (기존 ${was}→공태)` : ''}`
+      : a === 'hold' ? `보류: ${String(c.note || '').trim()}` : '결과 없음';
+    return `${i + 1}. ${fmt(c)} — ${what}`;
+  });
+  return { counts: n, head, lines, text: `${head}\n\n${lines.join('\n')}` };
+}
+function cardStatus(history) {
+  const last = history?.last;
+  if (!last) return '';
+  const p = pstate(last);
+  return p === 'Y' ? '현재 임신' : p === 'N' ? '현재 공태' : p === 'R' ? '재수정 공태' : p === null && isPregPending(last) ? `감정대기 +${daysAgo(last.date)}일` : '';
+}
+function lastHold(c) {
+  return (LS.get('holds', []) || []).filter((h) => h.tag === cowTag(c) && h.farmId === st.farm?.id).sort((a, b) => String(b.created).localeCompare(String(a.created)))[0];
+}
 function batchSummary(c, history) {
+  const hold = lastHold(c);
+  const extra = [cardStatus(history), hold ? `보류 ${monthDay(hold.date)} ${hold.note}` : ''];
+  if (cardAct(c) !== 'ins') return [cowHistory(c, history), ...extra].filter(Boolean).join(' · ');
   const priceLabel = st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
     : st.priceType === 'RN' ? `책임 재수정 0원 · ${st.priceWhy}`
     : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}${st.priceWhy ? ` (${st.priceWhy})` : '원'}` : '';
-  return [priceLabel, cowHistory(c, history), batchInb(c)].filter(Boolean).join(' · ');
+  return [priceLabel, cowHistory(c, history), batchInb(c), ...extra].filter(Boolean).join(' · ');
 }
 const openBatchSires = new WeakSet();
 let batchRenderPending = false;
 function checkDup() {
-  if (kpnCow || document.activeElement?.matches('[data-sire-row]')) { batchRenderPending = true; return; }
+  if (kpnCow || document.activeElement?.matches('[data-sire-row], [data-note-row]')) { batchRenderPending = true; return; }
   batchRenderPending = false;
   $('cowBatch').classList.toggle('hide', !st.batch.length);
-  $('batchTitle').textContent = `이번에 수정할 소 ${st.batch.length}두`;
+  $('batchTitle').textContent = `이번 방문에서 볼 소 ${st.batch.length}두`;
   if (!st.batch.length) { $('batchList').innerHTML = ''; return; }
+  refreshLater(records());
   const index = cowHistoryIndex(), d = $('date').value;
   const feeWarning = batchFeeLimit() ? '<div class="warn" style="display:block">책임수정 단가 농가는 한 마리씩 입력하세요</div>' : '';
   $('batchList').innerHTML = feeWarning + st.batch.map((c, i) => {
     const tag = `KOR ${fmtTag(c.mid, c.nine)}`, history = index.get(cowTag(c));
-    const summary = batchSummary(c, history), dup = history?.rows.find((r) => r.date === d);
+    const act = cardAct(c), isIns = act === 'ins';
+    const summary = batchSummary(c, history), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
+    const actButtons = Object.keys(ACTS).map((a) => `<button type="button" data-act="${a}" data-actrow="${esc(i)}" aria-pressed="${act === a}"${act === a ? ' class="on"' : ''}${(a === 'preg' || a === 'open') && !history?.last ? ' disabled title="수정 기록이 있는 소만 고를 수 있습니다"' : ''}>${ACTS[a]}</button>`).join('');
     return `<div class="batch-item">
       <div class="batch-main">
         <div class="batch-info">
@@ -1261,18 +1304,20 @@ function checkDup() {
           <div class="batch-line">
             <span class="batch-summary" title="${esc(summary)}">${esc(summary)}</span>
             ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
-            ${hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}
+            ${!isIns || hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}
           </div>
         </div>
-        <div class="batch-semen">
+        ${!isIns ? '' : `<div class="batch-semen">
           <button class="pay batch-kpn" type="button" data-kpn-row="${esc(i)}" aria-expanded="false">${esc(c.kpn || '정액 선택')}</button>
           <div class="seg" role="group" aria-label="정액 제공">
             <button type="button" data-by="tech" data-row="${esc(i)}" aria-pressed="${!farmSemen}"${!farmSemen ? ' class="on"' : ''}>수정사</button>
             <button type="button" data-by="farm" data-row="${esc(i)}" aria-pressed="${farmSemen}"${farmSemen ? ' class="on"' : ''}>농가</button>
           </div>
-        </div>
+        </div>`}
       </div>
-      ${hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
+      <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
+      ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
+      ${act !== 'hold' ? '' : `<input class="batch-sire batch-note" data-note-row="${esc(i)}" value="${esc(c.note || '')}" placeholder="소견·보류 사유 (필수, 예: 낭종)" aria-label="${esc(tag)} 보류 사유" autocomplete="off" maxlength="80">`}
     </div>`;
   }).join('');
 }
@@ -1282,6 +1327,8 @@ $('batchList').addEventListener('focusout', (e) => {
   }
 });
 $('batchList').addEventListener('input', (e) => {
+  const note = e.target.closest('[data-note-row]');
+  if (note) { st.batch[+note.dataset.noteRow].note = note.value; validate(); return; }
   const b = e.target.closest('[data-sire-row]');
   if (!b) return;
   const c = st.batch[+b.dataset.sireRow];
@@ -1308,6 +1355,15 @@ $('batchList').addEventListener('click', (e) => {
     if (c === kpnCow) { closeKpn(); checkDup(); }
     else openKpn(c, b);
   }
+  if (b.hasAttribute('data-act')) {
+    closeKpn();
+    const c = st.batch[+b.dataset.actrow];
+    if (!c || b.disabled) return;
+    c.act = b.dataset.act;
+    selectLastBatchCow();
+    if (c.act === 'hold') $('batchList').querySelector(`[data-note-row="${+b.dataset.actrow}"]`)?.focus();
+    return;
+  }
   if (b.hasAttribute('data-by')) {
     const c = st.batch[+b.dataset.row];
     c.semenBy = b.dataset.by;
@@ -1323,6 +1379,32 @@ $('batchList').addEventListener('click', (e) => {
     if (!st.batch.length) st.priceConfirm = false;
     selectLastBatchCow();
   }
+});
+// 대기 목록에서 이번 방문 카드로 불러오기 (한 화면 10두까지)
+function loadCards(tags, act) {
+  if (!st.farm) return;
+  closeKpn();
+  const have = new Set(st.batch.map(cowTag));
+  let added = 0, over = 0, dup = 0;
+  for (const tag of tags) {
+    if (have.has(tag)) { dup++; continue; }
+    if (st.batch.length >= 10) { over++; continue; }
+    const known = st.farm.cows.find((c) => cowTag(c) === tag) || { mid: tag.slice(0, 3), nine: tag.slice(3), missing: true };
+    st.batch.push({ ...known, kpn: act === 'ins' ? st.kpn : '', kpnPicked: false, semenBy: 'tech', sireIn: '', act });
+    have.add(tag); added++;
+  }
+  if (added) selectLastBatchCow();
+  toast(!tags.length ? '불러올 소가 없습니다' : `${added}두 불러왔습니다${dup ? ` · 이미 담긴 ${dup}두 제외` : ''}${over ? ` · 10두 한도로 ${over}두는 다음에` : ''}`);
+}
+$('loadPreg').addEventListener('click', () => {
+  if (!st.farm) return;
+  const all = records(); refreshLater(all);
+  loadCards(pregListOf(all.filter((r) => r.farmId === st.farm.id && isPregPending(r))).map((r) => r.tag), '');
+});
+$('loadBreed').addEventListener('click', () => {
+  if (!st.farm) return;
+  const rows = cowStatusRows('breed-wait').filter((row) => row.farm.id === st.farm.id).sort((a, b) => b.days - a.days);
+  loadCards(rows.map((row) => row.tag), 'ins');
 });
 
 // ---------- 정액 ----------
@@ -1543,6 +1625,14 @@ const priceLabel = (r) => {
   }
   return p === 'Y' ? `책임수정 임신 ${won(r.price)}` : p ? `책임수정 ${PLABEL[p]} · 청구 없음` : '책임수정 · 감정 대기';
 };
+// 감정 결과를 기록 한 건에 적용 (setPreg·입력 카드 저장이 함께 씀). 부르기 전에 refreshLater 필요
+function pregUpdate(r, v, atIso) {
+  const updated = { ...r, preg: v, pregAt: v ? atIso : null, synced: false };
+  // 취소한 과거 감정은 자동으로 생략되거나 재수정 공태로 분류되더라도 감정대기에 표시한다.
+  updated.pregReopened = v === null && pstate(updated) !== null;
+  if (r.resp && !isNewR(r)) updated.price = v === 'Y' ? RESP_FEE : 0;
+  return updated;
+}
 function setPreg(id, v) {
   const r = records().find((x) => x.id === id);
   if (!r) return false;
@@ -1551,10 +1641,7 @@ function setPreg(id, v) {
   if (!confirm(`${tag}\n${label}할까요?`)) return;
   const all = records();
   refreshLater(all);
-  const updated = { ...r, preg: v, pregAt: v ? new Date().toISOString() : null, synced: false };
-  // 취소한 과거 감정은 자동으로 생략되거나 재수정 공태로 분류되더라도 감정대기에 표시한다.
-  updated.pregReopened = v === null && pstate(updated) !== null;
-  if (r.resp && !isNewR(r)) updated.price = v === 'Y' ? RESP_FEE : 0;
+  const updated = pregUpdate(r, v, new Date().toISOString());
   if (!saveRecords(all.map((x) => x.id === id ? updated : x))) return toast('저장 안 됨');
   if (curTab === 'preg-log') { renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait'); }
   renderList(); renderPregTab(); renderUnpaid(); sync();
@@ -2592,9 +2679,10 @@ $('unpaidHead').addEventListener('click', async (e) => {
 });
 
 // ---------- 저장 ----------
-const batchFeeLimit = () => st.batch.length > 1 && hasRespFee(st.farm) && !(respStartOf(st.farm.name) && ($('date').value || today()) < respStartOf(st.farm.name)); // 시작일 전(감정 후 방식)은 여러 두 가능
+const batchFeeLimit = () => insCards().length > 1 && hasRespFee(st.farm) && !(respStartOf(st.farm.name) && ($('date').value || today()) < respStartOf(st.farm.name)); // 시작일 전(감정 후 방식)은 여러 두 가능
 function validate() {
-  $('saveBtn').disabled = !(st.farm && $('date').value && st.batch.length && st.batch.every((c) => c.kpn)) || !!batchFeeLimit();
+  const hist = st.batch.some((c) => cardAct(c) === 'preg' || cardAct(c) === 'open') ? cowHistoryIndex() : null;
+  $('saveBtn').disabled = !(st.farm && $('date').value && st.batch.length && st.batch.every((c) => cardOk(c, hist?.get(cowTag(c))?.last))) || !!batchFeeLimit();
   saveDraft();
 }
 
@@ -2981,25 +3069,41 @@ $('saveBtn').addEventListener('click', () => {
   if (initDate()) { saveDraft(); return toast('날짜가 바뀌어 수정일을 오늘로 맞췄습니다. 확인 후 다시 저장하세요'); }
   if (batchFeeLimit()) return toast('책임수정 단가 농가는 한 마리씩 입력하세요');
   const d = $('date').value;
-  if (!d || !st.farm || !st.batch.length || st.batch.some((c) => !c.kpn)) return;
+  if (!d || !st.farm || !st.batch.length) return;
   if (daysAgo(d) < 0) return toast('미래 날짜는 저장할 수 없습니다.');
-  if (st.priceConfirm) {
+  const hist = cowHistoryIndex();
+  if (!st.batch.every((c) => cardOk(c, hist.get(cowTag(c))?.last))) return toast('결과를 고르지 않았거나 빠진 칸이 있는 소가 있습니다');
+  const ins = insCards();
+  if (ins.length && st.priceConfirm) {
     st.priceConfirm = false; saveDraft();
     return toast('입력하는 동안 단가가 바뀌었습니다. 단가를 확인하고 다시 저장하세요');
   }
   const current = priceOptions();
-  if (st.priceType !== current.v || (current.v === 'RF' && st.priceFee !== current.fee)) {
+  if (ins.length && (st.priceType !== current.v || (current.v === 'RF' && st.priceFee !== current.fee))) {
     defaultPrice({ current }); checkDup(); saveDraft();
     return toast('단가가 바뀌었습니다. 확인 후 다시 저장하세요');
   }
   const now = new Date();
   const newR = st.priceType === 'RF' || st.priceType === 'RN', fee = respFee(st.farm.name);
-  if (st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
+  if (ins.length && st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
   const resp = st.priceType === 'R' || newR;
   const price = st.priceType === 'RF' ? fee : resp ? 0 : Number(st.priceType);
-  const all = records();
+  // 팝업 확인은 여기 한 번 (개체별 결과 목록)
+  const sum = saveSummary(st.batch, (tag) => hist.get(tag)?.last, (c) => fmtTag(c.mid, c.nine));
+  if (!confirm(`${fl(st.farm.name, st.farm.owner)} · ${d}\n${sum.text}\n\n저장할까요?`)) return;
+  const all = records(); refreshLater(all);
+  const atIso = now.toISOString();
+  const pregChanges = new Map(); // 기록 id → 감정 반영한 기록
+  for (const c of st.batch) {
+    const a = cardAct(c);
+    if (a === 'preg' || a === 'open') { const last = hist.get(cowTag(c)).last; pregChanges.set(last.id, pregUpdate(last, a === 'preg' ? 'Y' : 'N', atIso)); }
+  }
   const idPrefix = now.getTime().toString(36) + Math.random().toString(36).slice(2, 6);
-  const saved = st.batch.map((c, i) => {
+  const holdRows = st.batch.filter((c) => cardAct(c) === 'hold').map((c, i) => ({
+    id: `${idPrefix}-h${i.toString(36)}`, created: atIso, date: d, farmId: st.farm.id, farm: st.farm.name, owner: st.farm.owner || '',
+    tag: cowTag(c), note: String(c.note || '').trim(),
+  }));
+  const saved = ins.map((c, i) => {
     const inb = inbFor(c.kpn, cowChain(c));
     return {
       id: `${idPrefix}-${i.toString(36)}`,
@@ -3016,7 +3120,8 @@ $('saveBtn').addEventListener('click', () => {
       over3: daysAgo(d) > 3, synced: false,
     };
   });
-  if (!saveRecords([...all, ...saved], { keepDraft: true })) return toast('저장 안 됨');
+  if (!saveRecords([...all.map((x) => pregChanges.get(x.id) || x), ...saved], { keepDraft: true })) return toast('저장 안 됨');
+  if (holdRows.length) LS.set('holds', [...(LS.get('holds', []) || []), ...holdRows]);
   const farmId = st.farm.id;
   // 학습: 농가 위치·최근 농가·정액 사용
   if (pos && pos.acc < 200) {
@@ -3033,13 +3138,15 @@ $('saveBtn').addEventListener('click', () => {
     st.farm.cows.unshift(...newCows.map((c) => ({ mid: c.mid, nine: c.nine, last: d })));
     saveMyFarm(st.farm);
   }
-  showSaveNotice(saved.length);
-  st.kpn = st.cow.kpn;
+  const n = sum.counts;
+  showSaveNotice(st.batch.length, st.batch.length > 1 ? `저장되었습니다 · ${[['수정', n.ins], ['임신', n.preg], ['공태', n.open], ['보류', n.hold]].filter((x) => x[1]).map((x) => `${x[0]} ${x[1]}`).join(' · ')}` : '');
+  if (ins.length) st.kpn = ins.at(-1).kpn;
   // 다음 소 입력 준비 (농가·정액·날짜·직접 고른 오전/오후는 유지)
   $('cowQ').value = ''; $('cowNine').value = ''; $('memo').value = '';
   st.batch = []; st.cow = null;
   resetFarmPrice(); selectLastBatchCow(); checkDate();
   renderCows(); renderList(); sync();
+  if (pregChanges.size) { renderPregTab(); renderUnpaid(); }
   $('cowQ').focus();
 });
 
@@ -3058,7 +3165,11 @@ function renderList() {
   const tech = rs.filter((r) => r.semenBy === 'tech').length, farm = rs.filter((r) => r.semenBy === 'farm').length;
   $('semenSum').textContent = `수정사 정액 ${tech}개 · 농가 정액 ${farm}개${tech + farm < rs.length ? ' · 공급 기록 있는 건만' : ''}`;
   const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
-  $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true)).join('') : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>')
+  const holds = (LS.get('holds', []) || []).filter((h) => h.date === d).sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  const holdHtml = holds.map((h) => `<div class="hold-card frow"><div class="m"><div style="font-weight:700">${esc(fl(h.farm, ownerOf(h.farmId, h.owner)))} · ${esc(fmtTag(h.tag.slice(0, 3), h.tag.slice(3)))}</div>
+    <div class="mut"><span class="badge wait">검진만 · 수정 보류</span> ${esc(h.note)}</div></div>
+    <button class="x" type="button" data-hdel="${esc(h.id)}">삭제</button></div>`).join('');
+  $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true)).join('') : holds.length ? '' : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>') + holdHtml
     + (gone.length ? `<div class="mut" style="margin:14px 2px 6px">지운 기록 ${esc(gone.length)}건</div>` + gone.map(delCard).join('') : '');
 }
 function aiBadge(r) {
@@ -3226,6 +3337,13 @@ function setFirst(id) {
   renderList(); renderUnpaid(); sync();
 }
 function recClick(e) {
+  const hd = e.target.closest('[data-hdel]');
+  if (hd) {
+    const h = (LS.get('holds', []) || []).find((x) => x.id === hd.dataset.hdel);
+    if (!h || !confirm(`${h.farm} ${fmtTag(h.tag.slice(0, 3), h.tag.slice(3))} 보류 기록(${h.note})을 삭제할까요?`)) return;
+    LS.set('holds', LS.get('holds', []).filter((x) => x.id !== h.id));
+    renderList(); checkDup(); return;
+  }
   const edit = e.target.closest('[data-edit]'); if (edit) return openRecordEdit(edit.dataset.edit);
   const fb = e.target.closest('[data-first]'); if (fb) return setFirst(fb.dataset.first);
   const p = e.target.closest('[data-pay]'); if (p) return openPay([p.dataset.pay]);
@@ -3652,9 +3770,9 @@ document.addEventListener('keydown', (e) => {
 function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 2500); }
 
 let saveNoticeTimer;
-function showSaveNotice(count) {
+function showSaveNotice(count, text = '') {
   const notice = $('saveNotice');
-  notice.textContent = count > 1 ? `저장되었습니다 · ${count}두` : '저장되었습니다';
+  notice.textContent = text || (count > 1 ? `저장되었습니다 · ${count}두` : '저장되었습니다');
   notice.classList.remove('hide');
   clearTimeout(saveNoticeTimer);
   saveNoticeTimer = setTimeout(() => notice.classList.add('hide'), 1000);
