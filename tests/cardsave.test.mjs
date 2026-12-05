@@ -13,14 +13,14 @@ function between(start, end) {
   return html.slice(a, b);
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
-const src = ['dayGap', 'compareCowRecords', 'crossesCalving'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'function lastHold(');
+const src = ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
   st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, restorableCards };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -244,4 +244,42 @@ test('3) 재시도 id: [수정, 보류] 기록·롤백 모두 실패 → 재시�
 });
 test('3) 초안을 쓰지 못하면 저장을 시작하지 않음', () => {
   assert.equal(api.prepareSave([{ cid: 'a' }], () => 'n', () => false), false);
+});
+// ---- 카드 메모·보류 이력 ----
+test('보류 이력: 최근 1건을 M/D + 소견 앞 10자로 짧게, 이력 없으면 없음, 손상 항목은 건너뜀', () => {
+  const valid = [{ ...H('a', '낭종'), date: '2026-12-04', created: '2026-12-04T09:00:00Z' }, { ...H('b', '난소정지'), date: '2026-12-01', created: '2026-12-01T09:00:00Z' }, { ...H('c', 'x'), tag: '002999999999' }];
+  const list = api.holdsOfTag(valid, TAG);
+  assert.equal(list.length, 2); assert.equal(list[0].id, 'a');
+  assert.equal(api.holdBrief(list[0]), '보류 12/4 낭종');
+  assert.equal(api.holdsOfTag(valid, '002000000000').length, 0);
+  // 손상 항목({date만}, null)은 holdState().valid 가 이미 걸러냄
+  ctx.LS.get = (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d);
+  ctx.__holds = [{ date: '2026-12-05' }, null, valid[0]];
+  assert.equal(ids(api.holdState().valid), '["a"]');
+  ctx.__holds = undefined;
+});
+test('보류 이력: 긴 소견은 10자에서 말줄임, 전체는 title용 문자열로', () => {
+  const h = { ...H('a', '왼쪽 난소 낭종 의심되어 다음 방문에 재검진'), date: '2026-12-04' };
+  assert.equal(api.holdBrief(h), '보류 12/4 왼쪽 난소 낭종 의…');
+  assert.equal(api.holdFull([h, { ...H('b', '난소정지'), date: '2026-11-20' }]), '12/4 왼쪽 난소 낭종 의심되어 다음 방문에 재검진 / 11/20 난소정지');
+});
+test('카드 메모: 수정 카드만 각자 메모, 비움, 옛 공용 메모는 메모가 빈 수정 카드로', () => {
+  assert.equal(api.memoOf({ memo: '  내일 재방문 ' }), '내일 재방문');
+  assert.equal(api.memoOf({}), '');
+  const cards = [{ mid: '002', nine: '1', act: 'ins', memo: '' }, { mid: '002', nine: '2', act: 'ins', memo: '카드2' }, { mid: '002', nine: '3', act: 'hold', note: 'x' }, { mid: '002', nine: '4' }];
+  api.applyLegacyMemo(cards, ' 옛 공용 ');
+  assert.equal(cards[0].memo, '옛 공용'); assert.equal(cards[1].memo, '카드2'); assert.equal(cards[2].memo, undefined); assert.equal(cards[3].memo, '옛 공용'); // act 없는 옛 카드는 수정
+  api.applyLegacyMemo(cards, ''); assert.equal(cards[1].memo, '카드2');
+});
+test('카드 메모: 이미 저장된 r-cid 기록과 메모만 다르면 충돌이 아니라 갱신, 메모를 비우면 빈 값으로', () => {
+  const c = { mid: '002', nine: '111111111', kpn: 'KPN1', act: 'ins', cid: 'x', memo: '새 메모' };
+  const rec = { id: 'r-x', tag: '002111111111', farmId: 'F1', date: DAY, kpn: 'KPN1', memo: '옛 메모' };
+  assert.equal(api.cardConflict([c], [rec], 'F1', DAY), null);
+  const up = api.planMemoUpdates([c], [rec], 'F1', DAY);
+  assert.equal(up.get('r-x').memo, '새 메모'); assert.equal(up.get('r-x').synced, false);
+  assert.equal(api.planMemoUpdates([{ ...c, memo: '' }], [rec], 'F1', DAY).get('r-x').memo, '');
+  assert.equal(api.planMemoUpdates([{ ...c, memo: '옛 메모' }], [rec], 'F1', DAY).size, 0);
+  // 초안 복구: 메모가 달라졌으면 카드를 살려 갱신
+  assert.equal(api.restorableCards([c], { recs: [rec], holds: [], farmId: 'F1', day: DAY }).length, 1);
+  assert.equal(api.restorableCards([{ ...c, memo: '옛 메모' }], { recs: [rec], holds: [], farmId: 'F1', day: DAY }).length, 0);
 });

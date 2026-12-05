@@ -144,7 +144,6 @@
   .hold-card { margin-top:6px; padding:8px 10px; border:1px dashed var(--line); border-radius:8px; font-size:14px; }
   #kpnPicker { position:absolute; z-index:4; left:0; right:0; top:44px; }
   #kpnList { max-height:var(--kpn-list-height, 250px); overscroll-behavior:contain; }
-  #memo { display:block; min-height:44px; }
   #saveNotice { position:fixed; z-index:9; top:28%; left:50%; transform:translate(-50%,-50%); text-align:center; padding:10px 22px; border-radius:10px; background:#173d24; color:white; font-weight:700; max-width:92vw; }
   #dateChip { margin:0 0 6px; min-height:40px; border:1px solid #b4541a; border-radius:10px; background:var(--warnbg); color:#833b11; padding:4px 10px; text-align:left; font-size:14px; font-weight:700; }
   #dateWarn { margin:0 0 6px; padding:6px 10px; font-size:14px; }
@@ -318,7 +317,6 @@
     <input id="kpnQ" aria-label="정액 번호 검색" placeholder="정액 번호 입력" autocomplete="off" inputmode="numeric">
     <div class="ddlist" id="kpnList"></div>
   </div>
-  <textarea id="memo" rows="2" aria-label="메모" placeholder="메모"></textarea>
   <div class="save"><button id="saveBtn" type="button" disabled>저장</button></div>
 </section>
 
@@ -1063,7 +1061,6 @@ function pickFarm(f) {
 function selectFarm(f, auto = false) {
   if (!auto && pendingDraft && !restoring) {
     pendingDraft = null;
-    $('memo').value = '';
   }
   const changed = st.farm?.id !== f.id;
   if (changed) {
@@ -1307,7 +1304,7 @@ function restorableCards(cards, { recs, holds, farmId, day }) {
   const rec = new Map(recs.map((r) => [r?.id, r])), hold = new Map(holds.map((h) => [h?.id, h]));
   return cards.filter((c) => {
     const r = rec.get('r-' + c.cid), h = hold.get('h-' + c.cid);
-    if (r && sameSavedRecord(r, c, farmId, day)) return false;
+    if (r && sameSavedRecord(r, c, farmId, day) && String(r.memo || '') === memoOf(c)) return false;
     if (h && sameHold(h, { tag: c.mid + c.nine, date: day, farmId, note: String(c.note || '').trim() })) return false;
     return true;
   });
@@ -1373,6 +1370,27 @@ function saveSummary(batch, lastOf, fmt, extraOf = () => ({})) {
   });
   return { counts: n, head, lines, text: `${head}\n\n${lines.join('\n')}` };
 }
+// 카드별 메모 (수정 카드만 기록 memo로 감). 옛 공용 메모는 초안 복구 때 메모가 빈 수정 카드로 옮김
+const memoOf = (c) => String(c?.memo || '').trim();
+function applyLegacyMemo(cards, memo) {
+  const m = String(memo || '').trim();
+  if (m) for (const c of cards) if (cardAct(c) === 'ins' && !memoOf(c)) c.memo = m;
+  return cards;
+}
+// 이미 저장된 r-cid 기록의 메모가 카드와 다르면 갱신 (충돌이 아님)
+function planMemoUpdates(batch, recs, farmId, day) {
+  const out = new Map();
+  for (const c of batch) {
+    if (!c.cid || cardAct(c) !== 'ins') continue;
+    const rec = recs.find((x) => x.id === 'r-' + c.cid);
+    if (rec && sameSavedRecord(rec, c, farmId, day) && String(rec.memo || '') !== memoOf(c)) out.set(rec.id, { ...rec, memo: memoOf(c), synced: false });
+  }
+  return out;
+}
+// 카드 요약 줄에 붙일 보류 이력: 그 소의 최근 1건을 짧게 (소견 앞 10자 + …), 전체 이력은 title로
+const holdsOfTag = (valid, tag) => valid.filter((h) => h.tag === tag).sort((a, b) => String(b.created).localeCompare(String(a.created)) || String(b.date).localeCompare(String(a.date)));
+const holdBrief = (h, max = 10) => { const n = String(h.note).trim(); return `보류 ${monthDay(h.date)} ${n.length > max ? n.slice(0, max) + '…' : n}`; };
+const holdFull = (list) => list.slice(0, 5).map((h) => `${monthDay(h.date)} ${String(h.note).trim()}`).join(' / ');
 function cardStatus(history) {
   const last = history?.last;
   if (!last) return '';
@@ -1387,22 +1405,20 @@ function holdState() {
   const valid = list.filter((h) => h && typeof h === 'object' && typeof h.id === 'string' && typeof h.tag === 'string' && h.tag.length >= 12 && validDay(h.date) && h.farmId != null && typeof h.note === 'string');
   return { list, valid, broken: !Array.isArray(raw) || brokenKeys.has('holds') };
 }
-function lastHold(c) {
-  return holdState().valid.filter((h) => h.tag === cowTag(c) && h.farmId === st.farm?.id).sort((a, b) => String(b.created).localeCompare(String(a.created)))[0];
-}
-function batchSummary(c, history) {
-  const hold = lastHold(c);
-  const extra = [cardStatus(history), hold ? `보류 ${monthDay(hold.date)} ${hold.note}` : ''];
+const holdsOf = (c) => holdsOfTag(holdState().valid, cowTag(c));
+function batchSummary(c, history, full = false) {
+  const holds = holdsOf(c); // 같은 줄에 최근 보류 1건만 짧게. 전체 이력은 title로 (카드 높이를 늘리지 않음)
+  const extra = [cardStatus(history), holds.length ? (full ? `보류 이력 ${holdFull(holds)}` : holdBrief(holds[0])) : ''];
   if (cardAct(c) !== 'ins') return [cowHistory(c, history), ...extra].filter(Boolean).join(' · ');
   const priceLabel = st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
     : st.priceType === 'RN' ? `책임 재수정 0원 · ${st.priceWhy}`
     : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}${st.priceWhy ? ` (${st.priceWhy})` : '원'}` : '';
-  return [priceLabel, cowHistory(c, history), batchInb(c), ...extra].filter(Boolean).join(' · ');
+  return [priceLabel, cowHistory(c, history), ...extra, batchInb(c)].filter(Boolean).join(' · '); // 보류 이력이 줄임표에 잘리지 않게 근친보다 앞에
 }
 const openBatchSires = new WeakSet();
 let batchRenderPending = false;
 function checkDup() {
-  if (kpnCow || document.activeElement?.matches('[data-sire-row], [data-note-row]')) { batchRenderPending = true; return; }
+  if (kpnCow || document.activeElement?.matches('[data-sire-row], [data-note-row], [data-memo-row]')) { batchRenderPending = true; return; }
   batchRenderPending = false;
   $('cowBatch').classList.toggle('hide', !st.batch.length);
   $('batchTitle').textContent = `이번 방문에서 볼 소 ${st.batch.length}두`;
@@ -1413,7 +1429,7 @@ function checkDup() {
   $('batchList').innerHTML = feeWarning + st.batch.map((c, i) => {
     const tag = `KOR ${fmtTag(c.mid, c.nine)}`, history = index.get(cowTag(c));
     const act = cardAct(c), isIns = act === 'ins';
-    const summary = batchSummary(c, history), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
+    const summary = batchSummary(c, history), summaryFull = batchSummary(c, history, true), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
@@ -1429,7 +1445,7 @@ function checkDup() {
             <button class="x" type="button" data-remove="${esc(i)}" aria-label="${esc(tag)} 제거">✕</button>
           </div>
           <div class="batch-line">
-            <span class="batch-summary" title="${esc(summary)}">${esc(summary)}</span>
+            <span class="batch-summary" title="${esc(summaryFull)}" aria-label="${esc(summaryFull)}">${esc(summary)}</span>
             ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
             ${!isIns || hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}
           </div>
@@ -1445,6 +1461,7 @@ function checkDup() {
       <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
+      ${!isIns ? '' : `<input class="batch-sire batch-note" data-memo-row="${esc(i)}" value="${esc(c.memo || '')}" placeholder="메모 (선택)" aria-label="${esc(tag)} 메모" autocomplete="off" maxlength="100">`}
       ${act !== 'hold' ? '' : `<input class="batch-sire batch-note" data-note-row="${esc(i)}" value="${esc(c.note || '')}" placeholder="소견·보류 사유 (필수, 예: 낭종)" aria-label="${esc(tag)} 보류 사유" autocomplete="off" maxlength="80">`}
     </div>`;
   }).join('');
@@ -1455,6 +1472,8 @@ $('batchList').addEventListener('focusout', (e) => {
   }
 });
 $('batchList').addEventListener('input', (e) => {
+  const memo = e.target.closest('[data-memo-row]');
+  if (memo) { st.batch[+memo.dataset.memoRow].memo = memo.value; saveDraft(); return; }
   const note = e.target.closest('[data-note-row]');
   if (note) { st.batch[+note.dataset.noteRow].note = note.value; validate(); return; }
   const b = e.target.closest('[data-sire-row]');
@@ -1462,7 +1481,9 @@ $('batchList').addEventListener('input', (e) => {
   const c = st.batch[+b.dataset.sireRow];
   c.sireIn = b.value;
   const summary = b.closest('.batch-item').querySelector('.batch-summary');
-  summary.textContent = summary.title = batchSummary(c, cowHistoryIndex().get(cowTag(c)));
+  summary.textContent = batchSummary(c, cowHistoryIndex().get(cowTag(c)));
+  summary.title = batchSummary(c, cowHistoryIndex().get(cowTag(c)), true);
+  summary.setAttribute('aria-label', summary.title);
   saveDraft();
 });
 $('batchList').addEventListener('click', (e) => {
@@ -3055,7 +3076,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) finis
 const DRAFT_MS = 2 * 60 * 60 * 1000;
 let restoring = true; // 시작해서 복구가 끝날 때까지는 저장하지 않음
 let pendingDraft = null;
-const draftFarmKeys = ['farmId', 'farmName', 'cowQ', 'cowMid', 'cowNine', 'cowManualOpen', 'cow', 'cowSire', 'batch', 'kpn', 'priceType', 'priceFee', 'priceConfirm', 'semenBy'];
+const draftFarmKeys = ['farmId', 'farmName', 'cowQ', 'cowMid', 'cowNine', 'cowManualOpen', 'cow', 'cowSire', 'batch', 'kpn', 'priceType', 'priceFee', 'priceConfirm', 'semenBy', 'memo'];
 function saveDraft() {
   if (restoring || curTab === 'conception') return true;
   const farmFields = pendingDraft
@@ -3066,7 +3087,7 @@ function saveDraft() {
       kpn: st.kpn, priceType: st.priceType, priceFee: st.priceFee, priceConfirm: st.priceConfirm,
     };
   return LS.set('draft', {
-    t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, ...farmFields, memo: $('memo').value,
+    t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, ...farmFields,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
     tab: curTab, sharedFarm: pregFarm, pregFarm, pregnantFarm: cowStatusFarms.pregnant, breedWaitFarm: cowStatusFarms['breed-wait'], unpaidFarm,
     listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
@@ -3084,6 +3105,7 @@ function restoreDraftFarm(d, f) {
   }));
   { // 이미 저장된 카드(저장은 됐는데 초안 비우기가 안 된 경우)는 되살리지 않음
     st.batch = restorableCards(st.batch, { recs: allRecs(), holds: holdState().list, farmId: f.id, day: d.date });
+    applyLegacyMemo(st.batch, d.memo); // 옛 초안의 공용 메모 → 메모가 빈 수정 카드
   }
   refreshBatchCows(f);
   selectLastBatchCow();
@@ -3137,7 +3159,6 @@ function restoreDraft() {
       if (!pendingDraft) st.kpn = d.kpn || null;
     }
     restoreDraftPrice(d);
-    $('memo').value = d.memo || '';
     // 화면이 꺼지기 전 보고 있던 탭·농가·스크롤 위치로 그대로 되돌림
     if (Object.hasOwn(d, 'sharedFarm')) setSharedFarm(d.sharedFarm ?? null);
     else { // 옛 초안: 탭마다 따로 저장된 농가
@@ -3153,7 +3174,6 @@ function restoreDraft() {
   }
   initDate(); restoring = false; saveDraft();
 }
-$('memo').addEventListener('input', saveDraft);
 // 키보드가 올라오면 아래 여백을 늘려 화면이 올라갈 수 있게 하고, 칸이 키보드에 가리지 않게 올려 줌
 function liftTo(el, whole) {
   if (!el) return;
@@ -3171,7 +3191,6 @@ if (window.visualViewport) {
   const kbCheck = () => document.body.classList.toggle('kb', innerHeight - visualViewport.height * visualViewport.scale > 150);
   visualViewport.addEventListener('resize', kbCheck); visualViewport.addEventListener('scroll', kbCheck); kbCheck();
 }
-$('memo').addEventListener('focus', () => liftTo($('memo')));
 $('cowQ').addEventListener('focus', () => liftTo($('cowQ').closest('.card'), true));
 function liftScheduleText() {
   const input = $('scheduleText');
@@ -3279,6 +3298,7 @@ $('saveBtn').addEventListener('click', () => {
   const pregChanges = new Map(); // 기록 id → 감정 반영한 기록 (결과가 같으면 건드리지 않음: 감정일 보존)
   for (const x of plan.items) if (!x.same) pregChanges.set(x.rec.id, pregUpdate(x.rec, x.want, atIso));
   const haveIds = new Set(all.map((x) => x.id));
+  const memoUpdates = planMemoUpdates(st.batch, all, st.farm.id, d);
   const holdRows = st.batch.filter((c) => cardAct(c) === 'hold').map((c) => ({
     id: `h-${c.cid}`, created: atIso, date: d, farmId: st.farm.id, farm: st.farm.name, owner: st.farm.owner || '',
     tag: cowTag(c), note: String(c.note || '').trim(),
@@ -3296,7 +3316,7 @@ $('saveBtn').addEventListener('click', () => {
       inb: inb?.v ?? null, inbGens: inb?.gens || 0, sireIn: c.a?.[0] ? null : c.sireIn?.trim() || null, // 현장 근친 추정값
       resp, ...(newR ? { respMode: 'new' } : {}), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
       semenBy: c.semenBy,
-      memo: $('memo').value.trim(),
+      memo: memoOf(c),
       over3: daysAgo(d) > 3, synced: false,
     };
   });
@@ -3304,7 +3324,7 @@ $('saveBtn').addEventListener('click', () => {
   const res = commitCardSave({
     readHolds: holdState, addHolds: holdRows,
     writeHolds: (v) => LS.set('holds', v),
-    writeRecords: () => saveRecords([...all.map((x) => pregChanges.get(x.id) || x), ...saved], { keepDraft: true }),
+    writeRecords: () => saveRecords([...all.map((x) => pregChanges.get(x.id) || memoUpdates.get(x.id) || x), ...saved], { keepDraft: true }),
   });
   if (!res.ok) { invalidateCowHistory(); checkDup(); return toast(res.why); }
   const farmId = st.farm.id;
@@ -3328,7 +3348,7 @@ $('saveBtn').addEventListener('click', () => {
   showSaveNotice(st.batch.length, st.batch.length > 1 ? `저장되었습니다 · ${[['수정', n.ins], ['임신', n.preg], ['공태', n.open], ['보류', n.hold]].filter((x) => x[1]).map((x) => `${x[0]} ${x[1]}`).join(' · ')}` : '');
   if (ins.length) st.kpn = ins.at(-1).kpn;
   // 다음 소 입력 준비 (농가·정액·날짜·직접 고른 오전/오후는 유지)
-  $('cowQ').value = ''; $('cowNine').value = ''; $('memo').value = '';
+  $('cowQ').value = ''; $('cowNine').value = '';
   st.batch = []; st.cow = null;
   resetFarmPrice(); selectLastBatchCow(); checkDate();
   renderCows(); renderList(); sync();
