@@ -1,0 +1,38 @@
+// 분만 경계와 감정 상태(pstate): 분만 앞 발정의 임신이 분만 뒤 미감정 수정을 가리지 않는지: node tests/rounds.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const lines = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8').replace(/\r\n/g, '\n').split('\n');
+const grab = (name) => { const h = lines.filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
+const refreshLine = lines.find((l) => l.startsWith('function refreshLater('));
+function env(calvings) {
+  const ctx = { LS: { get: (k, d) => (k === 'calvings' ? calvings : d) }, allRecs: () => [] };
+  vm.createContext(ctx);
+  vm.runInContext(['PREG_FROM', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate'].map(grab).join('\n') + '\nlet LATER = new Map(); let BYTAG = new Map(); let CALV = {};\n' + refreshLine + '\nthis.api = { pstate, refreshLater };', ctx);
+  return ctx.api;
+}
+const R = (id, date, preg = null) => ({ id, tag: '002111111111', farmId: 'F1', farm: 'F1', date, preg, created: date + 'T09:00:00Z' });
+test('분만 기록이 있으면 분만 뒤 미감정 수정은 앞 발정 임신과 무관하게 감정대기', () => {
+  const rs = [R('a', '2026-10-17', 'Y'), R('b', '2026-10-18')];
+  const api = env({ '002111111111': '2026-10-18' });
+  api.refreshLater(rs);
+  assert.equal(api.pstate(rs[1]), null);
+  assert.equal(api.pstate(rs[0]), 'Y');
+});
+test('분만 기록이 없으면 같은 발정(연수정)으로 보아 임신을 따름 (기존 동작)', () => {
+  const rs = [R('a', '2026-10-17', 'Y'), R('b', '2026-10-18')];
+  const api = env({});
+  api.refreshLater(rs);
+  assert.equal(api.pstate(rs[1]), 'Y');
+});
+test('분만 당일 수정과 분만 전 연수정은 따로 취급, 분만 전끼리는 그대로 묶임', () => {
+  const rs = [R('a', '2026-10-16', 'Y'), R('b', '2026-10-17'), R('c', '2026-10-18')];
+  const api = env({ '002111111111': '2026-10-18' });
+  api.refreshLater(rs);
+  assert.equal(api.pstate(rs[1]), 'Y'); // 분만 전 같은 발정
+  assert.equal(api.pstate(rs[2]), null); // 분만 당일 수정은 새 주기
+});

@@ -28,7 +28,7 @@ function makeEnv(settings = {}, recs = []) {
     won: (n) => String(n),
   };
   vm.createContext(ctx);
-  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'heatStart', 'heatEnd', 'pstate', 'canFirst', 'records']
+  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate', 'canFirst', 'records']
     .map(grab).join('\n')
     + '\nlet LATER = new Map(); let BYTAG = new Map();\n' + refreshLine
     + '\nthis.api = { respFee, respStartOf, isNewR, billable, remainingDue, due, pstate, canFirst, records, refreshLater, PREG_FROM };';

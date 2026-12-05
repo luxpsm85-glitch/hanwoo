@@ -13,14 +13,14 @@ function between(start, end) {
   return html.slice(a, b);
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
-const src = ['dayGap', 'compareCowRecords'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'function lastHold(');
+const src = ['dayGap', 'compareCowRecords', 'crossesCalving'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'function lastHold(');
 const ctx = {
   st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, restorableCards };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -206,4 +206,42 @@ test('A) 감정: respMode·청구 방식이 확인 뒤 바뀌면 서명이 달�
   assert.notEqual(sig(false), sig(true));
   assert.notEqual(api.planPregCards([card('preg')], 'F1', DAY, [rec]).items[0].sig, api.planPregCards([card('preg')], 'F1', DAY, [{ ...rec, respMode: 'new' }]).items[0].sig);
   ctx.isNewR = was;
+});
+// ---- 3차 ----
+test('1) 분만 뒤 미감정 수정은 분만 앞 발정의 임신 때문에 카드 감정이 막히지 않음', () => {
+  const recs = [R({ id: 'a', date: '2026-10-17', preg: 'Y' }), R({ id: 'b', date: '2026-10-18' })];
+  ctx.calvingOf = () => null;
+  assert.match(api.pregCardState(TAG, 'F1', DAY, recs, 'Y').reason, /같은 발정/); // 분만 기록이 없으면 연수정으로 봄
+  ctx.calvingOf = () => '2026-10-18';
+  assert.equal(api.pregCardState(TAG, 'F1', DAY, recs, 'Y').rec.id, 'b');
+  assert.ok(api.planPregCards([card('open')], 'F1', DAY, recs).items.length === 1);
+  delete ctx.calvingOf;
+});
+test('3) 재시도 id: [수정, 보류] 기록·롤백 모두 실패 → 재시작(초안 복구) → 재저장해도 보류 1건', () => {
+  const insCard = { mid: '002', nine: '111111111', kpn: 'KPN1', act: 'ins', cid: '' }, holdCard = { mid: '002', nine: '222222222', act: 'hold', note: '낭종', cid: '' };
+  const batch = [insCard, holdCard];
+  let n = 0, draft = null;
+  assert.equal(api.prepareSave(batch, () => 'cid' + ++n, () => { draft = JSON.parse(JSON.stringify(batch)); return true; }), true);
+  assert.ok(draft.every((c) => c.cid)); // 초안에 먼저 확정
+  const rowOf = (c) => ({ id: 'h-' + c.cid, tag: c.mid + c.nine, date: DAY, farmId: 'F1', note: c.note });
+  const k = store([], { failRecords: true, failRollback: true });
+  const r1 = api.commitCardSave({ readHolds: k.readHolds, addHolds: [rowOf(holdCard)], writeHolds: k.writeHolds, writeRecords: k.writeRecords });
+  assert.equal(r1.partial, true);
+  // 앱 재시작: 초안에서 카드 복구 (기록은 없고 보류만 남음)
+  const restored = api.restorableCards(draft, { recs: [], holds: k.s.holds, farmId: 'F1', day: DAY });
+  assert.equal(restored.length, 1); assert.equal(restored[0].act, 'ins'); // 같은 보류는 이미 저장돼 빠짐
+  // 소견을 고쳤다면 갱신 대상으로 복구
+  const edited = JSON.parse(JSON.stringify(draft)); edited[1].note = '난소정지';
+  const back = api.restorableCards(edited, { recs: [], holds: k.s.holds, farmId: 'F1', day: DAY });
+  assert.equal(back.length, 2);
+  const k2 = store(k.s.holds);
+  api.commitCardSave({ readHolds: k2.readHolds, addHolds: [rowOf(back[1])], writeHolds: k2.writeHolds, writeRecords: k2.writeRecords });
+  assert.equal(k2.s.holds.length, 1); assert.equal(k2.s.holds[0].note, '난소정지');
+  // 재시작 없이 그냥 재저장해도 1건
+  const k3 = store(k.s.holds);
+  api.commitCardSave({ readHolds: k3.readHolds, addHolds: [rowOf(holdCard)], writeHolds: k3.writeHolds, writeRecords: k3.writeRecords });
+  assert.equal(k3.s.holds.length, 1);
+});
+test('3) 초안을 쓰지 못하면 저장을 시작하지 않음', () => {
+  assert.equal(api.prepareSave([{ cid: 'a' }], () => 'n', () => false), false);
 });

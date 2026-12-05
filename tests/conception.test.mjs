@@ -29,9 +29,9 @@ function make({ records = [], calvings = {}, farms = [] } = {}) {
     cowTag: (c) => c.mid + c.nine,
   };
   vm.createContext(ctx);
-  const src = ['dayGap', 'compareCowRecords', 'farmCowKey'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
+  const src = ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
     + ['lastStintRows', 'calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats'].map(fn).join('\n')
-    + '\nthis.api = { nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats };';
+    + '\nthis.api = { lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats };';
   vm.runInContext(src, ctx);
   return ctx.api;
 }
@@ -150,4 +150,42 @@ test('E) 옮기지 않은 소는 그대로 (A 1/1 N → A 3/1 Y = 2회차 50%)',
   const api = make({ records: [R('A', '2026-01-01', 'N'), R('A', '2026-03-01', 'Y')] });
   const a = yearStats(api, '2026', NOW, 'A');
   assert.equal(a.b.rounds, 2);
+});
+// ---- 3차: 분만 뒤 회차 한 기준 · 같은 날 두 농가 ----
+test('1) 10/17 임신 → 10/18 분만·미감정 수정 → 11/1 임신: 수태율과 농가 회차(cowRounds)가 둘 다 11/1을 2회차로', () => {
+  const rows = [R('F1', '2026-10-17', 'Y'), R('F1', '2026-10-18'), R('F1', '2026-11-01', 'Y')];
+  const api = make({ records: rows, calvings: { [TAG]: '2026-10-18' } });
+  const rounds = api.cowRounds(api.groupCowRecords(rows, (r) => r.tag));
+  assert.equal(JSON.stringify(rows.map((r) => rounds.get(r.id))), '[1,1,2]');
+  const s = yearStats(api, '2026', NOW, 'F1');
+  assert.equal(s.list.find((x) => x.date === '2026-11-01').round, 2);
+  assert.equal(s.list.find((x) => x.date === '2026-10-17').round, 1);
+});
+test('1) 분만 없는 정상 소는 회차 불변 (같은 발정 Y 승계, 일반 재수정)', () => {
+  const same = [R('F1', '2026-10-17', 'Y'), R('F1', '2026-10-18'), R('F1', '2026-11-01', 'Y')];
+  const api = make();
+  const r1 = api.cowRounds(api.groupCowRecords(same, (r) => r.tag));
+  assert.equal(JSON.stringify(same.map((r) => r1.get(r.id))), '[1,1,1]');
+  const plain = [R('F1', '2026-01-01', 'N'), R('F1', '2026-02-10')];
+  const r2 = api.cowRounds(api.groupCowRecords(plain, (r) => r.tag));
+  assert.equal(JSON.stringify(plain.map((r) => r2.get(r.id))), '[1,2]');
+});
+test('2) 같은 날 두 농가: A 1/1 공태, B 3/1 임신, A 3/1 임신 → A는 2회차·50% 유지, 두 농가 모두 남음 (저장 순서와 무관)', () => {
+  for (const order of [['B', 'A'], ['A', 'B']]) {
+    const mk = (f) => R(f, '2026-03-01', 'Y');
+    const recs = [R('A', '2026-01-01', 'N'), ...order.map(mk)];
+    recs.forEach((r, i) => { r.created = `2026-03-01T0${i + 1}:00:00Z`; });
+    const api = make({ records: recs });
+    assert.equal(api.lastStintRows(recs).length, 3);
+    const a = yearStats(api, '2026', NOW, 'A'), b = yearStats(api, '2026', NOW, 'B');
+    assert.equal(a.b.rounds, 2);
+    assert.equal(a.b.rate, 50);
+    assert.equal(b.b.confirmed, 1);
+    assert.equal(api.supersededCows(api.farmCowInseminations()).size, 0);
+  }
+});
+test('2) 더 늦은 수정일의 다른 농가 기록이 있을 때만 이동 (A→B→A 는 그대로 앞 A 구간이 빠짐)', () => {
+  const recs = [R('A', '2026-01-01', 'N'), R('B', '2026-02-01', 'Y'), R('A', '2026-03-01', 'Y')];
+  const api = make({ records: recs });
+  assert.equal(api.lastStintRows(recs).length, 2);
 });
