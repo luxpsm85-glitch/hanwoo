@@ -396,8 +396,8 @@
   <div class="conception-note">
     <strong>계산 방법</strong>
     <div>같은 농가·개체의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 집계합니다. 2일 이상 간격이면 따로 셉니다.</div>
-    <div>임신 기록이 있으면 확정임신입니다. 임신 기록이 없고 공태 기록이 있거나 마지막 수정일부터 200일 안에 다시 수정했으면 공태입니다.</div>
-    <div>결과가 없고 마지막 수정일부터 200일 넘게 지나 다시 수정했거나, 재수정 없이 120일 이상 지났으면 추정임신입니다. 120일은 연수정의 마지막 날부터 셉니다.</div>
+    <div>임신 기록이 있으면 확정임신입니다. 임신 기록이 없고 공태 기록이 있거나 마지막 수정일 뒤에 다시 수정했으면 공태입니다. 200일 넘게 비었다가 다시 수정한 것도 공태이며 '유산 추정'으로 봅니다.</div>
+    <div>결과가 없고 재수정 없이 120일 이상 지났으면 추정임신입니다. 120일은 연수정의 마지막 날부터 셉니다.</div>
     <div>분만 기록이 있으면 분만 뒤 첫 수정은 1회차이고, 분만 전의 감정 안 한 수정은 추정임신으로 세지 않습니다. 소가 다른 농가로 옮겨 가면 앞 농가에서는 그 소를 빼고 옮겨 간 농가에서 1회차부터 셉니다.</div>
     <div>임신한 소의 회차를 모두 더해 임신 수로 나누면 수태당 수정횟수입니다. 수태율은 임신 수를 회차 합으로 나눈 비율입니다. 확정 기반은 감정으로 임신을 확인한 경우만 셉니다.</div>
   </div>
@@ -2117,7 +2117,7 @@ $('pregLogList').addEventListener('click', (e) => {
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
 // 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
 //  · 다음 날(1일 간격) 다시 한 수정만 같은 발정(같은 회차). 2일 이상 간격은 새 회차 (대표 결정 2026-12-01: 발정이 아니면 수정하지 않음)
-//  · 임신(Y) 확인 뒤나 200일 넘게 비었으면 분만한 것으로 보고 1회차부터 다시
+//  · 임신(Y) 확인 뒤에는 분만한 것으로 보고 1회차부터 다시. 200일 넘게 비어도 재수정으로 회차를 잇는다 (대표 결정 2026-12-05: 유산 추정)
 const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
 const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''));
 // 분만(calving, 기록된 분만일)이 기준점 (대표 결정 2026-12-05): 분만 뒤 첫 수정은 항상 1회차
@@ -2126,7 +2126,7 @@ function nextCowRound(date, prev, round, calving) {
   const gap = dayGap(date, prev.date);
   if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
   if (calving && prev.date < calving && date >= calving) return 1;
-  if (prev.preg === 'Y' || gap > 200) return 1;
+  if (prev.preg === 'Y') return 1; // 200일 넘게 비어도 재수정 = 유산 추정, 회차를 잇는다 (대표 결정 2026-12-05)
   return round + 1;
 }
 function cowRounds(groups) {
@@ -2149,7 +2149,7 @@ let conceptionFarm = null, conceptionYear = null;
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
   if (service.result !== 'N' && service.calved) return 'calved'; // 분만 기록이 뒤에 있는 미감정 수정은 추정임신으로 세지 않음
-  if (service.result === 'N' || (next && dayGap(next.date, service.end) <= 200)) return 'open';
+  if (service.result === 'N' || next) return 'open'; // 재수정이 있으면 간격과 상관없이 공태 (200일 넘으면 유산 추정, 대표 결정 2026-12-05)
   if (next || now - Date.parse(service.end) >= PRESUMED_PREG_DAYS * 864e5) return 'presumed';
   return 'pending';
 }

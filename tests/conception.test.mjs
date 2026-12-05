@@ -86,7 +86,8 @@ test('nextCowRound: 분만 경계가 앞 주기 회차를 잇지 않음, 201일 
   assert.equal(api.nextCowRound('2026-11-01', { date: '2026-08-01', preg: 'N' }, 2, '2026-10-18'), 1);
   assert.equal(api.nextCowRound('2026-11-01', { date: '2026-08-01', preg: 'N' }, 2, null), 3);
   assert.equal(api.nextCowRound('2026-03-01', { date: '2026-01-01', preg: null }, 1, '2026-10-18'), 2); // 분만 전끼리는 이어짐
-  assert.equal(api.nextCowRound('2026-08-01', { date: '2026-01-01', preg: null }, 1, null), 1); // 200일 넘으면 1회차 (건드리지 않음)
+  assert.equal(api.nextCowRound('2026-08-01', { date: '2026-01-01', preg: null }, 1, null), 2); // 200일 넘게 비어도 재수정 (유산 추정, 회차 이어짐)
+  assert.equal(api.nextCowRound('2026-03-01', { date: '2026-01-01', preg: 'Y' }, 1, null), 1); // 임신 확인 뒤는 1회차
 });
 test('cowRounds(감정리스트 회차)도 분만 뒤 첫 수정은 1회차', () => {
   const rows = [R('F1', '2026-01-01'), R('F1', '2026-02-10'), R('F1', '2026-11-01')];
@@ -113,4 +114,11 @@ test('농가 이동: 앞 농가에서 Y 확정된 건도 뺌', () => {
 test('농가 이동: 같은 날 두 농가에 기록이 있으면 둘 다 둠, 다른 소는 영향 없음', () => {
   const api = make({ records: [R('F1', '2026-01-01', 'Y'), R('F2', '2026-01-01', 'Y'), R('F1', '2026-02-01', 'Y', '002222222222')] });
   assert.equal(api.supersededCows(api.farmCowInseminations()).size, 0);
+});
+test('200일 넘게 비었다 재수정: 앞 수정은 공태(유산 추정), 추정임신 아님', () => {
+  const api = make({ records: [R('F1', '2026-01-01'), R('F1', '2026-08-01', 'Y')] });
+  const s = yearStats(api, '2026', NOW, 'F1');
+  assert.equal(s.a.pregnancies, 1);
+  assert.equal(s.a.presumed, 0);
+  assert.equal(s.list[0].round, 2);
 });
