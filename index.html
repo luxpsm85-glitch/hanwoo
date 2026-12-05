@@ -1107,10 +1107,12 @@ function farmCowInseminations() {
   if (farmCowInseminationsCache) return farmCowInseminationsCache;
   const groups = groupCowRecords(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date)), farmCowKey);
   const farms = new Map(FARMS.map((f) => [f.id, f]));
+  const recTags = new Set([...groups.values()].map((h) => h.tag || h.last?.tag)); // 앱 기록이 있는 소 (농가 상관없이)
   for (const farm of FARMS) {
     for (const c of farm.cows) {
       if (!validDay(c.last)) continue;
       const tag = cowTag(c), key = farmCowKey({ farmId: farm.id, tag });
+      if (recTags.has(tag)) continue; // 다른 농가에 앱 기록이 있으면 옛 농가 목록 날짜로 소를 하나 더 만들지 않음
       // 농가 목록 날짜(한우AI 날짜가 섞임)는 앱에 기록이 하나도 없는 소에만 쓴다.
       // 기록이 있으면 수기 엑셀·앱 입력 날짜가 진짜 (대표 결정 2026-12-05)
       if (!groups.has(key)) groups.set(key, { rows: [], farmId: farm.id, tag });
@@ -1522,7 +1524,8 @@ function farmSearch(inputId, listId, getItems, onPick) {
 const PREG_FROM = '2026-08-27';
 let LATER = new Map(); // 소별 마지막 수정일
 let BYTAG = new Map(); // 소별 수정 기록 {date, preg, id}
-function refreshLater(rs = records()) { LATER = new Map(); BYTAG = new Map(); for (const r of rs) { if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); if (!BYTAG.has(r.tag)) BYTAG.set(r.tag, []); BYTAG.get(r.tag).push({ date: r.date, preg: r.preg, id: r.id }); } }
+let CALV = {}; // 소별 기록된 분만일 (감정대기에서 분만 뒤 소를 빼려고)
+function refreshLater(rs = records()) { LATER = new Map(); BYTAG = new Map(); CALV = LS.get('calvings', {}) || {}; for (const r of rs) { if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); if (!BYTAG.has(r.tag)) BYTAG.set(r.tag, []); BYTAG.get(r.tag).push({ date: r.date, preg: r.preg, id: r.id }); } }
 const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 // 연수정(대표 결정 2026-12-01): 다음 날(1일 간격)까지는 같은 발정. 2일 이상 뒤 수정이 있으면 재수정 공태(R).
 // 같은 발정의 다른 기록에 감정이 있으면 그 결과를 화면 상태로 따름 (청구는 billable이 각 기록의 preg만 봄)
@@ -1843,7 +1846,7 @@ $('calvingCancel').addEventListener('click', () => calvingDialog.close());
 calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calvingEdit = null; });
 // 감정대기 (대표 결정 2026-12-05): 감정 안 했고 재수정도 없는 기록 중 마지막 수정(연수정 마지막 날) 후 120일 미만.
 // 120일부터는 임신 탭 '추정'으로 넘어간다. 과거 기록(O)도 같은 기준 — 두 목록 사이에 빠지는 소가 없게.
-const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened)) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS;
+const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened)) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS && !(validDay(CALV[r.tag]) && CALV[r.tag] > r.date); // 수정 뒤 분만 기록이 있으면 수정대기 쪽
 function pregQueueRows(rows, rounds) {
   return rows.map((r) => `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
@@ -1932,7 +1935,8 @@ function presumedMatches(farmId, digits) {
   if (!digits) return [];
   const rank = (x) => (x.tag.slice(7, 11) === digits ? 3 : x.tag.endsWith(digits) ? 2 : x.tag.slice(7, 11).startsWith(digits) ? 1 : x.tag.includes(digits) ? 0 : -1);
   return pregSearchPool(farmId).map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
-    .sort((a, b) => b.s - a.s || a.farm.localeCompare(b.farm) || a.tag.localeCompare(b.tag)).slice(0, 20);
+    .sort((a, b) => b.s - a.s || a.farm.localeCompare(b.farm) || a.tag.localeCompare(b.tag))
+    .filter((x, i) => x.s === 3 || i < 20); // 굵은 4자리가 같은 소는 모두, 나머지는 20두까지
 }
 function renderPresumedSearch() {
   const digits = $('presumedSearch').value.replace(/\D/g, '');
@@ -3334,11 +3338,15 @@ let lastPullFresh = false;
 async function autoPull() {
   if (!LS.get('sheetUrl', '') || !LS.get('sheetKey', '') || !navigator.onLine || LS.get('pullVer', 0) >= PULL_VER) return;
   const n = await pullRecords();
-  if (n >= 0 && lastPullFresh) LS.set('pullVer', PULL_VER);
+  // 신선하게 받았고 이 폰에 안 보낸 기록이 없을 때만 끝난 것으로 (안 보낸 기록은 받기에서 건너뛰므로 다음에 다시)
+  if (n >= 0 && lastPullFresh && !allRecs().some((r) => !r.synced)) LS.set('pullVer', PULL_VER);
   if (n >= 0 && curTab === 'preg') renderPregTab();
 }
 // 시트에 있는데 휴대폰에 없는 기록을 받아 옴 (휴대폰을 바꿨을 때)
-async function pullRecords() {
+// 받기는 한 번에 하나만 (늦게 온 옛 응답이 새 응답을 덮지 않게)
+let pullP = null;
+function pullRecords() { return pullP ??= pullRecordsOnce().finally(() => { pullP = null; }); }
+async function pullRecordsOnce() {
   $('sheetMsg').textContent = '받는 중…';
   try {
     const gen0 = syncing ? -1 : syncGen;
@@ -3351,6 +3359,16 @@ async function pullRecords() {
     const MERGE = ['preg', 'pregAt', 'price', 'paid', 'discount', 'received', 'paidAt', 'memo'];
     const norm = (v) => (v === undefined || v === '' ? null : v);
     const KEY_SYNC = ['date', 'farmId', 'farm', 'owner', 'tag', 'kpn'];
+    // 형식이 맞는 값만 받음: 날짜 YYYY-MM-DD, 개체·정액은 글자, 농가는 목록에 있는 농가ID와 이름·농장주를 한 묶음으로
+    const farmIds = new Set(FARMS.map((f) => f.id));
+    const keyFromSheet = (s) => {
+      const o = {};
+      if (typeof s.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.date)) o.date = s.date;
+      if (typeof s.tag === 'string' && s.tag.trim()) o.tag = s.tag.trim();
+      if (typeof s.kpn === 'string' && s.kpn.trim()) o.kpn = s.kpn.trim();
+      if (typeof s.farmId === 'string' && farmIds.has(s.farmId) && typeof s.farm === 'string' && s.farm.trim()) Object.assign(o, { farmId: s.farmId, farm: s.farm.trim(), owner: typeof s.owner === 'string' ? s.owner.trim() : '' });
+      return o;
+    };
     const byId = new Map(j.records.map((r) => [r.id, r]));
     let upd = 0, del = 0, fix = 0;
     const merged = all.map((r) => {
@@ -3362,7 +3380,8 @@ async function pullRecords() {
       // 시트에서 지우거나 되살린 기록 (삭제됨 칸)
       if (!!s.deleted !== !!r.deleted) { del++; o = { ...o, deleted: !!s.deleted, deletedAt: s.deletedAt || null }; }
       // 수정일·농가·개체·정액은 앱에서 못 고치고 시트가 정본(손으로 바로잡은 값) → 시트 값을 따름 (2026-12-05)
-      if (KEY_SYNC.some((k) => s[k] && norm(s[k]) !== norm(r[k]))) { fix++; o = { ...o }; for (const k of KEY_SYNC) if (s[k]) o[k] = s[k]; }
+      const sk = keyFromSheet(s);
+      if (KEY_SYNC.some((k) => k in sk && sk[k] !== r[k])) { fix++; o = { ...o, ...sk }; }
       if (MERGE.every((k) => norm(s[k]) === norm(r[k]))) return o;
       upd++; o = { ...o }; for (const k of MERGE) o[k] = k === 'memo' ? s[k] || '' : norm(s[k]);
       if (!paysMatch(o)) delete o.pays; // 다른 폰에서 수금이 바뀌어 이력과 안 맞으면 이력을 버리고 옛 방식(합계 칸)으로
@@ -3561,7 +3580,7 @@ async function autoSetup() {
   } catch (e) { return false; }
 }
 $('syncNow').addEventListener('click', sync);
-addEventListener('online', sync); addEventListener('online', refreshLists); addEventListener('offline', updateSyncInfo);
+addEventListener('online', () => sync().then(autoPull)); addEventListener('online', refreshLists); addEventListener('offline', updateSyncInfo);
 setInterval(sync, 60000);
 
 // ---------- 탭 ----------
