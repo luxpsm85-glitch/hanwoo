@@ -1414,6 +1414,11 @@ function planMemoUpdates(batch, recs, farmId, day) {
   }
   return out;
 }
+// 이미 저장된 기록(메모 갱신용으로 복구된 카드)은 지금 단가 설정이 아니라 그 기록의 실제 금액으로 표시
+const fmtWon = (n) => Number(n || 0).toLocaleString('ko-KR');
+const savedPriceLabel = (rec) => `저장된 기록 · ${fmtWon(rec.price)}원${rec.resp ? ' (책임수정)' : ''}`;
+// 옛 책임수정(감정 후 청구): 지금 저장되는 금액(0원)과 청구 조건을 함께
+const oldRespPriceLabel = (fee, why) => `책임수정 · 현재 0원 · 임신 확인 시 ${fmtWon(fee)}원${why ? ` (${why})` : ''}`;
 // 카드 요약 줄에 붙일 보류 이력: 그 소의 최근 1건을 짧게 (소견 앞 10자 + …), 전체 이력은 title로
 const holdsOfTag = (valid, tag) => valid.filter((h) => h.tag === tag).sort((a, b) => String(b.created).localeCompare(String(a.created)) || String(b.date).localeCompare(String(a.date)));
 const holdBrief = (h, max = 10) => { const n = String(h.note).trim(); return `보류 ${monthDay(h.date)} ${n.length > max ? n.slice(0, max) + '…' : n}`; };
@@ -1441,9 +1446,13 @@ function batchSummary(c, history, full = false) {
   return [cardHistory(c, history), extra[1], lastMemo, extra[0], batchInb(c)].filter(Boolean).join(' · '); // 청구액은 cardPriceLabel 로 따로 (요약 줄임표에 잘리면 안 됨)
 }
 // 책임수정 청구액 문구: 잘리면 안 되므로 요약 줄과 따로 카드 안 별도 칸·저장 확인창에 보임
-const cardPriceLabel = () => (st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
-  : st.priceType === 'RN' ? `책임 재수정 0원${st.priceWhy ? ' · ' + st.priceWhy : ''}`
-  : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}${st.priceWhy ? ` (${st.priceWhy})` : '원'}` : '');
+const cardPriceLabel = (c, recs) => {
+  const rec = c && recs && recs.find((x) => x.id === 'r-' + c.cid);
+  if (rec) return savedPriceLabel(rec);
+  return st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
+    : st.priceType === 'RN' ? `책임 재수정 0원${st.priceWhy ? ' · ' + st.priceWhy : ''}`
+    : st.priceType === 'R' ? oldRespPriceLabel(RESP_FEE, st.priceWhy) : '';
+};
 const openBatchSires = new WeakSet();
 let batchRenderPending = false;
 function checkDup() {
@@ -1488,7 +1497,7 @@ function checkDup() {
           <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
         </div>
       </div>
-      ${isIns && cardPriceLabel() ? `<div class="batch-price">${esc(cardPriceLabel())}</div>` : ''}
+      ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
       ${!isIns ? '' : `<div class="batch-memo-row">${hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}<input class="batch-sire batch-note" data-memo-row="${esc(i)}" value="${esc(c.memo || '')}" placeholder="메모 (선택)" aria-label="${esc(tag)} 메모" autocomplete="off" maxlength="100"></div>`}
@@ -3006,7 +3015,9 @@ function editScheduleText(box) {
     if (save && !text) { toast('내용을 입력하세요'); inp.focus(); return; }
     if (save && text !== r.text) {
       const fresh = schedules(), x = fresh.find((y) => y.id === r.id);
-      if (x) { x.text = text; if (!LS.set('schedule', fresh)) { toast('저장 안 됨 — 내용을 그대로 두었으니 다시 시도하세요'); inp.focus(); return; } } // 실패하면 입력 내용 유지
+      if (!x) { done = true; toast('다른 화면에서 이 일정이 지워져 저장하지 못했습니다'); renderSchedule(); return; }
+      x.text = text;
+      if (!LS.set('schedule', fresh)) { toast('저장 안 됨 — 내용을 그대로 두었으니 다시 시도하세요'); inp.focus(); return; } // 실패하면 입력 내용 유지
     }
     done = true;
     back(save && text ? text : r.text); saveDraft();
@@ -3019,6 +3030,7 @@ function editScheduleText(box) {
   box.replaceWith(inp); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
 }
 $('scheduleList').onclick = (e) => {
+  if (document.querySelector('.schedule-edit') && !e.target.closest('.schedule-edit')) return; // 편집 저장이 실패해 편집 중이면 완료·삭제 등 다른 동작은 중단 (편집문 유지)
   const textBox = e.target.closest('.schedule-text');
   if (textBox && !scheduleDrag) return editScheduleText(textBox);
   const b = e.target.closest('[data-action]'), row = b && b.closest('[data-id]');
@@ -3305,7 +3317,7 @@ $('saveBtn').addEventListener('click', () => {
   const planned = new Map(plan0.items.map((x) => [x.tag, x]));
   const sum = saveSummary(st.batch, (tag) => planned.get(tag)?.rec, (c) => fmtTag(c.mid, c.nine), (c) => {
     const x = planned.get(cowTag(c));
-    if (!x) return cardAct(c) === 'ins' ? { price: cardPriceLabel() || `단가 ${won(price)}원` } : {};
+    if (!x) return cardAct(c) === 'ins' ? { price: cardPriceLabel(c, recs0) || `단가 ${won(price)}원` } : {};
     const bill = x.want === 'Y' && x.rec.resp && !isNewR(x.rec) ? ` · 책임수정 청구 ${won(RESP_FEE)}원` : '';
     return { same: x.same, note: `수정일 ${x.rec.date}${bill}` };
   });

@@ -20,7 +20,7 @@ const ctx = {
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, ymd, memoBrief, kpnName };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, savedPriceLabel, oldRespPriceLabel, ymd, memoBrief, kpnName };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -345,4 +345,11 @@ test('저장 확인창: 수정 카드 줄에 청구액(책임 첫 수정 등)이
   const s = api.saveSummary(batch, () => null, (c) => c.nine, (c) => ({ price: c.nine === '1' ? '책임 첫 수정 120,000원' : '책임 재수정 0원 · 이유' }));
   assert.match(s.lines[0], /수정 KPN9 · 책임 첫 수정 120,000원$/);
   assert.match(s.lines[1], /\(농가 정액\) · 책임 재수정 0원/);
+});
+test('금액 표시: 저장된 기록은 그 기록의 실제 금액, 옛 책임수정은 현재 0원+청구 조건', () => {
+  assert.equal(api.savedPriceLabel({ price: 120000, resp: true }), '저장된 기록 · 120,000원 (책임수정)');
+  assert.equal(api.savedPriceLabel({ price: 60000, resp: false }), '저장된 기록 · 60,000원');
+  assert.equal(api.savedPriceLabel({ price: 0, resp: true }), '저장된 기록 · 0원 (책임수정)');
+  assert.equal(api.oldRespPriceLabel(100000, '시작일 전'), '책임수정 · 현재 0원 · 임신 확인 시 100,000원 (시작일 전)');
+  assert.equal(api.oldRespPriceLabel(100000, ''), '책임수정 · 현재 0원 · 임신 확인 시 100,000원');
 });
