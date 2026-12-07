@@ -1384,27 +1384,13 @@ function applyLegacyMemo(cards, memo) {
   if (m) for (const c of cards) if (cardAct(c) === 'ins' && !memoOf(c)) c.memo = m;
   return cards;
 }
-// 메모만 바꾼 기록은 시트에 patch:'memo' 표시를 붙여 보냄 (시트가 메모 칸만 바꿈: 그사이 시트에서 고친 단가·수금·감정을 덮어쓰지 않게).
-// 표시는 '나머지 칸이 이미 시트와 같을 때'만 붙임: 전송 대기 중인 다른 변경이 있거나, 표시 뒤에 다른 칸이 바뀌면(서명 불일치) 표시 없이 전체를 보냄 (옛 동작)
-const memoPatchSig = (r) => JSON.stringify(Object.keys(r).filter((k) => !['memo', 'synced', 'patch', 'patchSig', 'updated', 'aiState', 'semenCost', 'semenBy'].includes(k)).sort().map((k) => [k, r[k]]));
-function withMemo(rec, memo) {
-  const { patch, patchSig, ...base } = rec;
-  const ok = rec.synced === true || (patch === 'memo' && patchSig === memoPatchSig(rec));
-  return { ...base, memo, synced: false, ...(ok ? { patch: 'memo', patchSig: memoPatchSig(rec) } : {}) };
-}
-// 시트로 보낼 모양: 정액 제공 정보·서명은 빼고, 서명이 안 맞는 patch 표시는 지움
-function sheetRow(r) {
-  const { semenCost, semenBy, patchSig, ...x } = r;
-  if (x.patch && !(x.patch === 'memo' && patchSig === memoPatchSig(r))) delete x.patch;
-  return x;
-}
 // 이미 저장된 r-cid 기록의 메모가 카드와 다르면 갱신 (충돌이 아님)
 function planMemoUpdates(batch, recs, farmId, day) {
   const out = new Map();
   for (const c of batch) {
     if (!c.cid || cardAct(c) !== 'ins') continue;
     const rec = recs.find((x) => x.id === 'r-' + c.cid);
-    if (rec && sameSavedRecord(rec, c, farmId, day) && String(rec.memo || '') !== memoOf(c)) out.set(rec.id, withMemo(rec, memoOf(c)));
+    if (rec && sameSavedRecord(rec, c, farmId, day) && String(rec.memo || '') !== memoOf(c)) out.set(rec.id, { ...rec, memo: memoOf(c), synced: false });
   }
   return out;
 }
@@ -3610,7 +3596,7 @@ async function sync() {
       const pending = allRecs().filter((r) => !r.synced).slice(0, 300);
       if (!pending.length) break;
       const sent = new Map(pending.map((r) => [r.id, JSON.stringify(r)]));
-      const j = await sheetCall('upsert', { records: pending.map(sheetRow) }); // 정액 제공 정보는 폰·백업에 보관
+      const j = await sheetCall('upsert', { records: pending.map(({ semenCost, semenBy, ...r }) => r) }); // 정액 제공 정보는 폰·백업에 보관
       const ok = new Set(j.saved), states = j.states || {};
       if (!saveAll(allRecs().map((r) => {
         const o = states[r.id] ? { ...r, aiState: states[r.id] } : r; // 한우AI상태는 시트가 정한 값으로

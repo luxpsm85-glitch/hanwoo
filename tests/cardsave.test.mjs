@@ -20,7 +20,7 @@ const ctx = {
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, memoPatchSig, withMemo, sheetRow, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -308,27 +308,4 @@ test('옛 공용 메모 이전을 먼저 하고 저장본과 비교: 저장된 �
   const cards = api.applyLegacyMemo([a, b], M);
   const out = api.restorableCards(cards, { recs: [rec], holds: [], farmId: 'F1', day: DAY });
   assert.deepEqual(out.map((c) => c.cid), ['b']); assert.equal(out[0].memo, M);
-});
-test("메모 갱신: 나머지가 시트와 같을 때만 patch:'memo' 표시, 전송 대기 중인 다른 변경이 있거나 표시 뒤 다른 칸이 바뀌면 전체 전송", () => {
-  const base = { id: 'r-x', tag: 't', farmId: 'F1', date: DAY, kpn: 'K', price: 50000, received: 0, preg: null, memo: '옛', synced: true, semenBy: 'tech', aiState: '미등록' };
-  const a = api.withMemo(base, '새');
-  assert.equal(a.memo, '새'); assert.equal(a.synced, false); assert.equal(a.patch, 'memo');
-  const sent = api.sheetRow(a);
-  assert.equal(sent.patch, 'memo'); assert.equal('patchSig' in sent, false); assert.equal('semenBy' in sent, false); assert.equal(sent.price, 50000);
-  // 표시 뒤 수금이 들어오면(서명 불일치) 표시를 떼고 전체 전송
-  const paid = { ...a, received: 50000, paid: true };
-  assert.equal('patch' in api.sheetRow(paid), false);
-  // 이미 전송 대기 중(다른 변경이 섞였을 수 있음)인 기록은 표시 없이 전체 전송
-  const pendingRec = { ...base, synced: false, received: 20000 };
-  const b = api.withMemo(pendingRec, '새');
-  assert.equal('patch' in b, false); assert.equal('patch' in api.sheetRow(b), false);
-  // 표시가 있는 상태에서 메모만 또 고치면 표시 유지, 서명이 안 맞는 옛 표시는 새로 붙지 않음
-  assert.equal(api.withMemo(a, '또').patch, 'memo');
-  assert.equal('patch' in api.withMemo(paid, '또'), false);
-  // 시트가 정한 한우AI상태가 바뀌어도 서명은 그대로
-  assert.equal(api.sheetRow({ ...a, aiState: '등록완료' }).patch, 'memo');
-  // planMemoUpdates 도 같은 규칙
-  const c = { mid: '002', nine: '111', kpn: 'K', act: 'ins', cid: 'x', memo: '새' };
-  const rec = { ...base, tag: '002111' };
-  assert.equal(api.planMemoUpdates([c], [rec], 'F1', DAY).get('r-x').patch, 'memo');
 });
