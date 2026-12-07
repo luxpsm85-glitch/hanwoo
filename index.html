@@ -632,7 +632,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v37'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v38'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1091,7 +1091,7 @@ function renderFarmSelection() {
   if (!f) return;
   const name = fl(f.name, f.owner);
   $('farmSel').setAttribute('aria-label', `${name} · 농가 변경`);
-  $('farmSel').innerHTML = `<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>소 ${esc(f.cows.length)}두</small>`}`;
+  $('farmSel').innerHTML = `<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>소 ${esc(f.cows.length)}두${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}`;
 }
 
 // ---------- 개체 ----------
@@ -1967,7 +1967,8 @@ function statusFarmPicker(tab, label) {
     if (selected) {
       const name = fl(selected.name, selected.owner);
       selectedButton.title = name;
-      selectedButton.innerHTML = `<strong>${esc(name)}</strong><small>· ${esc(count(selected))}</small>`;
+      const rateText = tab === 'preg-log' || tab === 'conception' ? '' : farmRateLabel(selected.id ?? pregFarm);
+      selectedButton.innerHTML = `<strong>${esc(name)}</strong><small>· ${esc(count(selected))}${rateText ? ' · ' + esc(rateText) : ''}</small>`;
     }
   };
   const renderSearch = () => {
@@ -2348,6 +2349,17 @@ function conceptionYearServices(services, year, now) {
     if (service.round === 1) conceived = false;
   }
   return { conceptions, excluded };
+}
+// 한 농가의 올해 수태율 A(추정+확정) — 농가 이름 옆 표시용 (수태율 화면과 같은 계산)
+function farmRateLabel(farmId) {
+  if (farmId == null) return '';
+  const day = today(), now = Date.parse(day), year = day.slice(0, 4), cows = farmCowInseminations(), moved = supersededCows(cows), list = [];
+  for (const entry of cows) {
+    if (entry.cow.farm.id !== farmId || moved.has(entry) || !entry.services.some((x) => x.date.startsWith(year))) continue;
+    list.push(...conceptionYearServices(entry.services, year, now).conceptions);
+  }
+  const rate = conceptionStats(list, true).rate;
+  return rate == null ? '' : `수태율 ${rate.toFixed(1)}%`;
 }
 function conceptionStats(conceptions, includePresumed) {
   const counts = { confirmed: 0, presumed: 0 };
@@ -2801,9 +2813,9 @@ const unpaidView = {
 function unpaidText(farmId) {
   const fr = records().filter((r) => due(r) > 0 && r.farmId === farmId).sort((a, b) => a.date.localeCompare(b.date));
   if (!fr.length) return '';
-  const lines = fr.map((r) => `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''} ${won(due(r))}원${r.received > 0 ? '(잔액)' : ''}`);
+  const lines = fr.map((r, i) => `${i + 1}. ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''} ${won(due(r))}원${r.received > 0 ? '(잔액)' : ''}`);
   const owner = String(ownerOf(fr[0].farmId, fr[0].owner) || '').trim();
-  const callName = /^[가-힣]{3}$/.test(owner) ? owner.slice(1) : (owner || String(fr[0].farm || '').trim()); // 김민철 → 민철
+  const callName = owner || String(fr[0].farm || '').trim();
   return `${callName} 사장님\n박상민 수정사입니다.\n항상 거래해 주셔서 고맙습니다.\n\n아래는 아직 정리되지 않은 수정 내역입니다.\n(수정일 개체번호 정액 금액)\n${lines.join('\n')}\n\n총 합계 ${fr.length}건 ${won(fr.reduce((a, r) => a + due(r), 0))}원\n\n편하실 때 아래 계좌로 입금 부탁드립니다.\n${LS.get('payAccount', '')}\n\n늘 감사합니다.`;
 }
 function renderUnpaid() {
@@ -4009,28 +4021,62 @@ function showTab(t) {
 document.querySelector('.bottom nav').addEventListener('click', (e) => {
   const t = e.target.dataset.tab; if (t) showTab(t);
 });
-// 좌우로 밀어 아래 탭을 차례로 넘김 (입력칸·목록·대화상자·일정 손잡이에서 시작한 건 무시)
+// 좌우로 밀어 아래 탭을 차례로 넘김: 손가락을 따라 화면이 움직이고, 놓으면 부드럽게 넘어간다 (입력칸·목록·대화상자·일정 손잡이에서 시작한 건 무시)
 {
   const order = [...document.querySelectorAll('.bottom nav button')].map((b) => b.dataset.tab);
+  const main = document.querySelector('main');
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
   let sw = null;
+  const neighbor = (dx) => { const i = order.indexOf(curTab), j = i + (dx < 0 ? 1 : -1); return i >= 0 && j >= 0 && j < order.length ? order[j] : null; };
+  const reset = () => { main.getAnimations().forEach((a) => a.cancel()); main.style.transform = ''; main.style.opacity = ''; };
   document.addEventListener('touchstart', (e) => {
     sw = null;
     if (e.touches.length !== 1 || document.querySelector('dialog[open]') || !headerMenu.classList.contains('hide')) return;
+    reset(); // 아직 도는 애니메이션이 있으면 끊고 바로 새 동작을 받음
     if (e.target.closest('input, textarea, select, dialog, .ddlist, .schedule-handle, .bottom')) return;
     for (let el = e.target; el && el !== document.body; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
     }
-    const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY, at: Date.now() };
+    const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY, at: Date.now(), lock: '', dx: 0 };
   }, { passive: true });
-  document.addEventListener('touchend', (e) => {
+  document.addEventListener('touchmove', (e) => {
+    if (!sw || sw.lock === 'y' || e.touches.length !== 1) return;
+    const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    if (!sw.lock) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      sw.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+      if (sw.lock === 'y') return;
+    }
+    sw.dx = dx;
+    const k = neighbor(dx) ? 0.7 : 0.15; // 끝 탭이면 저항
+    main.style.transform = `translateX(${dx * k}px)`;
+    main.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
+  }, { passive: true });
+  const finish = (cancelled) => {
     const s0 = sw; sw = null;
-    if (!s0 || !e.changedTouches.length) return;
-    const t = e.changedTouches[0], dx = t.clientX - s0.x, dy = t.clientY - s0.y;
-    if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - s0.at > 700) return;
-    if (String(window.getSelection?.() || '')) return;
-    const i = order.indexOf(curTab), j = i + (dx < 0 ? 1 : -1);
-    if (i >= 0 && j >= 0 && j < order.length) showTab(order[j]);
-  }, { passive: true });
+    if (!s0 || s0.lock !== 'x') return;
+    const dx = s0.dx, next = cancelled ? null : neighbor(dx);
+    const fast = Math.abs(dx) / Math.max(1, Date.now() - s0.at) > 0.5; // px/ms
+    const from = main.style.transform || 'translateX(0px)', fromOp = main.style.opacity || '1';
+    const go = next && (Math.abs(dx) > 90 || (fast && Math.abs(dx) > 40)) && !String(window.getSelection?.() || '');
+    if (!go) {
+      main.style.transform = ''; main.style.opacity = '';
+      if (!still.matches) main.animate([{ transform: from, opacity: fromOp }, { transform: 'translateX(0)', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      return;
+    }
+    const dir = dx < 0 ? 1 : -1, w = Math.min(innerWidth, 480) * 0.45;
+    const enter = () => {
+      showTab(next);
+      main.style.transform = ''; main.style.opacity = '';
+      if (!still.matches) main.animate([{ transform: `translateX(${dir * w * 0.7}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    };
+    if (still.matches) return enter();
+    const out = main.animate([{ transform: from, opacity: fromOp }, { transform: `translateX(${-dir * w}px)`, opacity: 0 }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
+    let done = false; const next2 = () => { if (done) return; done = true; out.cancel(); enter(); };
+    out.onfinish = next2; setTimeout(next2, 220); // 화면이 가려져 애니메이션이 안 돌아도 넘어가게
+  };
+  document.addEventListener('touchend', () => finish(false), { passive: true });
+  document.addEventListener('touchcancel', () => { finish(true); reset(); }, { passive: true });
 }
 headerMenuButton.addEventListener('click', () => setHeaderMenu(headerMenu.classList.contains('hide')));
 headerMenu.addEventListener('click', (e) => {
