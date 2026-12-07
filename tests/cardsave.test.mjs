@@ -13,14 +13,14 @@ function between(start, end) {
   return html.slice(a, b);
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
-const src = ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
+const src = ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
   st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct };`, ctx);
+vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, ymd, memoBrief, kpnName };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -333,4 +333,10 @@ test('지운 기록 초안 → 확인 취소 → 되살리기 → 재저장: 원
   assert.equal(api.reissueDeletedCids([card], [dead], gen), 1); assert.equal(card.cid, 'new2'); assert.equal(card.prevCid, 'x');
   // 5) 이미 새 cid로 저장된 기록이 있으면 되돌리지 않음
   assert.equal(api.reissueDeletedCids([card], [revived, { id: 'r-new2', deleted: false }], gen), 0); assert.equal(card.cid, 'new2');
+});
+test('카드 전회차 줄 글자: 최근 수정일 yy.m.d, 메모 이력 요약', () => {
+  assert.equal(api.ymd('2026-11-09'), '26.11.9'); assert.equal(api.ymd('2026-12-25'), '26.12.25'); assert.equal(api.ymd('x'), '');
+  assert.equal(api.memoBrief(''), ''); assert.equal(api.memoBrief('  짧은 메모 '), '메모 짧은 메모');
+  assert.equal(api.memoBrief('재방문 때 확인할 것입니다'), '메모 재방문 때 확인…');
+  assert.equal(api.kpnName('1741'), 'KPN1741');
 });
