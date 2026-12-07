@@ -72,7 +72,9 @@ test('수정한 달과 무관하게 현금·입금의 로컬 수금일로만 받
       record({ pays: [{ kind: 'cash', amt: 7000 }], paidAt: '2026-11-20' }),
       record({ received: 1000 }),
     ]);
-    assert.equal(stats.received, 45000);
+    // 받은 날을 아는 돈만 (20000 + 12000 + 5000). 날짜 없는/잘못된 수금은 수정일로 넘겨짚지 않고 '받은 날 모름'으로 따로 (검수 v41 1·2번)
+    assert.equal(stats.received, 37000);
+    assert.equal(stats.receivedUnknown, 4000 + 7000 + 1000); // 이번 달 수정 기록의 날짜 모름 수금만, 11/30 기록의 3000은 제외
   } finally {
     if (priorTZ === undefined) delete process.env.TZ;
     else process.env.TZ = priorTZ;

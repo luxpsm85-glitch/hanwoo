@@ -1784,16 +1784,18 @@ const revenueStats = (entries, date) => {
   const previousEnd = previous.key + date.slice(7);
   const yearKey = date.slice(0, 4);
   const unpaidFarms = new Set();
-  let received = 0, unpaidTotal = 0, yearAmount = 0, yearDiscount = 0, previousAmount = 0;
+  let received = 0, receivedUnknown = 0, unpaidTotal = 0, yearAmount = 0, yearDiscount = 0, previousAmount = 0;
 
   for (const { record: r, charge, unpaid } of entries) {
     const farmKey = r.farmId || r.farm;
     unpaidTotal += unpaid;
     if (unpaid > 0) unpaidFarms.add(farmKey);
 
-    for (const payment of paysOf(r, r.paidAt || r.date)) {
+    // 받은 날을 아는 돈만 그 달에 넣는다. 이력도 수금 시각도 없는 옛 기록은 '받은 날 모름'으로 따로 센다(수정일로 넘겨짚지 않음).
+    for (const payment of paysOf(r, r.paidAt || '')) {
       if (payment?.kind !== 'cash') continue;
-      const paidDay = payment.at == null || payment.at === '' ? r.date : revenuePayDay(payment.at);
+      const paidDay = payment.at == null || payment.at === '' ? '' : revenuePayDay(payment.at);
+      if (!paidDay) { if (typeof r.date === 'string' && r.date >= currentStart && r.date <= date) receivedUnknown += Number(payment.amt) || 0; continue; }
       if (paidDay >= currentStart && paidDay <= date) received += Number(payment.amt) || 0;
     }
 
@@ -1816,7 +1818,7 @@ const revenueStats = (entries, date) => {
     type.amount += charge;
     type.count++;
     if (!m.farms.has(farmKey)) {
-      m.farms.set(farmKey, { id: r.farmId, name: r.farm || r.farmId || '농가 미상', owner: r.owner, amount: 0, count: 0, unpaid: 0 });
+      m.farms.set(farmKey, { id: r.farmId, name: String(r.farm || r.farmId || '농가 미상'), owner: r.owner, amount: 0, count: 0, unpaid: 0 });
     }
     const farm = m.farms.get(farmKey);
     farm.amount += charge;
@@ -1825,7 +1827,7 @@ const revenueStats = (entries, date) => {
   }
 
   return {
-    received, unpaidTotal, unpaidFarmCount: unpaidFarms.size, yearAmount, yearDiscount, previousAmount,
+    received, receivedUnknown, unpaidTotal, unpaidFarmCount: unpaidFarms.size, yearAmount, yearDiscount, previousAmount,
     changePercent: previousAmount ? (current.amount - previousAmount) / previousAmount * 100 : null,
     dailyCount: Math.round(current.count / day * 10) / 10,
     forecast: day === 1 ? null : Math.round(current.amount / day * new Date(Date.UTC(year, month, 0)).getUTCDate()),
@@ -1882,7 +1884,7 @@ function renderRevenue() {
   $('revenuePeriod').textContent = `이번 달 · ${revenueMonthLabel(current.key)} 1일~${Number(date.slice(8))}일`;
   $('revenueSummary').innerHTML = `<div class="revenue-summary">
     ${metric('매출(청구)', won(current.amount) + '원', changeText, changeColor)}
-    ${metric('받은 돈', won(stats.received) + '원')}
+    ${metric('받은 돈', won(stats.received) + '원', stats.receivedUnknown ? `받은 날 모름 ${won(stats.receivedUnknown)}원 별도` : '')}
     ${metric('미수', won(stats.unpaidTotal) + '원', `${won(stats.unpaidFarmCount)}개 농가`)}
     ${metric('수정 건수', won(current.count) + '건', `하루 평균 ${won(stats.dailyCount)}건`)}
   </div><div class="revenue-extra">
