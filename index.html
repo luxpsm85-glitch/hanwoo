@@ -274,6 +274,41 @@
   .conception-farm .cf-rate b { display:block; font-size:22px; color:var(--g); }
   .conception-farm .cf-rate small { font-size:14px; color:#505b52; }
   #conceptionExcluded { margin:0 0 10px; color:var(--mut); }
+  #revenueCard { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  #revenueCard h2 { margin:0; font-size:18px; }
+  #revenueCard h3, #revenueCard h4 { margin:0; font-size:16px; }
+  #revenueCard h5 { margin:12px 0 4px; font-size:15px; }
+  .revenue-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .revenue-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0 0; }
+  .revenue-metric { min-width:0; padding:8px; border-radius:8px; background:#f6f7f5; }
+  .revenue-metric .lbl { margin-bottom:2px; }
+  .revenue-metric strong { display:block; font-size:18px; }
+  .revenue-metric .mut, .revenue-extra .lbl { font-size:12px; }
+  .revenue-extra { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:10px 0 0; font-size:14px; }
+  .revenue-extra .lbl { margin-bottom:2px; }
+  .revenue-chart { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; }
+  .revenue-plot { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:2px; margin:8px 0; }
+  .revenue-plot button { display:grid; grid-template-rows:80px auto; gap:3px; min-width:0; padding:3px 0; border:1px solid transparent; border-radius:6px; background:none; color:var(--tx); font-size:12px; }
+  .revenue-bar-track { display:flex; align-items:flex-end; justify-content:center; border-bottom:1px solid var(--line); }
+  .revenue-bar { width:70%; border-radius:3px 3px 0 0; background:var(--g); }
+  .revenue-bar-track.current .revenue-bar { opacity:.45; }
+  .revenue-plot button[aria-expanded="true"] { border-color:var(--g); background:var(--g2); font-weight:700; }
+  .revenue-month { display:flex; justify-content:space-between; align-items:center; gap:4px 10px; flex-wrap:wrap; width:100%; min-height:44px; padding:6px 8px; border:0; border-top:1px solid var(--line); background:none; color:var(--tx); text-align:left; font-size:15px; scroll-margin:56px 0 60px; }
+  .revenue-month[aria-expanded="true"] { background:var(--g2); color:var(--g); font-weight:700; }
+  .revenue-month > :last-child { margin-left:auto; text-align:right; }
+  #revenueDetail { padding:10px 8px; background:#f6f7f5; }
+  .revenue-share { display:flex; height:8px; margin:6px 0; border-radius:4px; overflow:hidden; background:var(--line); }
+  .revenue-type-0 { --revenue-type:var(--g); }
+  .revenue-type-1 { --revenue-type:var(--warn); }
+  .revenue-type-2 { --revenue-type:var(--mut); }
+  .revenue-share span, .revenue-type-name::before { background:var(--revenue-type); }
+  .revenue-type-name::before { content:""; display:inline-block; width:8px; height:8px; margin-right:5px; border-radius:2px; }
+  .revenue-line { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 8px; padding:5px 0; font-size:14px; }
+  .revenue-line > :last-child { margin-left:auto; text-align:right; }
+  .revenue-farm { border-top:1px solid var(--line); }
+  .revenue-farm > :first-child { flex:1 1 110px; min-width:0; }
+  .revenue-up { color:var(--g); }
+  .revenue-down { color:var(--red); }
 </style>
 </head>
 <body>
@@ -441,6 +476,15 @@
 
 <!-- 설정 -->
 <section id="tab-settings" class="hide">
+  <div class="card" id="revenueCard" aria-labelledby="revenueTitle">
+    <div class="revenue-head"><h2 id="revenueTitle">매출</h2><span id="revenuePeriod" class="mut"></span></div>
+    <div id="revenueSummary"></div>
+    <div class="revenue-chart">
+      <div class="revenue-head"><h3>월별 매출</h3><span class="mut">이번 달 진행 중</span></div>
+      <div id="revenuePlot" class="revenue-plot"></div>
+      <div id="revenueMonths"></div>
+    </div>
+  </div>
   <div class="card">
     <label for="payAccount" style="display:block;font-size:16px;font-weight:700;margin-bottom:8px">입금 계좌 문구</label>
     <input id="payAccount" placeholder="농협 000-0000-0000-00 예금주 홍길동">
@@ -632,7 +676,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v40'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v41'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -809,6 +853,7 @@ async function refreshLists() {
     if (curTab === 'preg') renderPregTab();
     if (curTab === 'preg-log') renderPregLog();
     if (curTab === 'conception') renderConception();
+    if (curTab === 'settings' && !document.hidden) renderRevenue();
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
@@ -821,12 +866,13 @@ function invalidateCowHistory() {
 }
 const saveAll = (r, { keepDraft = false } = {}) => {
   if (!LS.set('records', r)) return false;
-  if (keepDraft) invalidateCowHistory();
-  else recordsChanged();
+  recordsChanged({ keepDraft });
   return true;
 };
-function recordsChanged() {
+function recordsChanged({ keepDraft = false } = {}) {
   invalidateCowHistory();
+  if (curTab === 'settings' && !document.hidden) renderRevenue();
+  if (keepDraft) return;
   if (st.farm) defaultPrice({ background: true });
   if (curTab === 'input' && !document.hidden) {
     renderCows(!$('cowManual').classList.contains('hide'));
@@ -838,6 +884,7 @@ function recordsChanged() {
 }
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
+  if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'settings' && !document.hidden) renderRevenue();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === null)) renderPregTab();
 });
@@ -892,6 +939,7 @@ function updateHeaderDate(date = today()) {
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
     if (curTab === 'preg-log') renderPregLog();
     if (curTab === 'conception') renderConception();
+    if (curTab === 'settings' && !document.hidden) renderRevenue();
     saveDraft();
   }, midnight - Date.now() + 50);
 }
@@ -1706,6 +1754,177 @@ const withPays = (r, pays) => {
   return o;
 };
 const paysMatch = (r) => !Array.isArray(r.pays) || (r.pays.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amt, 0) === (Number(r.received) || 0) && r.pays.filter((p) => p.kind === 'discount').reduce((a, p) => a + p.amt, 0) === (Number(r.discount) || 0));
+
+// ---------- 매출 (설정) ----------
+// 옛 책임수정의 청구 여부는 설정에 따라 달라지므로 집계 전에 확정한다.
+const revenueEntry = (record) => ({
+  record,
+  charge: billable(record) ? (Number(record.price) || 0) : 0,
+  unpaid: due(record),
+});
+
+const revenuePayDay = (at) => {
+  if (typeof at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(at)) return at;
+  const d = new Date(at); // ISO 시각 또는 밀리초
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+const revenueStats = (entries, date) => {
+  const [year, month, day] = date.split('-').map(Number);
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    key: new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7),
+    amount: 0, count: 0, discount: 0, chargedCount: 0,
+    types: { regular: { amount: 0, count: 0 }, farm: { amount: 0, count: 0 }, responsible: { amount: 0, count: 0 } },
+    farms: new Map(),
+  }));
+  const [current, previous] = months;
+  const byMonth = new Map(months.map((m) => [m.key, m]));
+  const currentStart = current.key + '-01';
+  const previousEnd = previous.key + date.slice(7);
+  const yearKey = date.slice(0, 4);
+  const unpaidFarms = new Set();
+  let received = 0, unpaidTotal = 0, yearAmount = 0, yearDiscount = 0, previousAmount = 0;
+
+  for (const { record: r, charge, unpaid } of entries) {
+    const farmKey = r.farmId || r.farm;
+    unpaidTotal += unpaid;
+    if (unpaid > 0) unpaidFarms.add(farmKey);
+
+    for (const payment of paysOf(r, r.paidAt || r.date)) {
+      if (payment?.kind !== 'cash') continue;
+      const paidDay = payment.at == null || payment.at === '' ? r.date : revenuePayDay(payment.at);
+      if (paidDay >= currentStart && paidDay <= date) received += Number(payment.amt) || 0;
+    }
+
+    if (typeof r.date !== 'string' || r.date > date) continue;
+    const key = r.date.slice(0, 7);
+    const m = byMonth.get(key);
+    if (!m) continue;
+    const discount = Number(r.discount) || 0;
+    m.amount += charge;
+    m.count++;
+    m.discount += discount;
+    if (charge > 0) m.chargedCount++;
+    if (key.startsWith(yearKey)) {
+      yearAmount += charge;
+      yearDiscount += discount;
+    }
+    if (m === previous && r.date <= previousEnd) previousAmount += charge;
+
+    const type = m.types[r.resp ? 'responsible' : r.semenBy === 'farm' ? 'farm' : 'regular'];
+    type.amount += charge;
+    type.count++;
+    if (!m.farms.has(farmKey)) {
+      m.farms.set(farmKey, { id: r.farmId, name: r.farm || r.farmId || '농가 미상', owner: r.owner, amount: 0, count: 0, unpaid: 0 });
+    }
+    const farm = m.farms.get(farmKey);
+    farm.amount += charge;
+    farm.count++;
+    farm.unpaid += unpaid;
+  }
+
+  return {
+    received, unpaidTotal, unpaidFarmCount: unpaidFarms.size, yearAmount, yearDiscount, previousAmount,
+    changePercent: previousAmount ? (current.amount - previousAmount) / previousAmount * 100 : null,
+    dailyCount: Math.round(current.count / day * 10) / 10,
+    forecast: day === 1 ? null : Math.round(current.amount / day * new Date(Date.UTC(year, month, 0)).getUTCDate()),
+    months: months.map(({ farms, chargedCount, ...m }) => {
+      const ranked = [...farms.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ko'));
+      const topFive = ranked.slice(0, 5).reduce((sum, farm) => sum + farm.amount, 0);
+      return {
+        ...m, farms: ranked,
+        averagePrice: chargedCount ? Math.round(m.amount / chargedCount) : 0,
+        topFivePercent: m.amount ? topFive / m.amount * 100 : null,
+      };
+    }),
+  };
+};
+
+const revenueMonthLabel = (key) => `${Number(key.slice(5))}월`;
+const revenueFullMonthLabel = (key) => `${key.slice(0, 4)}년 ${revenueMonthLabel(key)}`;
+const revenueMonthTotal = (m) => `${won(m.amount)} · ${won(m.count)}건`;
+const revenuePercent = (n, signDisplay = 'auto') => n.toLocaleString('ko-KR', { maximumFractionDigits: 1, signDisplay }) + '%';
+let revenueMonth = null;
+
+function renderRevenueDetail(m) {
+  const types = [
+    ['일반 수정', m.types.regular], ['농가 정액', m.types.farm], ['책임수정', m.types.responsible],
+  ];
+  return `<h4 id="revenueDetailTitle">${revenueFullMonthLabel(m.key)} 상세</h4>
+    <h5>구분별</h5>
+    <div class="revenue-share" aria-hidden="true">${types.map(([, t], i) =>
+      `<span class="revenue-type-${i}" style="width:${m.amount ? t.amount / m.amount * 100 : 0}%"></span>`).join('')}</div>
+    ${types.map(([label, t], i) =>
+      `<div class="revenue-line"><span class="revenue-type-name revenue-type-${i}">${label}</span><strong>${won(t.amount)}원 · ${won(t.count)}건</strong></div>`).join('')}
+    <div class="revenue-line mut"><span>할인 합계 ${won(m.discount)}원</span><span>건당 평균 ${won(m.averagePrice)}원</span></div>
+    <div class="revenue-head"><h5>농가별</h5><span class="mut">상위 5곳 매출 비중 ${m.topFivePercent === null ? '—' : revenuePercent(m.topFivePercent)}</span></div>
+    ${m.farms.length ? m.farms.map((f) =>
+      `<div class="revenue-line revenue-farm">
+        <span>${esc(fl(f.name, ownerOf(f.id, f.owner)))}</span>
+        <div><strong>${won(f.amount)}원 · ${won(f.count)}건</strong>
+        ${f.unpaid > 0 ? `<div class="revenue-down">미수 ${won(f.unpaid)}원</div>` : ''}</div>
+      </div>`).join('') : '<div class="mut">이 달의 수정 기록이 없습니다.</div>'}`;
+}
+
+function renderRevenue() {
+  const date = today();
+  const stats = revenueStats(records().map(revenueEntry), date);
+  const [current] = stats.months;
+  const change = stats.changePercent;
+  const changeText = change === null ? '' : `지난달 같은 기간 대비 ${revenuePercent(change, 'exceptZero')}`;
+  const changeColor = change > 0 ? 'revenue-up' : change < 0 ? 'revenue-down' : '';
+  const metric = (label, value, sub = '', color = '') => `<div class="revenue-metric">
+    <span class="lbl">${label}</span><strong>${value}</strong>
+    ${sub ? `<div class="mut"><span class="${color}">${sub}</span></div>` : ''}
+  </div>`;
+  const extra = (label, amount) => `<div><span class="lbl">${label}</span><strong>${won(amount)}원</strong></div>`;
+  $('revenuePeriod').textContent = `이번 달 · ${revenueMonthLabel(current.key)} 1일~${Number(date.slice(8))}일`;
+  $('revenueSummary').innerHTML = `<div class="revenue-summary">
+    ${metric('매출(청구)', won(current.amount) + '원', changeText, changeColor)}
+    ${metric('받은 돈', won(stats.received) + '원')}
+    ${metric('미수', won(stats.unpaidTotal) + '원', `${won(stats.unpaidFarmCount)}개 농가`)}
+    ${metric('수정 건수', won(current.count) + '건', `하루 평균 ${won(stats.dailyCount)}건`)}
+  </div><div class="revenue-extra">
+    ${extra('올해 누계 매출', stats.yearAmount)}
+    ${extra('올해 할인 합계', stats.yearDiscount)}
+    ${stats.forecast === null ? '' : extra('이번 달 예상', stats.forecast)}
+  </div>`;
+
+  const plot = $('revenuePlot'), list = $('revenueMonths');
+  const max = Math.max(1, ...stats.months.map((m) => m.amount));
+  plot.innerHTML = [...stats.months].reverse().map((m) => `
+    <button type="button" data-revenue-month="${m.key}" aria-controls="revenueDetail"
+      aria-label="${revenueFullMonthLabel(m.key)} ${won(m.amount)}원, ${won(m.count)}건${m === current ? ', 진행 중' : ''}">
+      <span class="revenue-bar-track${m === current ? ' current' : ''}"><span class="revenue-bar" style="height:${m.amount / max * 100}%"></span></span>
+      <span>${Number(m.key.slice(5))}</span>
+    </button>`).join('');
+  list.innerHTML = stats.months.map((m) => `<button type="button" class="revenue-month" data-revenue-month="${m.key}" aria-controls="revenueDetail">
+    <span>${revenueMonthLabel(m.key)}</span><span>${revenueMonthTotal(m)}</span>
+  </button>`).join('');
+
+  const detail = document.createElement('div');
+  detail.id = 'revenueDetail';
+  detail.setAttribute('role', 'region');
+  detail.setAttribute('aria-labelledby', 'revenueDetailTitle');
+  function selectMonth(month, scroll = false) {
+    revenueMonth = month === current ? null : month.key;
+    for (const button of $('revenueCard').querySelectorAll('[data-revenue-month]')) {
+      button.setAttribute('aria-expanded', String(button.dataset.revenueMonth === month.key));
+    }
+    const row = list.querySelector(`[data-revenue-month="${month.key}"]`);
+    detail.innerHTML = renderRevenueDetail(month);
+    row.after(detail);
+    if (scroll) row.scrollIntoView({ block: 'nearest' });
+  }
+  const onMonthClick = (e) => {
+    const button = e.target.closest('[data-revenue-month]');
+    if (button) selectMonth(stats.months.find((m) => m.key === button.dataset.revenueMonth), true);
+  };
+  plot.onclick = list.onclick = onMonthClick;
+  selectMonth(stats.months.find((m) => m.key === revenueMonth) || current);
+}
+
 // ---------- 농가 검색 드롭다운 (글자 포함 · 초성 · 오타 1글자) ----------
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const chosung = (s) => [...s].map((c) => { const k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join('');
@@ -3260,6 +3479,7 @@ $('scheduleText').addEventListener('focus', liftScheduleText);
 window.visualViewport?.addEventListener('resize', liftScheduleText);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && (initDate() || curTab === 'input' || curTab === 'preg-log' || curTab === 'conception' || isCowStatusTab(curTab))) renderTab(curTab);
+  else if (!document.hidden && curTab === 'settings') renderRevenue(); // 설정 입력칸은 그대로 두고 매출만 다시
   saveDraft();
 });
 addEventListener('pagehide', saveDraft); // 화면 잠금/앱 전환 때 마지막 자리 저장 (일부 폰은 이쪽만 옴)
@@ -3709,6 +3929,7 @@ $('respFarms').addEventListener('change', () => {
   showRespFarms();
   if (st.farm) { defaultPrice({ background: true }); checkDup(); }
   validate(); renderList(); renderUnpaid();
+  if (curTab === 'settings' && !document.hidden) renderRevenue();
 });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
 $('sheetTest').addEventListener('click', async () => {
@@ -3923,6 +4144,7 @@ $('bkRestore').addEventListener('click', async () => {
       showRespFarms();
       if (st.farm) { defaultPrice({ background: true }); checkDup(); }
       validate();
+      if (curTab === 'settings' && !document.hidden) renderRevenue();
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
     backupSoon();
@@ -4004,7 +4226,7 @@ function setActiveTab(t) {
 }
 function renderTab(t) {
   if (t === 'input') { renderCows(!$('cowManual').classList.contains('hide')); checkDup(); }
-  if (t === 'settings') { updateStorageInfo(); showRespFarms(); }
+  if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderRevenue(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
   if (t === 'preg-log') renderPregLog();
