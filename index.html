@@ -1300,9 +1300,14 @@ function dedupeCids(batch, gen) {
 // 저장 시작 전에 카드 id(재시도 id)를 초안에 먼저 확정해 씀. 초안 쓰기가 실패하면 저장하지 않음 (재시작 뒤에도 같은 카드는 같은 id)
 // 지운 기록(deleted)의 id는 다시 쓰지 않음: 수정 카드의 r-cid 가 지운 기록과 같으면 카드에 새 cid를 줌 (지운 기록의 수금·감정은 그대로 둠). 바꾼 카드 수를 돌려줌
 function reissueDeletedCids(batch, allList, gen) {
-  const gone = new Set(allList.filter((r) => r?.deleted).map((r) => r.id));
+  const gone = new Set(allList.filter((r) => r?.deleted).map((r) => r.id)), live = new Set(allList.filter((r) => r && !r.deleted).map((r) => r.id));
   let n = 0;
-  for (const c of batch) if (c.cid && cardAct(c) === 'ins' && gone.has('r-' + c.cid)) { c.cid = gen(); n++; }
+  for (const c of batch) {
+    if (!c.cid || cardAct(c) !== 'ins') continue;
+    // 되살아남: 원래 id(prevCid)의 기록이 다시 살아났고 새 id로는 아직 저장된 게 없으면 원래 id로 되돌려 기존 기록으로 처리 (같은 수정이 활성 2건이 되는 중복 방지)
+    if (c.prevCid && live.has('r-' + c.prevCid) && !live.has('r-' + c.cid)) { c.cid = c.prevCid; delete c.prevCid; n++; continue; }
+    if (gone.has('r-' + c.cid)) { if (!c.prevCid) c.prevCid = c.cid; c.cid = gen(); n++; } // 원래 id는 초안에 보존
+  }
   return n;
 }
 function prepareSave(batch, gen, writeDraft, allList = []) { reissueDeletedCids(batch, allList, gen); dedupeCids(batch, gen); return !!writeDraft(); }

@@ -309,3 +309,28 @@ test('옛 공용 메모 이전을 먼저 하고 저장본과 비교: 저장된 �
   const out = api.restorableCards(cards, { recs: [rec], holds: [], farmId: 'F1', day: DAY });
   assert.deepEqual(out.map((c) => c.cid), ['b']); assert.equal(out[0].memo, M);
 });
+test('지운 기록 초안 → 확인 취소 → 되살리기 → 재저장: 원래 id로 되돌려 기존 기록으로 처리, 활성 중복 없음', () => {
+  const rec = (o) => ({ id: 'r-x', tag: '002111111111', farmId: 'F1', date: DAY, kpn: 'KPN1', memo: '옛', preg: 'Y', price: 110000, received: 95000, ...o });
+  const card = { mid: '002', nine: '111111111', kpn: 'KPN1', act: 'ins', cid: 'x', memo: '새 메모' };
+  let n = 0; const gen = () => 'new' + (++n);
+  // 1) 지워진 상태에서 저장 시도 → 새 cid, 원래 id는 초안에 보존
+  const dead = rec({ deleted: true });
+  assert.equal(api.reissueDeletedCids([card], [dead], gen), 1);
+  assert.equal(card.cid, 'new1'); assert.equal(card.prevCid, 'x');
+  // 2) 확인 취소 뒤에도 아직 지워져 있으면 그대로 (새 cid 유지, 다시 바뀌지 않음)
+  assert.equal(api.reissueDeletedCids([card], [dead], gen), 0); assert.equal(card.cid, 'new1');
+  // 3) 목록에서 되살림 → 원래 id로 되돌림: 새 기록이 아니라 기존 기록의 메모 갱신
+  const revived = rec({});
+  assert.equal(api.reissueDeletedCids([card], [revived], gen), 1);
+  assert.equal(card.cid, 'x'); assert.equal('prevCid' in card, false);
+  assert.equal(api.cardConflict([card], [revived], 'F1', DAY), null);
+  const up = api.planMemoUpdates([card], [revived], 'F1', DAY);
+  assert.equal(up.get('r-x').memo, '새 메모'); assert.equal(up.get('r-x').received, 95000);
+  const live = [revived];
+  const haveIds = new Set(live.map((r) => r.id));
+  assert.equal([card].filter((c) => !haveIds.has('r-' + c.cid)).length, 0); // 새로 만들 기록 없음 → 활성 2건 안 됨
+  // 4) 되살린 뒤 다시 지우면 다시 새 cid
+  assert.equal(api.reissueDeletedCids([card], [dead], gen), 1); assert.equal(card.cid, 'new2'); assert.equal(card.prevCid, 'x');
+  // 5) 이미 새 cid로 저장된 기록이 있으면 되돌리지 않음
+  assert.equal(api.reissueDeletedCids([card], [revived, { id: 'r-new2', deleted: false }], gen), 0); assert.equal(card.cid, 'new2');
+});
