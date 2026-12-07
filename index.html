@@ -124,10 +124,12 @@
   .batch-main { display:grid; grid-template-columns:minmax(0,1fr) 126px; gap:6px; align-items:start; }
   .batch-info { min-width:0; display:flex; flex-direction:column; gap:1px; }
   .batch-line { display:flex; min-width:0; align-items:center; gap:3px; }
-  .batch-tag { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#565f58; }
-  .batch-num { font-size:25px; line-height:1.1; font-weight:800; letter-spacing:.5px; }
-  .batch-num small { font-size:15px; font-weight:700; }
-  .batch-line .x { min-width:32px; min-height:30px; padding:0; }
+  .batch-idline { flex-wrap:wrap; row-gap:0; }
+  .batch-tag { flex:none; white-space:nowrap; font-size:12px; letter-spacing:-.3px; color:#565f58; }
+  .batch-idline .x { margin-left:auto; }
+  .batch-num { white-space:nowrap; font-size:22px; line-height:1.1; font-weight:800; letter-spacing:.5px; }
+  .batch-num small { font-size:13px; font-weight:700; }
+  .batch-line .x { min-width:26px; min-height:28px; padding:0; }
   .batch-summary { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; font-size:14px; line-height:1.3; min-height:calc(3 * 1.3em); font-weight:600; color:#2f3a32; word-break:keep-all; }
   .batch-flag { flex:none; align-self:flex-start; padding:2px 4px; font-size:10px; font-weight:700; }
   .batch-duplicate { flex:none; width:8px; height:8px; border-radius:50%; background:var(--red); }
@@ -1477,13 +1479,13 @@ function checkDup() {
     return `<div class="batch-item">
       <div class="batch-main">
         <div class="batch-info">
-          <div class="batch-line">
-            <div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(0, -2).join(" "))}</div>
+          <div class="batch-line batch-idline">
+            <div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(1, -2).join(" "))}</div>
+            <div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>
             ${dup ? `<span class="batch-duplicate" role="img" title="${esc(duplicateLabel)}" aria-label="${esc(duplicateLabel)}"></span>` : ''}
+            ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
             <button class="x" type="button" data-remove="${esc(i)}" aria-label="${esc(tag)} 제거">✕</button>
           </div>
-          <div class="batch-line"><div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>
-            ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}</div>
           <span class="batch-summary" title="${esc(summaryFull)}" aria-label="${esc(summaryFull)}">${esc(summary)}</span>
         </div>
         <div class="batch-side">
