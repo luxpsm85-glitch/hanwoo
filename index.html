@@ -632,7 +632,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v35'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v36'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1911,6 +1911,7 @@ function cowStatusGroupHtml(rows, pregnant) {
   </div>`).join('');
 }
 let pregFarm = null;
+let conceptionFarm = null, conceptionYear = null, unpaidFarm = null; // 미리 선언 (setSharedFarm이 먼저 불려도 안전)
 let pregLogFarm = null, pregLogDays = 7;
 const cowStatusFarms = { pregnant: null, 'breed-wait': null };
 const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정', conception: '수태율' };
@@ -1918,6 +1919,7 @@ const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wai
 function setSharedFarm(id) {
   if (pregFarm !== id) $('presumedSearch').value = '';
   pregFarm = id; cowStatusFarms.pregnant = id; cowStatusFarms['breed-wait'] = id;
+  conceptionFarm = id; unpaidFarm = id; // 수태율·미수도 같은 농가를 따라간다 (미수가 없는 농가면 renderUnpaid가 목록으로)
 }
 // 목록 탭에서 고른 농가를 입력 탭에도 반영 (입력 중인 소가 있으면 그대로 둠)
 function shareFarmToInput(id) {
@@ -1930,8 +1932,10 @@ function shareFarmToInput(id) {
 }
 function pickStatusFarm(tab, id) {
   if (tab === 'conception') {
-    conceptionFarm = id;
+    setSharedFarm(id);
+    shareFarmToInput(id);
     renderConception();
+    saveDraft();
     return;
   }
   if (tab === 'preg-log') {
@@ -2310,7 +2314,6 @@ function cowRounds(groups) {
   return out;
 }
 // 수태율: 임신으로 끝난 회차의 합을 분모로 삼고, 임신한 발정의 첫 수정일에 집계한다.
-let conceptionFarm = null, conceptionYear = null;
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
   if (service.result !== 'N' && service.calved) return 'calved'; // 분만 기록이 뒤에 있는 미감정 수정은 추정임신으로 세지 않음
@@ -2447,7 +2450,7 @@ $('conceptionList').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-id]');
   if (b && conceptionListIds.has(b.dataset.id)) pickStatusFarm('conception', conceptionListIds.get(b.dataset.id));
 });
-$('conceptionBack').addEventListener('click', () => { conceptionFarm = null; renderConception(); scrollTo(0, 0); });
+$('conceptionBack').addEventListener('click', () => { setSharedFarm(null); renderConception(); saveDraft(); scrollTo(0, 0); });
 $('conceptionYears').addEventListener('click', (e) => {
   const button = e.target.closest('button[data-year]');
   if (!button || button.dataset.year === conceptionYear) return;
@@ -2790,7 +2793,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) depR
 addEventListener('online', () => depRefresh());
 
 // ---------- 농가별 미수 ----------
-let unpaidFarm = null;
 const savedUnpaidView = LS.get('unpaidView', {});
 const unpaidView = {
   sort: savedUnpaidView.sort === 'amount' ? 'amount' : 'oldest',
@@ -2838,14 +2840,15 @@ $('unpaidControls').addEventListener('click', (e) => {
   LS.set('unpaidView', unpaidView);
   renderUnpaid();
 });
-$('unpaidFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-farm]'); if (c) { unpaidFarm = c.dataset.farm; renderUnpaid(); } });
-$('unpaidBack').addEventListener('click', () => { unpaidFarm = null; renderUnpaid(); });
+function pickUnpaidFarm(id) { setSharedFarm(id); shareFarmToInput(id); renderUnpaid(); saveDraft(); }
+$('unpaidFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-farm]'); if (c) pickUnpaidFarm(c.dataset.farm); });
+$('unpaidBack').addEventListener('click', () => { setSharedFarm(null); renderUnpaid(); saveDraft(); });
 // 미수 농가 검색: 미수 있는 농가만
 farmSearch('unpaidSearch', 'unpaidSearchList', () => {
   const g = new Map();
   for (const r of records()) if (due(r) > 0) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, sum: 0 }; x.n++; x.sum += due(r); g.set(r.farmId, x); }
   return [...g.values()].sort((a, b) => b.sum - a.sum).map((x) => ({ ...x, meta: `${x.n}건 ${won(x.sum)}` }));
-}, (id) => { unpaidFarm = id; renderUnpaid(); });
+}, (id) => pickUnpaidFarm(id));
 $('unpaidHead').addEventListener('click', async (e) => {
   if (e.target.closest('[data-payall]')) return openPay(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => r.id));
   const b = e.target.closest('[data-ucopy], [data-ushare], [data-usms]'); if (!b) return;
@@ -4004,6 +4007,29 @@ function showTab(t) {
 document.querySelector('.bottom nav').addEventListener('click', (e) => {
   const t = e.target.dataset.tab; if (t) showTab(t);
 });
+// 좌우로 밀어 아래 탭을 차례로 넘김 (입력칸·목록·대화상자·일정 손잡이에서 시작한 건 무시)
+{
+  const order = [...document.querySelectorAll('.bottom nav button')].map((b) => b.dataset.tab);
+  let sw = null;
+  document.addEventListener('touchstart', (e) => {
+    sw = null;
+    if (e.touches.length !== 1 || document.querySelector('dialog[open]') || !headerMenu.classList.contains('hide')) return;
+    if (e.target.closest('input, textarea, select, dialog, .ddlist, .schedule-handle, .bottom')) return;
+    for (let el = e.target; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+    }
+    const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY, at: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    const s0 = sw; sw = null;
+    if (!s0 || !e.changedTouches.length) return;
+    const t = e.changedTouches[0], dx = t.clientX - s0.x, dy = t.clientY - s0.y;
+    if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - s0.at > 700) return;
+    if (String(window.getSelection?.() || '')) return;
+    const i = order.indexOf(curTab), j = i + (dx < 0 ? 1 : -1);
+    if (i >= 0 && j >= 0 && j < order.length) showTab(order[j]);
+  }, { passive: true });
+}
 headerMenuButton.addEventListener('click', () => setHeaderMenu(headerMenu.classList.contains('hide')));
 headerMenu.addEventListener('click', (e) => {
   const button = e.target.closest('button[data-tab]');
