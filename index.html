@@ -132,6 +132,7 @@
   .batch-flag { flex:none; align-self:flex-start; padding:2px 4px; font-size:10px; font-weight:700; }
   .batch-duplicate { flex:none; width:8px; height:8px; border-radius:50%; background:var(--red); }
   .batch-sire-toggle { flex:none; align-self:flex-start; min-height:28px; border:1px solid var(--line); background:#fff; padding:2px 5px; font-size:11px; }
+  .batch-price { margin-top:3px; padding:2px 6px; border-radius:6px; background:#fff3d6; color:#6b4a00; font-size:13px; font-weight:700; line-height:1.3; overflow-wrap:anywhere; }
   .batch-memo-row { display:flex; gap:4px; align-items:center; margin-top:3px; }
   .batch-memo-row .batch-sire-toggle { align-self:stretch; min-height:34px; }
   #tab-input .batch-memo-row .batch-note { flex:1; min-width:0; margin-top:0; }
@@ -1389,7 +1390,7 @@ function saveSummary(batch, lastOf, fmt, extraOf = () => ({})) {
   const lines = batch.map((c, i) => {
     const a = cardAct(c), last = lastOf(cowTag(c)), was = last?.preg === 'Y' ? '임신' : last?.preg === 'N' ? '공태' : '', x = extraOf(c) || {};
     const label = a === 'preg' ? '임신' : '공태';
-    const what = a === 'ins' ? `수정 ${c.kpn}${c.semenBy === 'farm' ? ' (농가 정액)' : ''}`
+    const what = a === 'ins' ? `수정 ${c.kpn}${c.semenBy === 'farm' ? ' (농가 정액)' : ''}${x.price ? ` · ${x.price}` : ''}`
       : a === 'preg' || a === 'open' ? (x.same ? `${label} (변경 없음)` : `${label}${was && was !== label ? ` (기존 ${was}→${label})` : ''}${x.note ? ` · ${x.note}` : ''}`)
       : a === 'hold' ? `보류: ${String(c.note || '').trim()}` : '결과 없음';
     return `${i + 1}. ${fmt(c)} — ${what}`;
@@ -1437,11 +1438,12 @@ function batchSummary(c, history, full = false) {
   const extra = [cardStatus(history), holds.length ? (full ? `보류 이력 ${holdFull(holds)}` : holdBrief(holds[0])) : ''];
   const lastMemo = memoBrief(history?.last?.memo); // 메모 이력: 지난 수정 기록의 메모 + 최근 보류
   if (cardAct(c) !== 'ins') return [cardHistory(c, history), extra[1], lastMemo, extra[0]].filter(Boolean).join(' · ');
-  const priceLabel = st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
-    : st.priceType === 'RN' ? `책임 재수정 0원 · ${st.priceWhy}`
-    : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}${st.priceWhy ? ` (${st.priceWhy})` : '원'}` : '';
-  return [cardHistory(c, history), extra[1], lastMemo, extra[0], priceLabel, batchInb(c)].filter(Boolean).join(' · '); // 전회차·보류·메모 이력이 줄임표에 잘리지 않게 앞에
+  return [cardHistory(c, history), extra[1], lastMemo, extra[0], batchInb(c)].filter(Boolean).join(' · '); // 청구액은 cardPriceLabel 로 따로 (요약 줄임표에 잘리면 안 됨)
 }
+// 책임수정 청구액 문구: 잘리면 안 되므로 요약 줄과 따로 카드 안 별도 칸·저장 확인창에 보임
+const cardPriceLabel = () => (st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
+  : st.priceType === 'RN' ? `책임 재수정 0원${st.priceWhy ? ' · ' + st.priceWhy : ''}`
+  : st.priceType === 'R' ? `책임수정 · 감정 후 ${won(RESP_FEE)}${st.priceWhy ? ` (${st.priceWhy})` : '원'}` : '');
 const openBatchSires = new WeakSet();
 let batchRenderPending = false;
 function checkDup() {
@@ -1486,6 +1488,7 @@ function checkDup() {
           <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
         </div>
       </div>
+      ${isIns && cardPriceLabel() ? `<div class="batch-price">${esc(cardPriceLabel())}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
       ${!isIns ? '' : `<div class="batch-memo-row">${hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}<input class="batch-sire batch-note" data-memo-row="${esc(i)}" value="${esc(c.memo || '')}" placeholder="메모 (선택)" aria-label="${esc(tag)} 메모" autocomplete="off" maxlength="100"></div>`}
@@ -2996,18 +2999,22 @@ function editScheduleText(box) {
   const inp = document.createElement('input');
   inp.className = 'schedule-edit'; inp.value = r.text; inp.maxLength = 200; inp.setAttribute('aria-label', '일정 내용 고치기'); inp.autocomplete = 'off';
   let done = false;
+  const back = (text) => { box.textContent = text; box.title = text; inp.replaceWith(box); }; // 목록 전체를 다시 그리지 않고 이 행의 글자만 되돌림 (바로 누른 완료·삭제 단추가 유지됨)
   const finish = (save) => {
     if (done) return;
     const text = inp.value.trim();
     if (save && !text) { toast('내용을 입력하세요'); inp.focus(); return; }
-    done = true;
     if (save && text !== r.text) {
       const fresh = schedules(), x = fresh.find((y) => y.id === r.id);
-      if (x) { x.text = text; if (!LS.set('schedule', fresh)) toast('저장 안 됨'); }
+      if (x) { x.text = text; if (!LS.set('schedule', fresh)) { toast('저장 안 됨 — 내용을 그대로 두었으니 다시 시도하세요'); inp.focus(); return; } } // 실패하면 입력 내용 유지
     }
-    renderSchedule(); saveDraft();
+    done = true;
+    back(save && text ? text : r.text); saveDraft();
   };
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } });
+  inp.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return; // 한글 조합 중 Enter·Esc 는 입력기에 맡김
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
   inp.addEventListener('blur', () => { if (!inp.value.trim()) finish(false); else finish(true); });
   box.replaceWith(inp); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
 }
@@ -3298,7 +3305,7 @@ $('saveBtn').addEventListener('click', () => {
   const planned = new Map(plan0.items.map((x) => [x.tag, x]));
   const sum = saveSummary(st.batch, (tag) => planned.get(tag)?.rec, (c) => fmtTag(c.mid, c.nine), (c) => {
     const x = planned.get(cowTag(c));
-    if (!x) return {};
+    if (!x) return cardAct(c) === 'ins' ? { price: cardPriceLabel() || `단가 ${won(price)}원` } : {};
     const bill = x.want === 'Y' && x.rec.resp && !isNewR(x.rec) ? ` · 책임수정 청구 ${won(RESP_FEE)}원` : '';
     return { same: x.same, note: `수정일 ${x.rec.date}${bill}` };
   });

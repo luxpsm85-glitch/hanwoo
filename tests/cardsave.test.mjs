@@ -340,3 +340,9 @@ test('카드 전회차 줄 글자: 최근 수정일 yy.m.d, 메모 이력 요약
   assert.equal(api.memoBrief('재방문 때 확인할 것입니다'), '메모 재방문 때 확인…');
   assert.equal(api.kpnName('1741'), 'KPN1741');
 });
+test('저장 확인창: 수정 카드 줄에 청구액(책임 첫 수정 등)이 같이 보임', () => {
+  const batch = [{ mid: '002', nine: '1', act: 'ins', kpn: 'KPN9', cid: 'a' }, { mid: '002', nine: '2', act: 'ins', kpn: 'KPN8', semenBy: 'farm', cid: 'b' }];
+  const s = api.saveSummary(batch, () => null, (c) => c.nine, (c) => ({ price: c.nine === '1' ? '책임 첫 수정 120,000원' : '책임 재수정 0원 · 이유' }));
+  assert.match(s.lines[0], /수정 KPN9 · 책임 첫 수정 120,000원$/);
+  assert.match(s.lines[1], /\(농가 정액\) · 책임 재수정 0원/);
+});
