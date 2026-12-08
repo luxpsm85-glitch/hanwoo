@@ -273,6 +273,19 @@
   .conception-farm .cf-rate { flex:none; text-align:right; }
   .conception-farm .cf-rate b { display:block; font-size:22px; color:var(--g); }
   .conception-farm .cf-rate small { font-size:14px; color:#505b52; }
+  .perf-card h2 { margin:0; font-size:16px; }
+  .perf-big { margin:4px 0 2px; font-size:34px; font-weight:700; color:var(--g); font-variant-numeric:tabular-nums; }
+  .perf-big small { margin-left:8px; font-size:15px; font-weight:400; color:#505b52; }
+  .perf-line { display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:6px 0; border-top:1px solid var(--line); font-size:15px; }
+  .perf-line b { flex:none; font-size:17px; font-variant-numeric:tabular-nums; }
+  .perf-line small { display:block; margin-top:1px; color:#505b52; font-size:12.5px; line-height:1.45; font-weight:400; }
+  .perf-line.is-warn b { color:var(--red); }
+  .perf-mean { margin:6px 0 0; color:#505b52; font-size:13px; line-height:1.55; }
+  .perf-few { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:8px; background:#fff3d6; color:#7a4b00; font-size:12px; font-weight:700; }
+  .perf-go { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+  .perf-help { padding:4px 12px; }
+  .perf-help summary { min-height:44px; display:flex; align-items:center; font-weight:700; font-size:15px; }
+  .perf-help div { margin:0 0 8px; color:#505b52; font-size:13px; line-height:1.55; }
   #conceptionExcluded { margin:0 0 10px; color:var(--mut); }
   #revenueCard { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   #revenueCard h2 { margin:0; font-size:18px; }
@@ -322,7 +335,7 @@
     <div class="ddlist hide" id="headerMenu">
       <button type="button" data-tab="unpaid">미수</button>
       <button type="button" data-tab="preg-log">감정일지</button>
-      <button type="button" data-tab="conception">수태율</button>
+      <button type="button" data-tab="conception">성과지표</button>
       <button type="button" data-tab="settings">설정</button>
     </div>
   </div>
@@ -419,7 +432,7 @@
   <div id="pregLogList"></div>
 </section>
 
-<section id="tab-conception" class="hide" aria-label="수태율">
+<section id="tab-conception" class="hide" aria-label="성과지표">
   <div class="dd status-farm" id="conceptionFarmField"></div>
   <div class="chips" id="conceptionYears" role="group" aria-label="수정 연도"></div>
   <div id="conceptionListView" class="hide">
@@ -428,22 +441,35 @@
   </div>
   <div id="conceptionDetail">
   <button type="button" class="conception-back" id="conceptionBack">← 농가 목록</button>
-  <div id="conceptionCards" aria-live="polite"></div>
-  <p class="conception-note" id="conceptionExcluded"></p>
-  <div class="card conception-chart">
-    <h2 id="conceptionChartTitle">월별 수태율</h2>
-    <div class="conception-legend"><span>A 추정+확정</span><span>B 확정</span></div>
-    <div class="conception-grid" id="conceptionChart" role="group" aria-labelledby="conceptionChartTitle"></div>
+  <div class="chips" id="perfTier" role="group" aria-label="감정 기준 (농가 유형)"></div>
+  <div class="chips" id="perfViews" role="group" aria-label="보기">
+    <button type="button" class="chip on" data-view="status" aria-pressed="true">현황</button>
+    <button type="button" class="chip" data-view="result" aria-pressed="false">성적</button>
+  </div>
+  <div id="perfStatus" aria-live="polite"></div>
+  <div id="perfResult" class="hide">
+    <div id="conceptionCards" aria-live="polite"></div>
+    <p class="conception-note" id="conceptionExcluded"></p>
+    <div class="card conception-chart">
+      <h2 id="conceptionChartTitle">월별 수태율 (확정 기준)</h2>
+      <div class="conception-legend"><span>막대 확정</span><span>선 추정 포함(참고)</span></div>
+      <div class="conception-grid" id="conceptionChart" role="group" aria-labelledby="conceptionChartTitle"></div>
+      <p class="perf-mean">의미: 그 달에 수정해 임신(확정)으로 끝난 소만 모아 임신 수 ÷ 회차 합입니다. 공태로 남은 소는 분모에서 빠지므로 '수정할 때마다 임신할 확률'이 아닙니다. 막대 아래 n은 회차 합이며, 작으면 달마다 크게 흔들립니다.</p>
+    </div>
   </div>
   </div>
-  <div class="conception-note">
-    <strong>계산 방법</strong>
-    <div>같은 농가·개체의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 집계합니다. 2일 이상 간격이면 따로 셉니다.</div>
-    <div>임신 기록이 있으면 확정임신입니다. 임신 기록이 없고 공태 기록이 있거나 마지막 수정일 뒤에 다시 수정했으면 공태입니다. 200일 넘게 비었다가 다시 수정한 것도 공태이며 '유산 추정'으로 봅니다.</div>
-    <div>결과가 없고 재수정 없이 120일 이상 지났으면 추정임신입니다. 120일은 연수정의 마지막 날부터 셉니다.</div>
-    <div>분만 기록이 있으면 분만 뒤 첫 수정은 1회차이고, 분만 전의 감정 안 한 수정은 추정임신으로 세지 않습니다. 소가 다른 농가로 옮겨 가면 앞 농가에서는 그 소를 빼고 옮겨 간 농가에서 1회차부터 셉니다.</div>
-    <div>임신한 소의 회차를 모두 더해 임신 수로 나누면 수태당 수정횟수입니다. 수태율은 임신 수를 회차 합으로 나눈 비율입니다. 확정 기반은 감정으로 임신을 확인한 경우만 셉니다.</div>
-  </div>
+  <details class="card perf-help">
+    <summary>지표 설명 · 계산 방법</summary>
+    <div><strong>감정 기준일</strong> — 라이트 농가는 수정 후 60일에 감정합니다. 헤비 농가는 30일에 감정하고 120일에 한 번 더 재감정합니다. 수정 마지막 날 + 기준일이 지나면 그 수정은 결과가 있어야 하는 '판정 대상'이 됩니다. 기준일 전의 수정은 '대기'로 두고 성적 분모에 넣지 않습니다. 농가 유형은 농가를 고른 뒤 위 칩으로 바꿉니다(기본 라이트).</div>
+    <div><strong>임신 확인(P) · 공태(F) · 미확인(U)</strong> — 판정 대상 수정을 셋으로 나눕니다. P는 감정으로 임신을 확인한 것, F는 공태로 적었거나(감정 결과) 기준일이 지난 뒤 재수정으로 이어진 것, U는 기준일이 지났는데 결과가 없는 것입니다. 추정임신(120일 넘게 결과·재수정 없음)과 분만 기록만 있고 감정이 없는 것도 U입니다. 확정 임신으로 세지 않습니다.</div>
+    <div><strong>임신 판정 비율</strong> = P ÷ (P+F). 결과가 확인된 것 안에서의 비율입니다. 미확인이 많으면 실제와 다를 수 있어 항상 추적률·미확인과 함께 봅니다.</div>
+    <div><strong>판정 추적률</strong> = (P+F) ÷ 판정 대상. 감정 기준일이 지난 수정 중 결과를 실제로 확인한 비율로, 센터가 결과까지 챙겼는지를 보여줍니다.</div>
+    <div><strong>민감도 범위</strong> = P÷판정 대상 ~ (P+U)÷판정 대상. 미확인이 모두 공태이거나 모두 임신이었다고 가정한 범위입니다. 통계적 신뢰구간이 아닙니다.</div>
+    <div><strong>첫 수정</strong> — 분만·임신 확인 뒤 처음 하는 수정, 또는 앱 기록상 처음인 수정(1회차)입니다. 전체 수정 기회는 모든 회차를 합친 것입니다. 같은 소의 반복 수정이 섞여 있어 우열 판단에는 쓰지 않습니다.</div>
+    <div><strong>수태율 · 수태당 수정횟수</strong> — 임신한 소의 회차를 모두 더해 임신 수로 나눈 것이 수태당 수정횟수, 임신 수를 회차 합으로 나눈 것이 수태율입니다. 공태로 남은 소는 분모에서 빠지므로 '수정할 때마다 임신할 확률'이 아닙니다. 기본은 확정(감정으로 확인)이며, 추정임신을 포함한 값은 참고용입니다.</div>
+    <div><strong>수정 묶기</strong> — 같은 농가·소의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 셉니다. 분만 기록이 있으면 분만 뒤 첫 수정은 1회차입니다. 다른 농가로 옮겨 간 소는 앞 농가에서 뺍니다.</div>
+    <div><strong>표본 적음</strong> — 결과가 확인된 수정(임신+공태)이 20건 미만이면 붙습니다. 20건이 넘어도 비교가 안전하다는 뜻은 아닙니다. 농가끼리 순위를 매기는 용도가 아니라 같은 농가의 변화를 보는 용도입니다.</div>
+  </details>
 </section>
 
 <!-- 미수 -->
@@ -676,7 +702,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings'], APP_VER = 'insem-v41'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier'], APP_VER = 'insem-v42'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -885,7 +911,9 @@ function recordsChanged({ keepDraft = false } = {}) {
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
   if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'settings' && !document.hidden) renderRevenue();
+  if (e.key === 'calvings' || e.key === 'farmTier') invalidateCowHistory();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
+  if ((e.key === 'calvings' || e.key === 'farmTier') && curTab === 'conception' && !document.hidden) renderConception();
   if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === null)) renderPregTab();
 });
 const records = () => allRecs().filter((r) => !r.deleted); // 화면·계산용 (지운 기록 빠짐)
@@ -2135,7 +2163,7 @@ let pregFarm = null;
 let conceptionFarm = null, conceptionYear = null, unpaidFarm = null; // 미리 선언 (setSharedFarm이 먼저 불려도 안전)
 let pregLogFarm = null, pregLogDays = 7;
 const cowStatusFarms = { pregnant: null, 'breed-wait': null };
-const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정', conception: '수태율' };
+const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정', conception: '성과지표' };
 // 입력·감정대기·임신·수정대기 탭이 같은 농가를 함께 쓴다 (id가 null이면 세 목록 탭만 전체 농가)
 function setSharedFarm(id) {
   if (pregFarm !== id) $('presumedSearch').value = '';
@@ -2308,6 +2336,7 @@ function finishCalving(remove = false) {
   if (remove) calvings[tag] = null; // 삭제 표시를 남겨 옛 백업이 분만일을 채우지 않게 한다.
   else calvings[tag] = date;
   if (!LS.set('calvings', calvings)) { error.textContent = '분만 기록을 저장하지 못했습니다.'; return; }
+  invalidateCowHistory(); // 성과지표 등 저장된 수정 묶음·회차를 새 분만일로 다시 계산
   calvingDialog.close();
   renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
   if (remove) toast('분만 기록 삭제');
@@ -2571,7 +2600,7 @@ function conceptionYearServices(services, year, now) {
   }
   return { conceptions, excluded };
 }
-// 한 농가의 올해 수태율 A(추정+확정) — 농가 이름 옆 표시용 (수태율 화면과 같은 계산)
+// 한 농가의 올해 수태율 — 농가 이름 옆 표시용. 확정(감정으로 확인)만 센다 (대표 결정 2026-12-08: 추정임신은 성적에 넣지 않음)
 function farmRateLabel(farmId) {
   if (farmId == null) return '';
   const day = today(), now = Date.parse(day), year = day.slice(0, 4), cows = farmCowInseminations(), moved = supersededCows(cows), list = [];
@@ -2579,8 +2608,8 @@ function farmRateLabel(farmId) {
     if (entry.cow.farm.id !== farmId || moved.has(entry) || !entry.services.some((x) => x.date.startsWith(year))) continue;
     list.push(...conceptionYearServices(entry.services, year, now).conceptions);
   }
-  const rate = conceptionStats(list, true).rate;
-  return rate == null ? '' : `수태율 ${rate.toFixed(1)}%`;
+  const rate = conceptionStats(list, false).rate;
+  return rate == null ? '' : `확정 수태율 ${rate.toFixed(1)}%`;
 }
 function conceptionStats(conceptions, includePresumed) {
   const counts = { confirmed: 0, presumed: 0 };
@@ -2597,24 +2626,121 @@ function conceptionStats(conceptions, includePresumed) {
   return { ...counts, pregnancies, rounds, farms: farms.size, cows: cows.size,
     attempts: pregnancies ? rounds / pregnancies : null, rate: rounds ? pregnancies / rounds * 100 : null };
 }
-function conceptionCard(title, stats) {
+// ---------- 성과지표 (대표 결정 2026-12-08) ----------
+// 감정 기준: 라이트 농가 수정 후 60일 / 헤비 농가 30일 감정 + 120일 재감정. 기준일은 수정 마지막 날부터 센다.
+const FARM_TIERS = {
+  light: { label: '라이트 · 60일 감정', due: 60 },
+  heavy: { label: '헤비 · 30일 + 120일 재감정', due: 30, recheck: 120 },
+};
+// 깨졌거나 모양이 틀린 값은 빈 목록(전부 라이트)으로 읽고, 다른 자료의 '깨짐' 보호·백업을 건드리지 않는다
+function farmTierMap() {
+  try { const v = JSON.parse(localStorage.getItem('farmTier')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+function farmTierOf(farmId, tiers = farmTierMap()) {
+  return tiers && tiers[farmId] === 'heavy' ? 'heavy' : 'light';
+}
+// 한 수정의 판정: P 임신 확인 · F 공태(결과 N 또는 재수정) · U 기한이 지났는데 결과 없음 · W 아직 기한 전(분모에서 뺌)
+function performanceOutcome(service, next, now, dueDays) {
+  const base = conceptionOutcome(service, next, now);
+  if (base === 'confirmed') return { s: 'P' };
+  const late0 = Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays;
+  // 감정 결과(N)는 바로 공태. 결과 없이 재수정만 된 것은 기준일이 지나야 공태로 센다 (같은 시점에서 비교, 대표 결정 2026-12-08 재검수)
+  if (base === 'open') return service.result === 'N' || late0 >= 0 ? { s: 'F' } : { s: 'W' };
+  // 분만 기록만 있고 감정은 없음 → 확정 임신으로 세지 않음(U). 단 분만 전에 같은 주기로 재수정했으면 앞 수정은 공태(F)
+  if (base === 'calved') return next?.calved ? (late0 >= 0 ? { s: 'F' } : { s: 'W' }) : { s: 'U', why: 'calved' };
+  if (base === 'presumed') return { s: 'U', why: 'presumed', late: Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays };
+  const late = Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays;
+  return late >= 0 ? { s: 'U', why: 'overdue', late } : { s: 'W' };
+}
+function performanceYear(services, year, now, dueDays) {
+  const out = [];
+  services.forEach((service, i) => {
+    if (service.date.startsWith(year)) out.push({ ...service, ...performanceOutcome(service, services[i + 1], now, dueDays) });
+  });
+  return out;
+}
+function performanceStats(list, firstOnly = false) {
+  const c = { P: 0, F: 0, U: 0, W: 0, presumed: 0, calved: 0, overdue: 0 };
+  for (const x of list) {
+    if (firstOnly && x.round !== 1) continue;
+    c[x.s]++;
+    if (x.s === 'U') c[x.why]++;
+  }
+  const judged = c.P + c.F, n = judged + c.U;
+  return { ...c, judged, n,
+    rate: judged ? c.P / judged * 100 : null, track: n ? judged / n * 100 : null,
+    low: n ? c.P / n * 100 : null, high: n ? (c.P + c.U) / n * 100 : null };
+}
+// 지금 상태 (연도와 무관): 마지막 수정이 300일 안인 소만. 임신·수정대기 탭과 같은 경계
+function performanceStatus(farmId, now, day, dueDays, recheckDays) {
+  const calvings = LS.get('calvings', {}), cows = farmCowInseminations(), moved = supersededCows(cows);
+  const s = { total: 0, pregnant: 0, wait: 0, open: 0, check: 0, presumed: 0, maxLate: 0, repeat: 0, calvingDue: 0, recheck: 0 };
+  for (const entry of cows) {
+    const { cow, services } = entry;
+    if (cow.farm.id !== farmId || moved.has(entry)) continue;
+    const since = (now - Date.parse(cow.lastDate)) / 864e5, calving = calvingOf(cow.tag, calvings);
+    if ((calving && calving > cow.lastDate) || since >= BREED_WAIT_DAY) continue;
+    const last = services.at(-1), o = performanceOutcome(last, undefined, now, dueDays);
+    s.total++;
+    if (o.s === 'P') {
+      s.pregnant++;
+      if (day >= expectedCalvingDay(cow.lastDate)) s.calvingDue++;
+      if (recheckDays && since >= recheckDays) s.recheck++;
+    } else {
+      if (o.s === 'F') s.open++;
+      else if (o.s === 'W') s.wait++;
+      else { s.check++; s.maxLate = Math.max(s.maxLate, o.late || 0); if (o.why === 'presumed') s.presumed++; }
+      if (last.round >= 3) s.repeat++;
+    }
+  }
+  return s;
+}
+const pctText = (v) => (v == null ? '산출 불가' : `${v.toFixed(1).replace(/\.0$/, '')}%`);
+function perfCard(title, mean, st) {
+  const few = st.judged < 20 ? '<span class="perf-few">표본 적음</span>' : '';
+  const why = [st.overdue && `기한 초과 ${st.overdue}`, st.presumed && `추정임신 ${st.presumed}`, st.calved && `분만 기록만 ${st.calved}`].filter(Boolean).join(' · ');
+  return `<div class="card perf-card"><h2>${esc(title)}${few}</h2>
+    <div class="perf-big">${esc(pctText(st.rate))}<small>임신 ${esc(st.P)} / 판정 ${esc(st.judged)}</small></div>
+    <div class="perf-line"><span>판정 추적률<small>기한이 지난 수정 중 결과를 확인한 비율</small></span><b>${esc(st.n ? `${st.judged}/${st.n} = ${pctText(st.track)}` : '산출 불가')}</b></div>
+    <div class="perf-line${st.U ? ' is-warn' : ''}"><span>결과 미확인<small>${esc(why || '없음')}</small></span><b>${esc(st.U)}건</b></div>
+    <div class="perf-line"><span>미확인 민감도<small>미확인이 모두 공태~모두 임신이면 (신뢰구간 아님)</small></span><b>${esc(st.n ? `${pctText(st.low)} ~ ${pctText(st.high)}` : '산출 불가')}</b></div>
+    ${st.W ? `<div class="perf-line"><span>감정 기한 전<small>아직 판정 대상이 아니라 제외</small></span><b>${esc(st.W)}건</b></div>` : ''}
+    <p class="perf-mean">${esc(mean)}</p></div>`;
+}
+function conceptionCard(title, stats, mean) {
   const rate = stats.rate == null ? '—' : `${stats.rate.toFixed(1)}%`;
   const attempts = stats.attempts == null ? '—' : `${stats.attempts.toFixed(2).replace(/0$/, '')}회`;
   return `<div class="card conception-card"><h2>${esc(title)}</h2>
-    <div class="conception-rate"><span>수태율</span> ${esc(rate)}</div>
+    <div class="conception-rate"><span>회차 기준 수태율</span> ${esc(rate)}</div>
     <div>수태당 수정횟수 <strong>${esc(attempts)}</strong></div>
-    <p class="conception-counts">임신 ${esc(stats.pregnancies)}회(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 회차 합 ${esc(stats.rounds)}회 · 농가 ${esc(stats.farms)}곳 · 소 ${esc(stats.cows)}두</p></div>`;
+    <p class="conception-counts">임신 ${esc(stats.pregnancies)}회(확정 ${esc(stats.confirmed)} · 추정 ${esc(stats.presumed)}) · 회차 합 ${esc(stats.rounds)}회 · 농가 ${esc(stats.farms)}곳 · 소 ${esc(stats.cows)}두</p>
+    <p class="perf-mean">${esc(mean)}</p></div>`;
 }
 function conceptionMonth(services, index) {
-  const a = conceptionStats(services, true), b = conceptionStats(services, false);
+  const a = conceptionStats(services, false), b = conceptionStats(services, true); // 막대 = 확정, 선 = 추정 포함(참고)
   const month = `${index + 1}월`, rateA = a.rate == null ? '—' : `${a.rate.toFixed(1).replace(/\.0$/, '')}%`;
   const rateB = b.rate == null ? '—' : `${b.rate.toFixed(1).replace(/\.0$/, '')}%`;
-  const label = `${month}, A ${rateA} (회차 합 ${a.rounds}회), B ${rateB} (회차 합 ${b.rounds}회)`;
+  const label = `${month}, 확정 ${rateA} (회차 합 ${a.rounds}회), 추정 포함 ${rateB} (회차 합 ${b.rounds}회)`;
   return `<div role="img" aria-label="${esc(label)}" title="${esc(label)}">
     <div class="conception-value">${esc(rateA)}</div><div class="conception-plot">
       ${a.rate == null ? '' : `<div class="conception-bar" style="--a:${esc(a.rate)}%"></div>`}
       ${b.rate == null ? '' : `<div class="conception-marker" style="--b:${esc(b.rate)}%"></div>`}
     </div><div class="conception-month">${esc(month)}</div>${a.rounds ? `<div class="conception-n">n${esc(a.rounds)}</div>` : ''}</div>`;
+}
+let perfView = 'status';
+function perfStatusHtml(s, tier, dueDays) {
+  const line = (label, mean, count, warn) => `<div class="perf-line${warn && count ? ' is-warn' : ''}"><span>${esc(label)}<small>${esc(mean)}</small></span><b>${esc(count)}두</b></div>`;
+  return `<div class="card perf-card"><h2>지금 상태 · 관리 대상 ${esc(s.total)}두</h2>
+    ${line('임신 확인', '감정으로 임신이 확인된 소. 추정임신은 넣지 않습니다.', s.pregnant)}
+    ${line('결과 대기', `수정 후 ${dueDays}일 감정 기준일이 아직 안 된 정상 대기입니다.`, s.wait)}
+    ${line('확인 필요', s.check ? `감정 기준일이 지났는데 결과가 없는 소. ${s.maxLate ? `가장 오래 밀린 것 ${s.maxLate}일` : '기준일이 오늘'}${s.presumed ? ` · 그중 추정임신(120일↑) ${s.presumed}두` : ''}` : '감정 기준일이 지났는데 결과가 없는 소. 지금은 없습니다.', s.check, true)}
+    ${line('공태 확인', '감정에서 임신이 아니라고 확인된 소. 다음 수정을 챙길 차례입니다.', s.open)}
+    <p class="perf-mean">관리 대상은 마지막 수정이 300일 안이고 분만 기록이 그 뒤에 없는 소입니다. 연도 선택과 상관없이 오늘 기준입니다.</p></div>
+  <div class="card perf-card"><h2>살펴볼 소</h2>
+    ${line('반복 수정 3회 이상', '이번 주기에 3회차 이상 수정했는데 임신 확인이 없는 소. 발정 관찰·작업·소 상태를 점검할 대상이며 질병 진단은 아닙니다.', s.repeat, true)}
+    ${line('분만예정 지남', '수정 후 290일이 지났는데 분만 기록이 없는 임신 확인 소. 분만 입력이 필요합니다.', s.calvingDue, true)}
+    ${tier === 'heavy' ? line('120일 재감정 도래', '헤비 농가 임신 확인 소 중 수정 후 120일이 지난 소. 재감정 결과 기록은 다음 단계에서 붙입니다.', s.recheck) : ''}
+    <div class="perf-go"><button type="button" class="chip" data-go="preg">감정 대기 목록 →</button><button type="button" class="chip" data-go="pregnant">임신 목록 →</button></div></div>`;
 }
 function renderConception() {
   const day = today(), now = Date.parse(day), currentYear = day.slice(0, 4), cows = farmCowInseminations();
@@ -2624,8 +2750,9 @@ function renderConception() {
   $('conceptionYears').innerHTML = [...years].sort().reverse().map((y) =>
     `<button type="button" class="chip${esc(y === year ? ' on' : '')}" data-year="${esc(y)}" aria-pressed="${esc(y === year)}">${esc(y)}년</button>`).join('');
 
+  const tiers = farmTierMap();
   const farms = new Map(), farmList = new Map(FARMS.map((f) => [f.id, f]));
-  const months = Array.from({ length: 12 }, () => []), byFarm = new Map();
+  const months = Array.from({ length: 12 }, () => []), byFarm = new Map(), perfSel = [];
   let excluded = 0;
   const moved = supersededCows(cows), movedOut = { confirmed: 0, presumed: 0 };
   for (const entry of cows) {
@@ -2639,12 +2766,15 @@ function renderConception() {
       continue;
     }
     farms.get(id).n++;
+    const perf = performanceYear(services, year, now, FARM_TIERS[farmTierOf(id, tiers)].due);
     if (conceptionFarm == null) {
-      if (!byFarm.has(id)) byFarm.set(id, []);
-      byFarm.get(id).push(...period.conceptions);
+      if (!byFarm.has(id)) byFarm.set(id, { conc: [], perf: [] });
+      byFarm.get(id).conc.push(...period.conceptions);
+      byFarm.get(id).perf.push(...perf);
     }
     if (conceptionFarm != null && id !== conceptionFarm) continue;
     excluded += period.excluded;
+    perfSel.push(...perf);
     for (const s of period.conceptions) {
       months[Number(s.date.slice(5, 7)) - 1].push(s);
     }
@@ -2654,28 +2784,43 @@ function renderConception() {
   statusFarmPickers.conception.update([...farms.values()], selected);
   $('conceptionListView').classList.toggle('hide', conceptionFarm != null);
   $('conceptionDetail').classList.toggle('hide', conceptionFarm == null);
+  $('conceptionYears').classList.toggle('hide', conceptionFarm != null && perfView === 'status');
   if (conceptionFarm == null) { renderConceptionList(farms, byFarm); return; }
 
-  const conceptions = months.flat(), a = conceptionStats(conceptions, true), b = conceptionStats(conceptions, false);
-  $('conceptionCards').innerHTML = conceptionCard('추정+확정 기반', a) + conceptionCard('확정 기반', b);
-  $('conceptionExcluded').textContent = `이 해의 수정 중 임신으로 이어지지 않은(공태로 끝났거나 아직 진행 중인) 수정 ${excluded}회는 빠짐${movedOut.confirmed + movedOut.presumed ? ` · 다른 농가로 옮겨 간 소의 임신 ${movedOut.confirmed + movedOut.presumed}건(확정 ${movedOut.confirmed} · 추정 ${movedOut.presumed})도 이 농가에서는 뺌` : ''}`;
+  const tier = farmTierOf(conceptionFarm, tiers), tierInfo = FARM_TIERS[tier];
+  $('perfTier').innerHTML = Object.entries(FARM_TIERS).map(([key, t]) =>
+    `<button type="button" class="chip${key === tier ? ' on' : ''}" data-tier="${esc(key)}" aria-pressed="${esc(key === tier)}">${esc(t.label)}</button>`).join('');
+  for (const b of $('perfViews').children) { const on = b.dataset.view === perfView; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  $('perfStatus').classList.toggle('hide', perfView !== 'status');
+  $('perfResult').classList.toggle('hide', perfView !== 'result');
+  if (perfView === 'status') {
+    $('perfStatus').innerHTML = perfStatusHtml(performanceStatus(conceptionFarm, now, day, tierInfo.due, tierInfo.recheck), tier, tierInfo.due);
+    return;
+  }
+  const conceptions = months.flat(), a = conceptionStats(conceptions, false), b = conceptionStats(conceptions, true);
+  const first = performanceStats(perfSel, true), all = performanceStats(perfSel);
+  $('conceptionCards').innerHTML =
+    perfCard(`${year}년 첫 수정 임신 판정`, '의미: 분만이나 임신 확인 뒤 처음 한 수정이 임신으로 이어졌는지, 결과가 확인된 것만 비교한 비율입니다. 아래 추적률과 미확인을 같이 읽어야 합니다.', first)
+    + perfCard(`${year}년 전체 수정 임신 판정`, '의미: 재수정까지 포함한 모든 수정의 판정 비율입니다. 같은 소의 반복 수정이 섞여 있어 참고용입니다.', all)
+    + conceptionCard('회차 기준 수태율 (확정)', a, '의미: 임신 수 ÷ 회차 합. 몇 번 만에 임신하는지를 보는 값이며 수태당 수정횟수의 역수입니다. 공태로 남은 소는 빠집니다.')
+    + conceptionCard('회차 기준 수태율 (추정 포함, 참고)', b, '의미: 감정 없이 120일이 지난 추정임신까지 임신으로 센 값입니다. 확정 성적으로 쓰지 않습니다.');
+  $('conceptionExcluded').textContent = `이 해의 수정 중 임신으로 이어지지 않은(공태로 끝났거나 아직 진행 중인) 수정 ${excluded}회는 수태율에서 빠짐${movedOut.confirmed + movedOut.presumed ? ` · 다른 농가로 옮겨 간 소의 임신 ${movedOut.confirmed + movedOut.presumed}건(확정 ${movedOut.confirmed} · 추정 ${movedOut.presumed})도 이 농가에서는 뺌` : ''}`;
   $('conceptionChart').innerHTML = '<div aria-hidden="true"><div class="conception-value"></div><div class="conception-axis"><span>100%</span><span>50%</span><span>0%</span></div></div>'
     + months.map(conceptionMonth).join('');
 }
-// 농가를 고르지 않았을 때: 수태율 높은 순 농가 목록 (계산은 conceptionStats 그대로)
+// 농가를 고르지 않았을 때: 농가 이름순 목록 (순위를 매기지 않음 — 대표 결정 2026-12-08). 계산은 위와 같은 함수
 function renderConceptionList(farms, byFarm) {
-  const pct = (v) => (v == null ? '—' : `${v.toFixed(1)}%`);
   const att = (v) => (v == null ? '—' : `${v.toFixed(2).replace(/0$/, '')}회`);
-  const all = [...byFarm.values()].flat(), sa = conceptionStats(all, true), sb = conceptionStats(all, false);
-  $('conceptionSum').textContent = `전체 A ${pct(sa.rate)} · B ${pct(sb.rate)} · 수태당 ${att(sa.attempts)}`;
-  const rows = [...byFarm].map(([id, list]) => ({ farm: farms.get(id), a: conceptionStats(list, true), b: conceptionStats(list, false) }))
-    .filter((r) => r.farm && r.a.pregnancies > 0)
-    .sort((x, y) => (y.a.rate - x.a.rate) || (y.a.pregnancies - x.a.pregnancies));
-  $('conceptionList').innerHTML = rows.map(({ farm, a, b }) => `<button type="button" class="conception-farm" data-id="${esc(farm.id)}">
+  const all = [...byFarm.values()], sc = conceptionStats(all.flatMap((x) => x.conc), false), sp = performanceStats(all.flatMap((x) => x.perf), true);
+  $('conceptionSum').textContent = `전체 첫 수정 임신 판정 ${pctText(sp.rate)} (임신 ${sp.P}/판정 ${sp.judged}) · 추적률 ${pctText(sp.track)} · 확정 수태당 ${att(sc.attempts)}`;
+  const rows = [...byFarm].map(([id, v]) => ({ farm: farms.get(id), c: conceptionStats(v.conc, false), f: performanceStats(v.perf, true), a: performanceStats(v.perf) }))
+    .filter((r) => r.farm && r.a.n + r.a.W > 0)
+    .sort((x, y) => fl(x.farm.name, x.farm.owner).localeCompare(fl(y.farm.name, y.farm.owner), 'ko'));
+  $('conceptionList').innerHTML = rows.map(({ farm, c, f, a }) => `<button type="button" class="conception-farm" data-id="${esc(farm.id)}">
     <span class="cf-main"><span class="cf-name">${esc(fl(farm.name, farm.owner))}</span>
-    <span class="cf-sub">임신 ${esc(a.pregnancies)} (확정 ${esc(a.confirmed)}) · 회차 ${esc(a.rounds)} · 수태당 ${esc(att(a.attempts))}</span></span>
-    <span class="cf-rate"><b>A ${esc(pct(a.rate))}</b><small>B ${esc(pct(b.rate))}</small></span></button>`).join('')
-    || '<div class="conception-note">이 해에 집계된 임신이 있는 농가가 없습니다</div>';
+    <span class="cf-sub">전체 판정 ${esc(a.judged)}/${esc(a.n)} · 임신 확정 ${esc(c.confirmed)} · 수태당 ${esc(att(c.attempts))}${a.U ? ` · 미확인 ${esc(a.U)}` : ''}</span></span>
+    <span class="cf-rate"><b>${esc(pctText(f.rate))}</b><small>첫 수정 ${esc(f.P)}/${esc(f.judged)}</small></span></button>`).join('')
+    || '<div class="conception-note">이 해에 집계된 수정이 있는 농가가 없습니다</div>';
   conceptionListIds = new Map(rows.map(({ farm }) => [String(farm.id), farm.id]));
 }
 let conceptionListIds = new Map();
@@ -2690,6 +2835,24 @@ $('conceptionYears').addEventListener('click', (e) => {
   conceptionYear = button.dataset.year;
   renderConception();
   $('conceptionYears').querySelector('.on')?.focus({ preventScroll: true });
+});
+$('perfViews').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-view]');
+  if (!button || button.dataset.view === perfView) return;
+  perfView = button.dataset.view;
+  renderConception();
+});
+$('perfTier').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-tier]');
+  if (!button || conceptionFarm == null) return;
+  const tiers = { ...farmTierMap() };
+  tiers[conceptionFarm] = button.dataset.tier === 'heavy' ? 'heavy' : 'light'; // 라이트도 명시 저장: 옛 백업 복구가 헤비로 되돌리지 않게
+  LS.set('farmTier', tiers);
+  renderConception();
+});
+$('perfStatus').addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-go]');
+  if (button) showTab(button.dataset.go);
 });
 
 // 한 농가의 감정 대기: 같은 소는 가장 최근 수정 1건만, 오래된 수정일부터 (대표 요청 2026-11-29)
@@ -4029,7 +4192,9 @@ function backupSnapshot() {
   const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmSemen = bkRead('farmSemen', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
   const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {}), rst = bkRead('respStart', 'obj', {}), rsa = bkRead('respSetAt', 'obj', {});
   const calvings = bkRead('calvings', 'obj', null);
-  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings].includes(undefined) || brokenKeys.size) return null;
+  const farmTierRaw = bkRead('farmTier', 'obj', {});
+  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw].includes(undefined) || brokenKeys.size) return null;
+  const farmTier = Object.fromEntries(Object.entries(farmTierRaw).filter(([, t]) => t === 'heavy' || t === 'light')); // 깨진 값 하나가 있어도 정상 값만 백업
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
@@ -4041,7 +4206,7 @@ function backupSnapshot() {
   }
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length;
   if (empty && calvings === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 분만 목록은 삭제 결과)
-  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(calvings === null ? {} : { calvings }) };
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(calvings === null ? {} : { calvings }) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -4092,6 +4257,12 @@ function applyBackup(b) {
       if (date !== null) out.calvings++;
     }
     if (changed && !LS.set('calvings', cur)) throw new Error('분만 기록 저장 안 됨');
+    if (changed) invalidateCowHistory(); // 복구한 분만일로 성과지표 등 집계를 다시 계산
+  }
+  if (isObj(b.farmTier)) { // 농가 유형(헤비): 이 폰에 없는 농가만 채움
+    const cur = { ...farmTierMap() }; let n = 0;
+    for (const [id, t] of Object.entries(b.farmTier)) if ((t === 'heavy' || t === 'light') && cur[id] !== 'heavy' && cur[id] !== 'light') { cur[id] = t; n++; } // 이 폰에 유효한 값이 있으면(라이트 포함) 덮지 않음
+    if (n && !LS.set('farmTier', cur)) throw new Error('저장 안 됨');
   }
   if (isObj(b.farmKpn)) {
     const cur = LS.get('farmKpn', {}); let n = 0;

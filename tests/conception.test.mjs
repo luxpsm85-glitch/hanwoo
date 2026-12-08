@@ -24,14 +24,14 @@ const PRESUMED = 120;
 function make({ records = [], calvings = {}, farms = [] } = {}) {
   const ctx = {
     LS: { get: (k, d) => (k === 'calvings' ? calvings : d) },
-    records: () => records, FARMS: farms, PRESUMED_PREG_DAYS: PRESUMED,
+    records: () => records, FARMS: farms, PRESUMED_PREG_DAYS: PRESUMED, BREED_WAIT_DAY: 300,
     validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
     cowTag: (c) => c.mid + c.nine,
   };
   vm.createContext(ctx);
-  const src = ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
-    + ['lastStintRows', 'calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats'].map(fn).join('\n')
-    + '\nthis.api = { lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats };';
+  const src = ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving', 'shiftDay', 'expectedCalvingDay'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
+    + ['lastStintRows', 'calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats', 'performanceOutcome', 'performanceYear', 'performanceStats', 'performanceStatus'].map(fn).join('\n')
+    + '\nthis.api = { lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats, performanceOutcome, performanceYear, performanceStats, performanceStatus };';
   vm.runInContext(src, ctx);
   return ctx.api;
 }
@@ -188,4 +188,92 @@ test('2) 더 늦은 수정일의 다른 농가 기록이 있을 때만 이동 (A
   const recs = [R('A', '2026-01-01', 'N'), R('B', '2026-02-01', 'Y'), R('A', '2026-03-01', 'Y')];
   const api = make({ records: recs });
   assert.equal(api.lastStintRows(recs).length, 2);
+});
+
+// ---- 성과지표 (대표 결정 2026-12-08): 감정 기준일(라이트 60일 · 헤비 30일), 확정 중심, 미확인 U ----
+test('성과지표: 기준일 전은 대기(W), 기준일 지나고 결과 없으면 미확인(U), 라이트 60/헤비 30', () => {
+  const api = make({ records: [R('F1', '2026-10-01')] });
+  const [svc] = api.farmCowInseminations()[0].services;
+  const at = (day) => Date.parse(day);
+  assert.equal(api.performanceOutcome(svc, undefined, at('2026-11-15'), 60).s, 'W'); // 45일: 라이트는 아직
+  assert.equal(api.performanceOutcome(svc, undefined, at('2026-11-15'), 30).s, 'U'); // 헤비는 기한 지남
+  assert.equal(api.performanceOutcome(svc, undefined, at('2026-11-15'), 30).late, 15);
+  assert.equal(api.performanceOutcome(svc, undefined, at('2026-12-02'), 60).why, 'overdue'); // 62일
+});
+test('성과지표: 추정임신(120일↑)과 분만 기록만 있는 수정은 임신 확인(P)이 아니라 미확인(U)', () => {
+  const api = make({ records: [R('F1', '2026-06-01')] });
+  const [svc] = api.farmCowInseminations()[0].services;
+  const o = api.performanceOutcome(svc, undefined, Date.parse('2026-12-05'), 60);
+  assert.equal(o.s, 'U'); assert.equal(o.why, 'presumed');
+  const b = make({ records: [R('F1', '2026-01-01')], calvings: { [TAG]: '2026-10-18' } });
+  const [calved] = b.farmCowInseminations()[0].services;
+  const c = b.performanceOutcome(calved, undefined, NOW, 60);
+  assert.equal(c.s, 'U'); assert.equal(c.why, 'calved');
+});
+test('성과지표: 임신 확인=P, 공태·재수정=F, 15번 예: 10/6/4 → 62.5% · 추적률 80% · 민감도 50~70%', () => {
+  const api = make();
+  const list = [...Array(10).fill({ s: 'P', round: 1 }), ...Array(6).fill({ s: 'F', round: 1 }), ...Array(4).fill({ s: 'U', why: 'overdue', round: 1 })];
+  const s = api.performanceStats(list);
+  assert.equal(s.judged, 16); assert.equal(s.n, 20);
+  assert.equal(s.rate, 62.5); assert.equal(s.track, 80);
+  assert.equal(s.low, 50); assert.equal(s.high, 70);
+});
+test('성과지표: 분모 0이면 0%가 아니라 산출 불가(null)', () => {
+  const s = make().performanceStats([{ s: 'W', round: 1 }]);
+  assert.equal(s.rate, null); assert.equal(s.track, null); assert.equal(s.n, 0); assert.equal(s.W, 1);
+});
+test('성과지표: 첫 수정(1회차)만 따로 센다, 2회차는 전체에만', () => {
+  const api = make({ records: [R('F1', '2026-08-01'), R('F1', '2026-08-25', 'Y')] });
+  const list = api.performanceYear(api.farmCowInseminations()[0].services, '2026', NOW, 60);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].s, 'F'); assert.equal(list[1].s, 'P');
+  assert.equal(api.performanceStats(list, true).n, 1);
+  assert.equal(api.performanceStats(list).n, 2);
+});
+test('성과지표 현황: 확정 임신·결과 대기·확인 필요·공태를 겹치지 않게 센다 (라이트 60일 / 헤비 30일)', () => {
+  const tg = (n) => '00200000000' + n;
+  const api = make({ records: [
+    R('F1', '2026-10-20', 'Y', tg(1)),   // 임신 확인
+    R('F1', '2026-11-20', null, tg(2)),  // 15일: 둘 다 대기
+    R('F1', '2026-09-20', null, tg(3)),  // 76일: 둘 다 확인 필요
+    R('F1', '2026-10-01', 'N', tg(4)),   // 공태
+    R('F1', '2026-10-20', null, tg(5)),  // 46일: 라이트는 대기, 헤비(30일)는 확인 필요
+  ] });
+  const light = api.performanceStatus('F1', NOW, '2026-12-05', 60);
+  assert.equal(light.total, 5);
+  assert.deepEqual([light.pregnant, light.wait, light.check, light.open], [1, 2, 1, 1]);
+  assert.equal(light.maxLate, 16);
+  const heavy = api.performanceStatus('F1', NOW, '2026-12-05', 30, 120);
+  assert.deepEqual([heavy.pregnant, heavy.wait, heavy.check, heavy.open], [1, 1, 2, 1]);
+  assert.equal(heavy.recheck, 0); // 임신 확인 소(10/20)는 아직 120일 전
+});
+
+// ---- 검수 반영 (가늠·네온 2026-12-08) ----
+test('성과지표: 1/1 미감정 → 2/1 재수정(Y) → 11/18 분만: 1/1은 공태(F), 2/1은 임신(P)', () => {
+  const api = make({ records: [R('F1', '2026-01-01'), R('F1', '2026-02-01', 'Y')], calvings: { [TAG]: '2026-11-18' } });
+  const list = api.performanceYear(api.farmCowInseminations()[0].services, '2026', NOW, 60);
+  assert.equal(list.map((x) => x.s).join(), 'F,P');
+});
+test('성과지표: 1/1 미감정 → 2/1 미감정 재수정 → 11/18 분만: 1/1은 공태(F), 마지막 2/1만 분만 기록만 있는 미확인(U)', () => {
+  const api = make({ records: [R('F1', '2026-01-01'), R('F1', '2026-02-01')], calvings: { [TAG]: '2026-11-18' } });
+  const list = api.performanceYear(api.farmCowInseminations()[0].services, '2026', NOW, 60);
+  assert.equal(list.map((x) => `${x.s}${x.why || ''}`).join(), 'F,Ucalved');
+});
+test('성과지표: 기준일 당일(late=0)은 미확인, 하루 전은 대기', () => {
+  const api = make({ records: [R('F1', '2026-10-07')] }); // 12/5 기준 59일째
+  const [svc] = api.farmCowInseminations()[0].services;
+  assert.equal(api.performanceOutcome(svc, undefined, Date.parse('2026-12-05'), 60).s, 'W'); // 기준일(60일)은 내일
+  assert.equal(api.performanceOutcome(svc, undefined, Date.parse('2026-12-05'), 59).late, 0);
+  assert.equal(api.performanceOutcome(svc, undefined, Date.parse('2026-12-05'), 59).s, 'U');
+});
+test('성과지표(재검수): 기준일 전 재수정은 대기(W)로 분모 제외, 감정 결과 N은 바로 공태(F)', () => {
+  const api = make({ records: [R('F1', '2026-12-01'), R('F1', '2026-12-05'), R('F1', '2026-11-20', 'N', '002222222222')] });
+  const cows = api.farmCowInseminations();
+  const a = cows.find((c) => c.cow.tag === TAG), b = cows.find((c) => c.cow.tag === '002222222222');
+  const la = api.performanceYear(a.services, '2026', Date.parse('2026-12-08'), 60);
+  assert.equal(la.map((x) => x.s).join(), 'W,W'); // 12/1 은 재수정이 있어도 60일 전이라 아직 판정 대상 아님
+  assert.equal(api.performanceStats(la).n, 0);
+  assert.equal(api.performanceYear(b.services, '2026', Date.parse('2026-12-08'), 60)[0].s, 'F');
+  const later = api.performanceYear(a.services, '2026', Date.parse('2027-02-10'), 60); // 12/1 +60일 지남
+  assert.equal(later[0].s, 'F');
 });
