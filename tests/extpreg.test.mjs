@@ -29,8 +29,8 @@ function make({ ext = {}, cows = [], calvings = {} } = {}) {
     today: () => '2026-12-09',
   };
   vm.createContext(ctx);
-  vm.runInContext([line('validExt'), line('extDay')].join('\n') + '\n'
-    + ['extPregMap', 'calvingOf', 'extEffective', 'parseSvcDay'].map(fn).join('\n')
+  vm.runInContext([line('validExt'), line('extDay'), line('extPregMap')].join('\n') + '\n'
+    + ['extPregRead', 'calvingOf', 'extEffective', 'parseSvcDay'].map(fn).join('\n')
     + '\nthis.api = { extEffective, parseSvcDay };', ctx);
   return ctx.api;
 }
@@ -77,4 +77,15 @@ test('임신 뒤 분만 기록: calved 표시, 공태 감정은 분만 뒤 무�
   assert.equal(y.get(TAG).calved, '2026-10-15');
   const n = make({ ext: { a: E({ result: 'N', at: '2026-03-01T00:00:00Z' }) }, calvings: { [TAG]: '2026-10-15' } }).extEffective('2026-12-09');
   assert.equal(n.has(TAG), false);
+});
+
+test('수정일을 모르면 감정한 날 분만도 분만으로 인정', () => {
+  const m = make({ ext: { a: E() }, calvings: { [TAG]: '2026-12-09' } }).extEffective('2026-12-09');
+  assert.equal(m.get(TAG).calved, '2026-12-09');
+});
+
+test('불완전한 날짜는 거부', () => {
+  const { parseSvcDay } = make();
+  assert.equal(parseSvcDay('2026-112', '2026-12-09'), undefined);
+  assert.equal(parseSvcDay('2026.11.2', '2026-12-09'), '2026-11-02');
 });
