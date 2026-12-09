@@ -916,6 +916,7 @@ addEventListener('storage', (e) => {
   if ((e.key === 'calvings' || e.key === 'farmTier') && curTab === 'conception' && !document.hidden) renderConception();
   if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === 'extPreg' || e.key === null)) renderPregTab();
   if (e.key === 'extPreg' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
+  if (e.key === 'extPreg' && curTab === 'preg-log' && !document.hidden) renderPregLog();
 });
 const records = () => allRecs().filter((r) => !r.deleted); // 화면·계산용 (지운 기록 빠짐)
 // records()로 고친 목록을 저장할 때 지운 기록은 그대로 붙여 둠
@@ -2174,7 +2175,7 @@ function askSvcDay(label, guess, tag) {
   return svc;
 }
 function extPregSaved() {
-  renderPregTab(); renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
+  renderPregTab(); renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait'); renderPregLog();
 }
 function saveExtPreg(farmId, tag, result, guess) {
   if (farmId == null || !/^\d{12}$/.test(tag)) return false;
@@ -2198,6 +2199,15 @@ function setExtSvc(id) {
   if (svc && svc > localDay(e.at)) return toast('수정일은 감정한 날보다 뒤일 수 없습니다');
   if (!extPregWrite((cur) => { if (JSON.stringify(cur[id]) !== JSON.stringify(e)) { toast('그 사이 바뀌었습니다. 다시 눌러 주세요'); return null; } cur[id] = { ...e, svc }; return cur; })) return;
   toast(svc ? `수정일 ${svc} 기록` : '수정일 지움');
+  extPregSaved();
+}
+function setExtResult(id, result) {
+  const e = extPregMap()[id];
+  if (!validExt(e) || e.result === result || (result !== 'Y' && result !== 'N')) return;
+  if (!confirm(`${extLabel(e.farmId, e.tag)}
+다른 수정사 감정을 ${PLABEL[e.result]} → ${PLABEL[result]}(으)로 바꿀까요?`)) return;
+  if (!extPregWrite((cur) => { if (JSON.stringify(cur[id]) !== JSON.stringify(e)) { toast('그 사이 바뀌었습니다. 다시 눌러 주세요'); return null; } cur[id] = { ...e, result }; return cur; })) return;
+  toast(`${PLABEL[result]}(으)로 바꿈`);
   extPregSaved();
 }
 function deleteExtPreg(id) {
@@ -2677,10 +2687,11 @@ $('presumedList').addEventListener('click', (e) => {
 });
 
 function pregLogRows(all) {
+  const ext = Object.entries(extPregMap()).filter(([, e]) => validExt(e)).map(([id, e]) => ({ r: { id, ext: e, farmId: e.farmId, farm: extFarm(e).name, owner: e.owner, tag: e.tag, preg: e.result }, at: Date.parse(e.at), day: localDay(e.at) }));
   return all.filter((r) => r.preg === 'Y' || r.preg === 'N').map((r) => {
     const at = Date.parse(r.pregAt);
     return { r, at, day: Number.isFinite(at) ? localDay(at) : null };
-  }).sort((a, b) => (b.day ? b.at : -Infinity) - (a.day ? a.at : -Infinity));
+  }).concat(ext).sort((a, b) => (b.day ? b.at : -Infinity) - (a.day ? a.at : -Infinity));
 }
 function pregLogCounts(rows) {
   const yes = rows.filter(({ r }) => r.preg === 'Y').length;
@@ -2712,12 +2723,18 @@ function renderPregLog() {
         const [mid, first, four, end] = fmtTag(r.tag.slice(0, 3), r.tag.slice(3)).split(' ');
         const other = r.preg === 'Y' ? 'N' : 'Y';
         const time = Number.isFinite(at) ? new Date(at).toTimeString().slice(0, 5) : '';
+        if (r.ext) return `<div class="cow-status-row"><div>
+          <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
+          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
+          <div class="cow-status-meta">${r.ext.svc ? `수정 ${esc(r.ext.svc)}` : '수정일 모름'}${time ? ' · ' + esc(time) : ''}</div></div>
+          <button type="button" class="pay status-action" data-log-ext="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
+          <button type="button" class="x status-action" data-log-ext="" data-id="${esc(r.id)}">감정 취소</button></div>`;
         return `<div class="cow-status-row"><div>
           <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
           <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}</div></div>
           ${r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length) ? '<span class="mut" style="font-size:12px">수금 있음 · 수금 취소 후 변경</span>' : `<button type="button" class="pay status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
-          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정대기로</button>`}</div>`;
+          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button>`}</div>`;
       }).join('')}</div>`;
   }).join('') || '<div class="cow-status-row mut">표시할 감정 기록이 없습니다</div>';
 }
@@ -2732,6 +2749,8 @@ $('pregLogPeriods').addEventListener('click', (e) => {
   renderPregLog();
 });
 $('pregLogList').addEventListener('click', (e) => {
+  const x = e.target.closest('button[data-log-ext]');
+  if (x) { if (x.dataset.logExt) setExtResult(x.dataset.id, x.dataset.logExt); else deleteExtPreg(x.dataset.id); return; }
   const button = e.target.closest('button[data-log-preg]');
   if (!button) return;
   const r = records().find((x) => x.id === button.dataset.id);
