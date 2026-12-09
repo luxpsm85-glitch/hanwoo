@@ -410,7 +410,7 @@
 <section id="tab-preg" class="hide">
   <div class="dd status-farm" id="pregFarmField"></div>
   <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off"
-    aria-label="개체 번호 검색 (감정대기·추정임신)" placeholder="개체 번호 4자리 (감정대기·추정임신)">
+    aria-label="개체 번호 검색 (감정대기·추정임신)" placeholder="개체 번호 4자리 (농가를 고르면 그 농가 소 전체)">
   <div id="presumedList"></div>
   <div class="cow-status-total" id="pregTotal"></div>
   <div class="cow-status-farm hide" id="pregSelected">
@@ -702,7 +702,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier'], APP_VER = 'insem-v42'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v42'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -914,7 +914,8 @@ addEventListener('storage', (e) => {
   if (e.key === 'calvings' || e.key === 'farmTier') invalidateCowHistory();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if ((e.key === 'calvings' || e.key === 'farmTier') && curTab === 'conception' && !document.hidden) renderConception();
-  if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === null)) renderPregTab();
+  if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === 'extPreg' || e.key === null)) renderPregTab();
+  if (e.key === 'extPreg' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
 });
 const records = () => allRecs().filter((r) => !r.deleted); // 화면·계산용 (지운 기록 빠짐)
 // records()로 고친 목록을 저장할 때 지운 기록은 그대로 붙여 둠
@@ -2094,9 +2095,115 @@ function calvingInseminationDay(row) {
   const herdDate = row.farm.cows?.find((c) => cowTag(c) === row.tag)?.last;
   return validDay(herdDate) && herdDate < row.base && (!last || herdDate > last.date) ? herdDate : last?.date;
 }
+// ---------- 다른 수정사 감정 (대표 요청 2026-12-09) ----------
+// 다른 수정사가 수정한 소도 임신·공태 감정은 기록한다. 우리 수정 기록에 붙이지 않고 따로 저장: 청구 없음, 성과지표·수태율에 넣지 않음
+// extPreg = { id: { farmId, farm, owner, tag, result:'Y'|'N', at: 감정 시각 ISO, svc: 수정일 'YYYY-MM-DD' 또는 '' } }
+// 지우면 { deleted:true, at } 표시를 남겨 옛 백업이 되살리지 않게 한다
+function extPregMap() {
+  try { const v = JSON.parse(localStorage.getItem('extPreg')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+const validExt = (e) => !!e && typeof e === 'object' && !e.deleted && typeof e.tag === 'string' && /^\d{12}$/.test(e.tag) && e.farmId != null
+  && (e.result === 'Y' || e.result === 'N') && Number.isFinite(Date.parse(e.at)) && (!e.svc || validDay(e.svc));
+const extDay = (e) => e.svc || localDay(e.at); // 기준일: 수정일을 알면 수정일, 모르면 감정한 날
+// 소마다 가장 최근 감정 1건. 앱 기록(우리 수정·농가 목록 날짜)이 더 늦으면 그 소는 앱 기록을 따른다.
+// calved: 기준일 뒤에 분만 기록이 있음 (임신이었으면 수정대기로 넘어감)
+function ownLastDay(tag) {
+  let d = '';
+  for (const { cow } of farmCowInseminations()) if (cow.tag === tag && cow.lastDate > d) d = cow.lastDate;
+  return d;
+}
+function extEffective(day = today()) {
+  const own = new Map();
+  for (const { cow } of farmCowInseminations()) if (!own.has(cow.tag) || cow.lastDate > own.get(cow.tag)) own.set(cow.tag, cow.lastDate);
+  const calvings = LS.get('calvings', {}), best = new Map();
+  for (const [id, e] of Object.entries(extPregMap())) {
+    if (!validExt(e) || localDay(e.at) > day) continue;
+    const cur = best.get(e.tag);
+    if (cur && cur.at >= e.at) continue;
+    best.set(e.tag, { ...e, id, d: extDay(e) });
+  }
+  for (const [tag, e] of best) {
+    const c = calvingOf(tag, calvings);
+    e.calved = c && c > e.d ? c : null;
+    if ((own.get(tag) || '') > e.d || (e.calved && e.result === 'N')) best.delete(tag);
+  }
+  return best;
+}
+function extFarm(e) {
+  const f = FARMS.find((x) => x.id === e.farmId);
+  return { id: e.farmId, name: f?.name || e.farm || String(e.farmId), owner: f?.owner ?? e.owner };
+}
+// 수정일 입력: 2026-11-05 · 20261105 · 1105 · 11/5 · 11.5 (연도 없으면 올해, 오늘보다 뒤면 작년). 빈칸은 '', 틀리면 undefined
+function parseSvcDay(text, day = today()) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  let y = day.slice(0, 4), m, d, full = false;
+  let x = t.match(/^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/);
+  if (x && (t.length >= 8 || /[-./]/.test(t))) { [, y, m, d] = x; full = true; }
+  else if ((x = t.match(/^(\d{1,2})[./-](\d{1,2})$/)) || (x = t.match(/^(\d{2})(\d{2})$/))) [, m, d] = x;
+  else return undefined;
+  let out = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  if (!full && out > day) out = `${Number(y) - 1}${out.slice(4)}`;
+  if (!validDay(out) || out > day || new Date(out + 'T12:00:00').getDate() !== Number(d)) return undefined;
+  return out;
+}
+function extLabel(farmId, tag) {
+  const f = FARMS.find((x) => x.id === farmId);
+  return `${f ? fl(f.name, f.owner) : ''} ${fmtTag(tag.slice(0, 3), tag.slice(3))}`.trim();
+}
+function askSvcDay(label, guess, tag) {
+  const ans = prompt(`${label}\n수정일을 아시면 입력하세요 (예: 2026-11-05 또는 1105). 모르면 비워 두세요.`, guess || '');
+  if (ans === null) return null;
+  const svc = parseSvcDay(ans);
+  if (svc === undefined) { toast('수정일 형식이 맞지 않거나 오늘 뒤 날짜입니다'); return null; }
+  const own = ownLastDay(tag);
+  if (svc && own > svc) { toast(`앱에 더 늦은 수정 기록(${own})이 있어 이 날짜로 둘 수 없습니다`); return null; }
+  return svc;
+}
+function extPregSaved() {
+  renderPregTab(); renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
+}
+function saveExtPreg(farmId, tag, result, guess) {
+  if (farmId == null || !/^\d{12}$/.test(tag)) return false;
+  const label = extLabel(farmId, tag);
+  let svc = '';
+  if (result === 'Y') {
+    svc = askSvcDay(`${label}\n다른 수정사 수정 소 · 임신으로 기록합니다 (청구 없음)`, guess, tag);
+    if (svc === null) return false;
+  } else if (!confirm(`${label}\n다른 수정사 수정 소 · 공태로 기록할까요? (청구 없음)`)) return false;
+  const map = extPregMap(), f = FARMS.find((x) => x.id === farmId);
+  const rec = f ? null : records().find((r) => r.farmId === farmId); // 농가 목록을 아직 못 읽었으면 기록의 농가명
+  const id = 'x-' + (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  map[id] = { farmId, farm: f?.name || rec?.farm || '', owner: f?.owner || rec?.owner || '', tag, result, at: new Date().toISOString(), svc };
+  if (!LS.set('extPreg', map)) { toast('저장 안 됨'); return false; }
+  toast(result === 'Y' ? `임신 기록${svc ? '' : ' · 수정일자 없음'}` : '공태 기록');
+  extPregSaved();
+  return true;
+}
+function setExtSvc(id) {
+  const map = extPregMap(), e = map[id];
+  if (!validExt(e)) return;
+  const svc = askSvcDay(`${extLabel(e.farmId, e.tag)}\n다른 수정사 수정 소의 수정일`, e.svc, e.tag);
+  if (svc === null || svc === e.svc) return;
+  if (svc && svc > localDay(e.at)) return toast('수정일은 감정한 날보다 뒤일 수 없습니다');
+  map[id] = { ...e, svc };
+  if (!LS.set('extPreg', map)) return toast('저장 안 됨');
+  toast(svc ? `수정일 ${svc} 기록` : '수정일 지움');
+  extPregSaved();
+}
+function deleteExtPreg(id) {
+  const map = extPregMap(), e = map[id];
+  if (!validExt(e) || !confirm(`${extLabel(e.farmId, e.tag)}\n다른 수정사 감정(${e.result === 'Y' ? '임신' : '공태'}) 기록을 지울까요?`)) return false;
+  map[id] = { deleted: true, at: new Date().toISOString() };
+  if (!LS.set('extPreg', map)) { toast('저장 안 됨'); return false; }
+  extPregSaved();
+  return true;
+}
 function cowStatusRows(tab, day = today()) {
   const rows = [], calvings = LS.get('calvings', {}), now = Date.parse(day);
+  const ext = extEffective(day);
   for (const { cow, services } of farmCowInseminations()) {
+    if (ext.has(cow.tag)) continue; // 다른 수정사 감정이 더 최근이면 그 감정을 따른다
     const last = Date.parse(cow.lastDate);
     const since = (now - last) / 864e5;
     const calving = calvingOf(cow.tag, calvings);
@@ -2122,6 +2229,19 @@ function cowStatusRows(tab, day = today()) {
       rows.push({ ...cow, days: (now - Date.parse(base)) / 864e5, base, actual: !!actual, calvingFrom: cow.lastDate });
     }
   }
+  for (const e of ext.values()) {
+    const farm = extFarm(e), since = (now - Date.parse(e.d)) / 864e5, base = { tag: e.tag, farm, ext: e, lastDate: e.d, calvingFrom: e.d };
+    if (tab === 'pregnant') {
+      if (e.result !== 'Y' || e.calved || since >= BREED_WAIT_DAY) continue;
+      const expected = e.svc ? expectedCalvingDay(e.svc) : null;
+      rows.push({ ...base, days: since, expected, overdue: !!expected && day >= expected, confirmed: true });
+    } else if (e.result === 'N') {
+      const known = calvingOf(e.tag, calvings), at = known && known <= day ? known : null; // 앞 분만일을 알면 수정대기처럼 분만일 기준
+      rows.push({ ...base, open: true, days: at ? (now - Date.parse(at)) / 864e5 : since, base: at, actual: !!at, noCalving: !at, calvingFrom: null });
+    } else if (e.calved && e.calved <= day) {
+      rows.push({ ...base, days: (now - Date.parse(e.calved)) / 864e5, base: e.calved, actual: true });
+    }
+  }
   return rows;
 }
 function cowStatusGroups(rows) {
@@ -2144,6 +2264,7 @@ function cowStatusGroupHtml(rows, pregnant) {
   return groups.map(({ name, owner, rows }) => `<div class="cow-status-farm">
     <h2>${esc(fl(name, owner))} · ${esc(rows.length)}두</h2>
     ${rows.map((row) => {
+      if (row.ext) return extStatusRowHtml(row, pregnant);
       const kpn = kpnName(row.lastRec?.kpn);
       const badge = row.confirmed ? '<span class="badge">임신 확인</span>' : '<span class="badge wait">추정임신</span>';
       const calving = pregnant ? `분만예정 ${monthDay(row.expected)}`
@@ -2158,6 +2279,22 @@ function cowStatusGroupHtml(rows, pregnant) {
       </div>`;
     }).join('')}
   </div>`).join('');
+}
+function extStatusRowHtml(row, pregnant) {
+  const e = row.ext, checked = localDay(e.at);
+  const meta = pregnant
+    ? (e.svc ? `수정 ${e.svc} · 분만예정 ${monthDay(row.expected)} · 감정 ${checked}` : `감정 ${checked} · 분만예정 모름`)
+    : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc}` : ''}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} · 분만 ${monthDay(row.base)}`;
+  const label = pregnant ? (e.svc ? '수정일' : '감정일') : row.actual ? '분만일' : '감정 후', calvingBtn = pregnant || (row.actual && e.result === 'Y');
+  return `<div class="cow-status-row">
+    <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
+      <div class="cow-status-meta">${esc(meta)}</div>
+      ${pregnant && !e.svc ? `<button type="button" class="badge wait cow-status-warning" data-extsvc="${esc(e.id)}">수정일자 없음 · 눌러서 기록</button>` : ''}
+      ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
+    <strong class="cow-status-days"><small>${label}</small>+${esc(Math.round(row.days))}${pregnant ? '' : '일'}</strong>
+    ${pregnant && e.svc ? `<button type="button" class="x status-action" data-extsvc="${esc(e.id)}">수정일</button>` : ''}
+    ${calvingBtn ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
+  </div>`;
 }
 let pregFarm = null;
 let conceptionFarm = null, conceptionYear = null, unpaidFarm = null; // 미리 선언 (setSharedFarm이 먼저 불려도 안전)
@@ -2344,6 +2481,8 @@ function finishCalving(remove = false) {
 }
 for (const tab of ['pregnant', 'breed-wait']) {
   $('tab-' + tab).addEventListener('click', (e) => {
+    const svc = e.target.closest('[data-extsvc]');
+    if (svc) return setExtSvc(svc.dataset.extsvc);
     const button = e.target.closest('[data-calving]');
     if (button) openCalving(tab, button.dataset.farm, button.dataset.calving);
   });
@@ -2439,11 +2578,48 @@ function pregSearchPool(farmId) {
   for (const row of presumedCows()) if (farmId == null || row.farm.id === farmId) pool.push({ kind: '추정임신', tag: row.tag, farmId: row.farm.id, farm: row.farm.name, owner: row.farm.owner, date: row.lastDate, kpn: row.lastRec?.kpn, days: row.days, id: row.lastRec?.id });
   return pool;
 }
+// 농가를 골랐을 때 (대표 요청 2026-12-09): 그 농가 소 전체(농가 목록·앱 기록·다른 수정사 감정)를 찾고, 상태·최근 일·분만예정을 함께 보인다.
+// 우리 감정대기·추정임신 기록이 있으면 그 기록에 감정, 아니면 다른 수정사 감정으로 따로 기록
+function cowEvents(tag, farmId, listDay) {
+  const ev = [];
+  for (const r of records()) if (r.tag === tag && validDay(r.date)) ev.push([r.date, `수정${r.kpn ? ' ' + kpnName(r.kpn) : ''}${r.preg === 'Y' ? '→임신' : r.preg === 'N' ? '→공태' : ''}${r.farmId !== farmId ? ` (${r.farm})` : ''}`]);
+  const extSvc = new Set(Object.values(extPregMap()).filter((e) => validExt(e) && e.tag === tag && e.svc).map((e) => e.svc));
+  if (listDay && !ev.length && !extSvc.has(listDay)) ev.push([listDay, '수정 (농가 목록)']);
+  const c = calvingOf(tag);
+  if (c) ev.push([c, '분만']);
+  for (const e of Object.values(extPregMap())) if (validExt(e) && e.tag === tag) {
+    ev.push([localDay(e.at), `감정 ${e.result === 'Y' ? '임신' : '공태'} (다른 수정사)`]);
+  }
+  for (const d of extSvc) ev.push([d, '수정 (다른 수정사)']);
+  for (const h of holdState().valid) if (h.tag === tag) ev.push([h.date, '보류']);
+  return ev.sort((a, b) => b[0].localeCompare(a[0])).slice(0, 3).map(([d, t]) => `${ymd(d)} ${t}`).join(' · ');
+}
+function farmCowPool(farmId) {
+  const tags = new Map(), farm = FARMS.find((f) => f.id === farmId);
+  for (const c of farm?.cows || []) tags.set(cowTag(c), validDay(c.last) ? c.last : '');
+  for (const r of records()) if (r.farmId === farmId && /^\d{12}$/.test(r.tag || '') && !tags.has(r.tag)) tags.set(r.tag, '');
+  for (const e of Object.values(extPregMap())) if (validExt(e) && e.farmId === farmId && !tags.has(e.tag)) tags.set(e.tag, '');
+  const pend = new Map(pregSearchPool(farmId).filter((x) => x.id).map((x) => [x.tag, x]));
+  const ext = extEffective(), preg = new Map(), wait = new Map();
+  for (const row of cowStatusRows('pregnant')) if (row.farm.id === farmId) preg.set(row.tag, row);
+  for (const row of cowStatusRows('breed-wait')) if (row.farm.id === farmId) wait.set(row.tag, row);
+  const name = farm?.name || '', owner = farm?.owner;
+  return [...tags].map(([tag, listDay]) => {
+    const base = { tag, farmId, farm: name, owner, pool: true, listDay }, p = pend.get(tag), e = ext.get(tag), pr = preg.get(tag), w = wait.get(tag);
+    if (p) return { ...p, ...base, info: `수정 ${p.date}${p.kpn ? ' ' + kpnName(p.kpn) : ''} · +${p.days}일 · 분만예정 ${monthDay(expectedCalvingDay(p.date))}` };
+    const guess = pr && !pr.ext ? pr.lastDate : listDay;
+    if (pr) return { ...base, kind: pr.ext ? '다른 수정사 임신' : pr.confirmed ? '임신 확인' : '추정임신', ext: e,
+      info: pr.expected ? `${pr.ext ? '수정 ' + pr.ext.svc : '수정 ' + pr.lastDate} · 분만예정 ${monthDay(pr.expected)}` : '수정일자 없음 · 분만예정 모름', guess };
+    if (w) return { ...base, kind: w.ext && w.open ? '다른 수정사 공태' : w.open ? '공태' : '수정대기', ext: e,
+      info: w.base ? `${w.actual ? '분만' : '예상분만'} ${w.base}` : '분만일 모름', guess };
+    return { ...base, kind: '기록 없음', info: '', guess };
+  });
+}
 function presumedMatches(farmId, digits) {
   if (!digits) return [];
   let others = 0;
   const rank = (x) => (x.tag.slice(7, 11) === digits ? 3 : x.tag.endsWith(digits) ? 2 : x.tag.slice(7, 11).startsWith(digits) ? 1 : x.tag.includes(digits) ? 0 : -1);
-  return pregSearchPool(farmId).map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
+  return (farmId != null ? farmCowPool(farmId) : pregSearchPool(farmId)).map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s || a.farm.localeCompare(b.farm) || a.tag.localeCompare(b.tag))
     .filter((x) => x.s === 3 || ++others <= 20); // 굵은 4자리가 같은 소는 모두, 나머지는 따로 20두까지
 }
@@ -2453,6 +2629,16 @@ function renderPresumedSearch() {
   $('presumedList').innerHTML = matches.map((row) => {
     const [mid, first, four, end] = fmtTag(row.tag.slice(0, 3), row.tag.slice(3)).split(' ');
     const kpn = kpnName(row.kpn);
+    if (row.pool) { // 농가를 고른 검색: 상태·최근 일·분만예정
+      const ours = !!row.id, wait = row.kind === '감정대기' || row.kind === '추정임신' || row.kind === '수정대기';
+      return `<div class="cow-status-row"><div>
+        <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
+        ${row.info ? `<div class="cow-status-meta">${esc(row.info)}</div>` : ''}
+        <div class="cow-status-meta">최근: ${esc(cowEvents(row.tag, row.farmId, row.listDay) || '기록 없음')}</div>
+        ${ours ? '' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
+        ${ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
+          : `<button type="button" class="pay status-action" data-ext="Y" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-tag="${esc(row.tag)}">공태</button>`}</div>`;
+    }
     return `<div class="cow-status-row"><div>
       <div class="cow-status-meta">${esc(fl(row.farm, row.owner))}</div>
       <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${row.kind === '감정대기' ? '' : ' wait'}">${esc(row.kind)}</span></div>
@@ -2460,10 +2646,13 @@ function renderPresumedSearch() {
       ${row.id
         ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
         : '<small class="cow-status-meta">앱 기록 없음</small>'}</div>`;
-  }).join('') || (digits ? `<div class="cow-status-row mut">${pregFarm != null ? '이 농가에 ' : ''}맞는 감정대기·추정임신 소가 없습니다</div>` : '');
+  }).join('') || (digits ? `<div class="cow-status-row mut">${pregFarm != null ? '이 농가에 맞는 소가 없습니다' : '맞는 감정대기·추정임신 소가 없습니다 (농가를 고르면 그 농가 소 전체를 찾습니다)'}</div>` : '');
 }
 $('presumedSearch').addEventListener('input', renderPresumedSearch);
 $('presumedList').addEventListener('click', (e) => {
+  const x = e.target.closest('[data-ext]'), del = e.target.closest('[data-extdel]');
+  if (del) { deleteExtPreg(del.dataset.extdel); return; }
+  if (x) { if (saveExtPreg(pregFarm, x.dataset.tag, x.dataset.ext, x.dataset.guess)) renderPresumedSearch(); return; }
   const b = e.target.closest('[data-presumed]');
   if (b && setPreg(b.dataset.id, b.dataset.presumed)) {
     $('presumedSearch').value = '';
@@ -4207,9 +4396,10 @@ function backupSnapshot() {
   const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmSemen = bkRead('farmSemen', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
   const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {}), rst = bkRead('respStart', 'obj', {}), rsa = bkRead('respSetAt', 'obj', {});
   const calvings = bkRead('calvings', 'obj', null);
-  const farmTierRaw = bkRead('farmTier', 'obj', {});
-  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw].includes(undefined) || brokenKeys.size) return null;
+  const farmTierRaw = bkRead('farmTier', 'obj', {}), extRaw = bkRead('extPreg', 'obj', {});
+  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw].includes(undefined) || brokenKeys.size) return null;
   const farmTier = Object.fromEntries(Object.entries(farmTierRaw).filter(([, t]) => t === 'heavy' || t === 'light')); // 깨진 값 하나가 있어도 정상 값만 백업
+  const extPreg = Object.fromEntries(Object.entries(extRaw).filter(([, e]) => validExt(e) || e?.deleted === true)); // 다른 수정사 감정 (지운 표시 포함)
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
   const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
@@ -4221,7 +4411,7 @@ function backupSnapshot() {
   }
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length;
   if (empty && calvings === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 분만 목록은 삭제 결과)
-  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(calvings === null ? {} : { calvings }) };
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(calvings === null ? {} : { calvings }) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -4278,6 +4468,11 @@ function applyBackup(b) {
     const cur = { ...farmTierMap() }; let n = 0;
     for (const [id, t] of Object.entries(b.farmTier)) if ((t === 'heavy' || t === 'light') && cur[id] !== 'heavy' && cur[id] !== 'light') { cur[id] = t; n++; } // 이 폰에 유효한 값이 있으면(라이트 포함) 덮지 않음
     if (n && !LS.set('farmTier', cur)) throw new Error('저장 안 됨');
+  }
+  if (isObj(b.extPreg)) { // 다른 수정사 감정: 이 폰에 없는 것만 채움 (지운 표시는 그대로 존중)
+    const cur = extPregMap(); let n = 0;
+    for (const [id, e] of Object.entries(b.extPreg)) if (!Object.hasOwn(cur, id) && (validExt(e) || e?.deleted === true)) { cur[id] = e; n++; }
+    if (n && !LS.set('extPreg', cur)) throw new Error('저장 안 됨');
   }
   if (isObj(b.farmKpn)) {
     const cur = LS.get('farmKpn', {}); let n = 0;
