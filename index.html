@@ -3810,6 +3810,7 @@ function renderList() {
   const d = $('listDate').value || today();
   const all = records(); refreshLater(all);
   const rs = all.filter((r) => r.date === d).sort((a, b) => b.created.localeCompare(a.created));
+  const ctxOf = recordRoundContext(rs);
   $('sCnt').textContent = rs.length;
   // 수금 = 그날 [수금 확인]한 돈 (수정한 날이 아니라 돈 받은 날 기준)
   // 이력이 있으면 그날 받은 돈 줄만, 없으면(옛 기록) 수금일·받은 금액으로
@@ -3824,7 +3825,7 @@ function renderList() {
   const holdHtml = holds.map((h) => `<div class="hold-card frow"><div class="m"><div style="font-weight:700">${esc(fl(h.farm || '', ownerOf(h.farmId, h.owner)))} · ${esc(fmtTag(h.tag.slice(0, 3), h.tag.slice(3)))}</div>
     <div class="mut"><span class="badge wait">검진만 · 수정 보류</span> ${esc(h.note)}</div></div>
     <button class="x" type="button" data-hdel="${esc(h.id)}">삭제</button></div>`).join('');
-  $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true)).join('') : holds.length ? '' : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>') + holdHtml
+  $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true, ctxOf(r))).join('') : holds.length ? '' : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>') + holdHtml
     + (gone.length ? `<div class="mut" style="margin:14px 2px 6px">지운 기록 ${esc(gone.length)}건</div>` + gone.map(delCard).join('') : '');
 }
 function aiBadge(r) {
@@ -3847,12 +3848,26 @@ function delCard(r) {
       </div>
     </div>`;
 }
-function recCard(r, editable = false) {
+// 기록 탭: 입력 탭 카드처럼 이 수정의 회차와 바로 앞 수정(날짜·정액·간격)을 보여 준다 (대표 요청 2026-12-09). 회차는 입력 탭과 같은 계산
+function recordRoundContext(rs) {
+  if (!rs.length) return () => null;
+  const index = cowHistoryIndex(), rounds = cowRounds(index);
+  return (r) => {
+    const rows = index.get(r.tag)?.rows.slice().sort(compareCowRecords) || [];
+    const i = rows.findIndex((x) => x.id === r.id);
+    if (i < 0) return null;
+    const prev = rows[i - 1], gap = prev ? dayGap(r.date, prev.date) : null;
+    const prevText = prev ? [ymd(prev.date), prev.kpn ? kpnName(prev.kpn) : '', gap > 0 ? `${gap}일 전` : '같은 날', prev.preg === 'Y' ? '임신 확인' : prev.preg === 'N' ? '공태' : ''].filter(Boolean).join(' · ') : '';
+    return { round: rounds.get(r.id) || 1, sameHeat: gap === 1 && rounds.get(prev.id) === rounds.get(r.id), prevText, memo: memoBrief(prev?.memo) };
+  };
+}
+function recCard(r, editable = false, ctx = null) {
   const semen = r.semenBy === 'farm' ? '농가 정액' : r.semenBy === 'tech' ? '수정사 정액' : '';
   return `
     <div class="card rec">
       <div class="m">
-        <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))}</div>
+        <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
+        ${ctx ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${esc(r.kpn)} · ${esc(priceLabel(r))}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">수금 ${esc(won(r.received))}</span>${r.discount ? ' 할인 ' + esc(won(r.discount)) : ''} · ${esc(new Date(r.paidAt).toLocaleDateString('ko-KR'))}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${esc(PLABEL[p])}</span>` : ''; })()}</div>
