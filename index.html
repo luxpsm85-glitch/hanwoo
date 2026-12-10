@@ -462,13 +462,12 @@
     <summary>지표 설명 · 계산 방법</summary>
     <div><strong>감정 기준일</strong> — 라이트 농가는 수정 후 60일에 감정합니다. 헤비 농가는 30일에 감정하고 120일에 한 번 더 재감정합니다. 수정 마지막 날 + 기준일이 지나면 그 수정은 결과가 있어야 하는 '판정 대상'이 됩니다. 기준일 전의 수정은 '대기'로 두고 성적 분모에 넣지 않습니다. 농가 유형은 농가를 고른 뒤 위 칩으로 바꿉니다(기본 라이트).</div>
     <div><strong>임신 확인(P) · 공태(F) · 미확인(U)</strong> — 판정 대상 수정을 셋으로 나눕니다. P는 감정으로 임신을 확인한 것, F는 공태로 적었거나(감정 결과) 기준일이 지난 뒤 재수정으로 이어진 것, U는 기준일이 지났는데 결과가 없는 것입니다. 추정임신(120일 넘게 결과·재수정 없음)과 분만 기록만 있고 감정이 없는 것도 U입니다. 확정 임신으로 세지 않습니다.</div>
-    <div><strong>임신 판정 비율</strong> = P ÷ (P+F). 결과가 확인된 것 안에서의 비율입니다. 미확인이 많으면 실제와 다를 수 있어 항상 추적률·미확인과 함께 봅니다.</div>
-    <div><strong>판정 추적률</strong> = (P+F) ÷ 판정 대상. 감정 기준일이 지난 수정 중 결과를 실제로 확인한 비율로, 센터가 결과까지 챙겼는지를 보여줍니다.</div>
-    <div><strong>민감도 범위</strong> = P÷판정 대상 ~ (P+U)÷판정 대상. 미확인이 모두 공태이거나 모두 임신이었다고 가정한 범위입니다. 통계적 신뢰구간이 아닙니다.</div>
+    <div><strong>재발정 없음 (큰 숫자)</strong> = (P+U) ÷ 판정 대상 = 1 − F ÷ 판정 대상. 감정 기준일까지 다시 수정하지 않았고 공태 감정도 없는 비율입니다. 재수정은 수정사가 빠짐없이 기록하므로 감정 결과를 적지 않는 농가에서도 믿을 수 있습니다. 대신 임신을 감정으로 확인한 숫자가 아니라서, 재발정을 놓쳤거나 다른 수정사가 다시 수정한 소도 '재발정 없음'에 들어갑니다.</div>
+    <div><strong>감정 확인 임신율</strong> = P ÷ (P+F). 감정 결과를 넣은 것 안에서의 비율입니다. 재수정(F)은 다 기록되는데 임신(P)은 감정 결과를 넣어야만 잡히므로, 감정 기록이 적으면 실제보다 낮게 나옵니다. 감정 기록이 쌓이면 이 값이 진짜 임신율에 가까워집니다.</div>
     <div><strong>첫 수정</strong> — 분만·임신 확인 뒤 처음 하는 수정, 또는 앱 기록상 처음인 수정(1회차)입니다. 전체 수정 기회는 모든 회차를 합친 것입니다. 같은 소의 반복 수정이 섞여 있어 우열 판단에는 쓰지 않습니다.</div>
     <div><strong>수태율 · 수태당 수정횟수</strong> — 임신한 소의 회차를 모두 더해 임신 수로 나눈 것이 수태당 수정횟수, 임신 수를 회차 합으로 나눈 것이 수태율입니다. 공태로 남은 소는 분모에서 빠지므로 '수정할 때마다 임신할 확률'이 아닙니다. 기본은 확정(감정으로 확인)이며, 추정임신을 포함한 값은 참고용입니다.</div>
     <div><strong>수정 묶기</strong> — 같은 농가·소의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 셉니다. 분만 기록이 있으면 분만 뒤 첫 수정은 1회차입니다. 다른 농가로 옮겨 간 소는 앞 농가에서 뺍니다.</div>
-    <div><strong>표본 적음</strong> — 결과가 확인된 수정(임신+공태)이 20건 미만이면 붙습니다. 20건이 넘어도 비교가 안전하다는 뜻은 아닙니다. 농가끼리 순위를 매기는 용도가 아니라 같은 농가의 변화를 보는 용도입니다.</div>
+    <div><strong>표본 적음</strong> — 판정 대상 수정이 20건 미만이면 붙습니다. 20건이 넘어도 비교가 안전하다는 뜻은 아닙니다. 농가끼리 순위를 매기는 용도가 아니라 같은 농가의 변화를 보는 용도입니다.</div>
   </details>
 </section>
 
@@ -702,7 +701,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v42'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v43'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -2920,14 +2919,17 @@ function performanceStatus(farmId, now, day, dueDays, recheckDays) {
   return s;
 }
 const pctText = (v) => (v == null ? '산출 불가' : `${v.toFixed(1).replace(/\.0$/, '')}%`);
+// 큰 숫자 = 재발정 없음 비율 (대표 결정 2026-12-10): 감정 결과를 적지 않는 농가가 많아 '감정 확인 임신율'은 실제보다 낮게 나온다.
+// 판정 대상(기준일이 지난 수정) 중 기준일까지 재수정·공태가 없었던 비율 = (P+U) ÷ (P+F+U). 감정 확인 임신율은 아래 줄에 따로
 function perfCard(title, mean, st) {
-  const few = st.judged < 20 ? '<span class="perf-few">표본 적음</span>' : '';
+  const few = st.n < 20 ? '<span class="perf-few">표본 적음</span>' : '';
   const why = [st.overdue && `기한 초과 ${st.overdue}`, st.presumed && `추정임신 ${st.presumed}`, st.calved && `분만 기록만 ${st.calved}`].filter(Boolean).join(' · ');
   return `<div class="card perf-card"><h2>${esc(title)}${few}</h2>
-    <div class="perf-big">${esc(pctText(st.rate))}<small>임신 ${esc(st.P)} / 판정 ${esc(st.judged)}</small></div>
-    <div class="perf-line"><span>판정 추적률<small>기한이 지난 수정 중 결과를 확인한 비율</small></span><b>${esc(st.n ? `${st.judged}/${st.n} = ${pctText(st.track)}` : '산출 불가')}</b></div>
-    <div class="perf-line${st.U ? ' is-warn' : ''}"><span>결과 미확인<small>${esc(why || '없음')}</small></span><b>${esc(st.U)}건</b></div>
-    <div class="perf-line"><span>미확인 민감도<small>미확인이 모두 공태~모두 임신이면 (신뢰구간 아님)</small></span><b>${esc(st.n ? `${pctText(st.low)} ~ ${pctText(st.high)}` : '산출 불가')}</b></div>
+    <div class="perf-big">${esc(pctText(st.high))}<small>재발정 없음 ${esc(st.n - st.F)} / 판정 대상 ${esc(st.n)}</small></div>
+    <div class="perf-line"><span>재수정·공태<small>기준일 뒤 다시 수정했거나 감정에서 공태</small></span><b>${esc(st.F)}건</b></div>
+    <div class="perf-line"><span>감정으로 임신 확인<small>임신 감정 결과를 넣은 것</small></span><b>${esc(st.P)}건</b></div>
+    <div class="perf-line${st.U ? ' is-warn' : ''}"><span>감정 기록 없음<small>${esc(why || '없음')}</small></span><b>${esc(st.U)}건</b></div>
+    <div class="perf-line"><span>감정 확인 임신율<small>감정 결과가 있는 것만: 임신 ÷ (임신+재수정·공태). 감정 기록이 적으면 실제보다 낮게 나옵니다</small></span><b>${esc(st.judged ? `${st.P}/${st.judged} = ${pctText(st.rate)}` : '산출 불가')}</b></div>
     ${st.W ? `<div class="perf-line"><span>감정 기한 전<small>아직 판정 대상이 아니라 제외</small></span><b>${esc(st.W)}건</b></div>` : ''}
     <p class="perf-mean">${esc(mean)}</p></div>`;
 }
@@ -3024,8 +3026,8 @@ function renderConception() {
   const conceptions = months.flat(), a = conceptionStats(conceptions, false), b = conceptionStats(conceptions, true);
   const first = performanceStats(perfSel, true), all = performanceStats(perfSel);
   $('conceptionCards').innerHTML =
-    perfCard(`${year}년 첫 수정 임신 판정`, '의미: 분만이나 임신 확인 뒤 처음 한 수정이 임신으로 이어졌는지, 결과가 확인된 것만 비교한 비율입니다. 아래 추적률과 미확인을 같이 읽어야 합니다.', first)
-    + perfCard(`${year}년 전체 수정 임신 판정`, '의미: 재수정까지 포함한 모든 수정의 판정 비율입니다. 같은 소의 반복 수정이 섞여 있어 참고용입니다.', all)
+    perfCard(`${year}년 첫 수정 재발정 없음`, `의미: 분만이나 임신 확인 뒤 첫 수정 가운데, 감정 기준일(수정 후 ${tierInfo.due}일)까지 다시 수정하지 않았고 공태 감정도 없는 비율입니다. 재발정이 없으면 대개 임신이지만 감정으로 확인한 숫자는 아닙니다.`, first)
+    + perfCard(`${year}년 전체 수정 재발정 없음`, '의미: 재수정까지 포함한 모든 수정의 재발정 없음 비율입니다. 같은 소의 반복 수정이 섞여 있어 참고용입니다.', all)
     + conceptionCard('회차 기준 수태율 (확정)', a, '의미: 임신 수 ÷ 회차 합. 몇 번 만에 임신하는지를 보는 값이며 수태당 수정횟수의 역수입니다. 공태로 남은 소는 빠집니다.')
     + conceptionCard('회차 기준 수태율 (추정 포함, 참고)', b, '의미: 감정 없이 120일이 지난 추정임신까지 임신으로 센 값입니다. 확정 성적으로 쓰지 않습니다.');
   $('conceptionExcluded').textContent = `이 해의 수정 중 임신으로 이어지지 않은(공태로 끝났거나 아직 진행 중인) 수정 ${excluded}회는 수태율에서 빠짐${movedOut.confirmed + movedOut.presumed ? ` · 다른 농가로 옮겨 간 소의 임신 ${movedOut.confirmed + movedOut.presumed}건(확정 ${movedOut.confirmed} · 추정 ${movedOut.presumed})도 이 농가에서는 뺌` : ''}`;
@@ -3036,14 +3038,14 @@ function renderConception() {
 function renderConceptionList(farms, byFarm) {
   const att = (v) => (v == null ? '—' : `${v.toFixed(2).replace(/0$/, '')}회`);
   const all = [...byFarm.values()], sc = conceptionStats(all.flatMap((x) => x.conc), false), sp = performanceStats(all.flatMap((x) => x.perf), true);
-  $('conceptionSum').textContent = `전체 첫 수정 임신 판정 ${pctText(sp.rate)} (임신 ${sp.P}/판정 ${sp.judged}) · 추적률 ${pctText(sp.track)} · 확정 수태당 ${att(sc.attempts)}`;
+  $('conceptionSum').textContent = `전체 첫 수정 재발정 없음 ${pctText(sp.high)} (${sp.n - sp.F}/${sp.n}) · 감정 확인 임신 ${sp.P}건 · 확정 수태당 ${att(sc.attempts)}`;
   const rows = [...byFarm].map(([id, v]) => ({ farm: farms.get(id), c: conceptionStats(v.conc, false), f: performanceStats(v.perf, true), a: performanceStats(v.perf) }))
     .filter((r) => r.farm && r.a.n + r.a.W > 0)
     .sort((x, y) => fl(x.farm.name, x.farm.owner).localeCompare(fl(y.farm.name, y.farm.owner), 'ko'));
   $('conceptionList').innerHTML = rows.map(({ farm, c, f, a }) => `<button type="button" class="conception-farm" data-id="${esc(farm.id)}">
     <span class="cf-main"><span class="cf-name">${esc(fl(farm.name, farm.owner))}</span>
-    <span class="cf-sub">전체 판정 ${esc(a.judged)}/${esc(a.n)} · 임신 확정 ${esc(c.confirmed)} · 수태당 ${esc(att(c.attempts))}${a.U ? ` · 미확인 ${esc(a.U)}` : ''}</span></span>
-    <span class="cf-rate"><b>${esc(pctText(f.rate))}</b><small>첫 수정 ${esc(f.P)}/${esc(f.judged)}</small></span></button>`).join('')
+    <span class="cf-sub">재수정·공태 ${esc(f.F)} · 감정 임신 확인 ${esc(c.confirmed)} · 수태당 ${esc(att(c.attempts))}${f.U ? ` · 감정 기록 없음 ${esc(f.U)}` : ''}</span></span>
+    <span class="cf-rate"><b>${esc(pctText(f.high))}</b><small>첫 수정 재발정 없음 ${esc(f.n - f.F)}/${esc(f.n)}</small></span></button>`).join('')
     || '<div class="conception-note">이 해에 집계된 수정이 있는 농가가 없습니다</div>';
   conceptionListIds = new Map(rows.map(({ farm }) => [String(farm.id), farm.id]));
 }
