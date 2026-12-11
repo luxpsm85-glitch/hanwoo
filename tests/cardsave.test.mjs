@@ -99,7 +99,12 @@ test('3-2) 연수정: 수금된 11/1 감정을 되돌린 뒤 임신을 다시 �
   assert.equal(api.pregCardState(TAG, 'F1', DAY, [a, b], 'N').rec.id, 'a');
   const c = R({ id: 'c', date: '2026-11-04', resp: true, price: 0 });
   assert.equal(api.heatAnchor(c, [a, c]).anchor.id, 'c');
-  assert.equal(api.heatAnchor({ ...b, respMode: 'new' }, [a, { ...b, respMode: 'new' }]).anchor.id, 'b');
+  assert.equal(api.heatAnchor({ ...b, respMode: 'new' }, [a, { ...b, respMode: 'new' }]).anchor.id, 'a'); // 신·구 섞임: 옛 수금 기록 기준
+  // 사이에 다른 농가 기록이 있으면 다른 발정
+  assert.equal(api.heatAnchor(b, [a, b, R({ id: 'x', farmId: 'F2', date: '2026-11-02' })]).anchor.id, 'b');
+  // 일반 수정끼리는 누른 기록 그대로
+  const g1 = R({ id: 'g1', date: '2026-11-01', paid: true, received: 50000 }), g2 = R({ id: 'g2', date: '2026-11-02' });
+  assert.equal(api.heatAnchor(g2, [g1, g2]).anchor.id, 'g2');
   // 11/2에 공태가 남아 있으면 11/1로 임신을 넣지 못함(감정이 두 기록에 갈리지 않게)
   assert.match(api.pregCardState(TAG, 'F1', DAY, [a, { ...b, preg: 'N' }], 'Y').reason, /이미 감정/);
   // 수금 붙은 기록이 둘이면(완납 + 할인만) 앱이 고르지 않음
