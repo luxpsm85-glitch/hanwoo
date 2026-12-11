@@ -126,9 +126,16 @@ test('3-3) 같은 소에 뒤 감정이 있으면 옛 감정 취소가 감정대�
   assert.equal(api.pregUpdate(R({ id: 'a', date: '2026-11-01', preg: 'Y' }), null, 'z').pregReopened, true);
   // 하루 앞 연수정 기록의 감정도 '뒤 감정'으로 보고, 함께 지우는 기록(skip)은 빼고 본다
   ctx.BYTAG = new Map([[TAG, [{ id: 'a', date: '2026-11-01', preg: 'Y' }, { id: 'b', date: '2026-11-02', preg: null }]]]);
-  assert.equal(api.laterJudged({ id: 'b', tag: TAG, date: '2026-11-02' }), true);
-  assert.equal(api.laterJudged({ id: 'b', tag: TAG, date: '2026-11-02' }, new Set(['a'])), false);
-  ctx.BYTAG = new Map(); ctx.pstate = ctxPstate;
+  const ra = R({ id: 'a', date: '2026-11-01', preg: 'Y' }), rb = R({ id: 'b', date: '2026-11-02' });
+  ctx.__recs = [ra, rb];
+  assert.equal(api.laterJudged(rb), true);
+  assert.equal(api.laterJudged(rb, new Set(['a'])), false);
+  // A(11/1 임신) → B(11/2) → A(11/3): 11/3 감정 취소는 11/1 감정에 가려지지 않음 (가늠 5차)
+  const rB = R({ id: 'B', farmId: 'F2', date: '2026-11-02' }), rc = R({ id: 'c', date: '2026-11-03' });
+  ctx.__recs = [ra, rB, rc];
+  ctx.BYTAG = new Map([[TAG, [ra, rB, rc].map((x) => ({ id: x.id, date: x.date, preg: x.preg, farmId: x.farmId }))]]);
+  assert.equal(api.laterJudged(rc), false);
+  ctx.__recs = undefined; ctx.BYTAG = new Map(); ctx.pstate = ctxPstate;
 });
 test('5) 확인 뒤 재검사: 그사이 수금이 들어오면 서명이 달라짐', () => {
   const before = [R({ id: 'a', preg: 'Y' })];
