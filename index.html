@@ -1354,16 +1354,23 @@ function cardCounts(batch) { const n = { ins: 0, preg: 0, open: 0, hold: 0 }; fo
 // ---- 임신·공태 카드의 대상 기록 (검수 반영 2026-12-05) ----
 // 수금·할인이 붙은 기록인지 (대표 결정 2026-12-11: 수금과 상관없이 감정은 바꾸고 취소할 수 있음. 받은 돈 기록은 그대로 두고 확인창에 알림만)
 const pregLocked = (r) => !!(r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length));
-// 같은 발정(하루 간격 연수정)에 수금이 붙은 옛 책임수정 기록이 따로 있으면 그 기록을 돌려준다.
-// 감정을 되돌린 뒤 다시 임신을 넣을 때 다른 연수정 기록에 10만 원이 또 청구되지 않게 그 기록에 감정한다 (검수 반영 2026-12-11)
-function paidHeatSibling(rec, recs) {
-  if (!rec.resp || isNewR(rec) || pregLocked(rec)) return null;
+// 한 발정(같은 농가, 하루 간격 연수정)의 감정은 기록 한 건에만 둔다 (검수 반영 2026-12-11).
+// 옛 책임수정은 감정이 곧 청구라서, 수금·할인이 붙은 기록이 있으면 그 기록에 감정한다 (되돌린 뒤 다른 연수정 기록에 10만 원이 또 청구되지 않게).
+// 수금 붙은 기록이 둘 이상이면 앱이 고르지 않는다
+function heatGroup(rec, recs) {
   const mine = recs.filter((r) => r.tag === rec.tag && r.farmId === rec.farmId && !r.deleted && validDay(r.date));
   const dates = [...new Set(mine.map((r) => r.date))].sort(), calving = typeof calvingOf === 'function' ? calvingOf(rec.tag) : null;
   let lo = rec.date, hi = rec.date;
-  for (let i = dates.indexOf(lo) - 1; i >= 0 && dayGap(lo, dates[i]) <= 1 && !crossesCalving(dates[i], lo, calving); i--) lo = dates[i];
+  for (let i = dates.indexOf(lo) - 1; i >= 0 && dayGap(lo, dates[i]) <= 1 && !crossesCalving(dates[i], lo, calving); i--) lo = dates[i]; // 분만 앞 발정의 감정은 분만 뒤 수정과 무관
   for (let i = dates.indexOf(hi) + 1; i < dates.length && dayGap(dates[i], hi) <= 1 && !crossesCalving(hi, dates[i], calving); i++) hi = dates[i];
-  return mine.filter((r) => r.id !== rec.id && r.resp && !isNewR(r) && r.date >= lo && r.date <= hi && pregLocked(r)).sort(compareCowRecords).pop() || null;
+  return mine.filter((r) => r.date >= lo && r.date <= hi);
+}
+function heatAnchor(rec, recs) {
+  const group = heatGroup(rec, recs);
+  if (!rec.resp || isNewR(rec)) return { group, anchor: rec };
+  const paid = group.filter((r) => r.resp && !isNewR(r) && pregLocked(r));
+  if (paid.length > 1) return { group, reason: '같은 발정에 수금 붙은 책임수정 기록이 여러 건입니다 — 기록 목록에서 확인하세요' };
+  return { group, anchor: paid[0] || rec };
 }
 // 대상 = 이 농가에서 방문일까지의 그 소 가장 최근 기록. 같은 소에 더 늦은 다른 농가 기록이 있거나, 같은 발정(하루 간격 연수정)에 이미 감정이 있으면 못 고름
 function pregCardState(tag, farmId, day, recs, want) {
@@ -1372,14 +1379,11 @@ function pregCardState(tag, farmId, day, recs, want) {
   const rec = mine.reduce((a, b) => (compareCowRecords(a, b) <= 0 ? b : a));
   if (rec.farmId !== farmId) return { reason: '다른 농가에 더 늦은 수정 기록이 있어 고를 수 없습니다' };
   if (rec.date > day) return { reason: '방문일보다 뒤 날짜의 수정 기록입니다' };
-  const dates = [...new Set(mine.map((r) => r.date))].sort(), calving = typeof calvingOf === 'function' ? calvingOf(tag) : null;
-  let lo = rec.date;
-  for (let i = dates.indexOf(lo) - 1; i >= 0 && dayGap(lo, dates[i]) <= 1 && !crossesCalving(dates[i], lo, calving); i--) lo = dates[i]; // 분만 앞 발정의 감정은 분만 뒤 수정과 무관
-  if (mine.some((r) => r.id !== rec.id && r.date >= lo && (r.preg === 'Y' || r.preg === 'N'))) return { reason: '같은 발정에 이미 감정 있음 — 감정일지에서 먼저 바꾸세요' };
-  const sib = want === 'Y' ? paidHeatSibling(rec, mine) : null;
-  if (sib) return { rec: sib, same: sib.preg === want };
-  const same = rec.preg === want;
-  return { rec, same };
+  const h = heatAnchor(rec, mine);
+  if (h.reason) return { reason: h.reason };
+  const target = h.anchor;
+  if (h.group.some((r) => r.id !== target.id && (r.preg === 'Y' || r.preg === 'N'))) return { reason: '같은 발정에 이미 감정 있음 — 감정일지에서 먼저 바꾸세요' };
+  return { rec: target, same: target.preg === want };
 }
 function planPregCards(batch, farmId, day, recs) {
   const items = [], problems = [];
@@ -1389,7 +1393,7 @@ function planPregCards(batch, farmId, day, recs) {
     const want = a === 'preg' ? 'Y' : 'N', s = pregCardState(cowTag(c), farmId, day, recs, want);
     if (!s.rec) { problems.push({ tag: cowTag(c), reason: s.reason }); continue; }
     const r = s.rec;
-    items.push({ tag: cowTag(c), rec: r, want, same: s.same, sig: JSON.stringify([r.id, r.preg ?? null, !!r.paid, r.received || 0, r.discount || 0, r.pays?.length || 0, !!r.resp, r.respMode ?? null, r.price ?? 0, !!isNewR(r)]) });
+    items.push({ tag: cowTag(c), rec: r, want, same: s.same, sig: JSON.stringify([r.id, r.date, r.preg ?? null, !!r.paid, r.received || 0, r.discount || 0, r.pays?.length || 0, !!r.resp, r.respMode ?? null, r.price ?? 0, !!isNewR(r)]) });
   }
   return { items, problems };
 }
@@ -2054,11 +2058,11 @@ const priceLabel = (r) => {
   return p === 'Y' ? `책임수정 임신 ${won(r.price)}` : p ? `책임수정 ${PLABEL[p]} · 청구 없음` : '책임수정 · 감정 대기';
 };
 // 감정 결과를 기록 한 건에 적용 (setPreg·입력 카드 저장이 함께 씀). 부르기 전에 refreshLater 필요
-function pregUpdate(r, v, atIso) {
+function pregUpdate(r, v, atIso, skip = null) {
   const updated = { ...r, preg: v, pregAt: v ? atIso : null, synced: false };
   // 취소한 과거 감정은 자동으로 생략되거나 재수정 공태로 분류되더라도 감정대기에 표시한다.
   // 단, 같은 소에 같은 날 이후 다른 감정 기록이 있으면 지난 일이라 다시 열지 않는다 (검수 반영 2026-12-11)
-  updated.pregReopened = v === null && pstate(updated) !== null && !(BYTAG.get(r.tag) || []).some((x) => x.id !== r.id && x.date >= r.date && (x.preg === 'Y' || x.preg === 'N'));
+  updated.pregReopened = v === null && pstate(updated) !== null && !laterJudged(r, skip);
   if (r.resp && !isNewR(r)) {
     updated.price = v === 'Y' ? RESP_FEE : 0;
     // 받은 돈·할인은 그대로 둔다. 청구액이 바뀌었으면 완납 여부만 다시 계산 (임신 → 공태면 받은 돈이 남는 것으로 보임)
@@ -2069,28 +2073,47 @@ function pregUpdate(r, v, atIso) {
   }
   return updated;
 }
-const pregSig = (r) => JSON.stringify([r.preg ?? null, !!r.paid, Number(r.received) || 0, Number(r.discount) || 0, r.pays?.length || 0, Number(r.price) || 0, !!r.deleted, r.farmId]);
+// 같은 소에 이 기록의 발정(하루 앞 포함) 이후 다른 감정이 있는가. skip = 함께 지우는 기록 id
+function laterJudged(r, skip = null) {
+  return (BYTAG.get(r.tag) || []).some((x) => x.id !== r.id && !skip?.has(x.id) && dayGap(r.date, x.date) <= 1 && (x.preg === 'Y' || x.preg === 'N'));
+}
+const pregSig = (r) => JSON.stringify([r.id, r.date, r.farmId, r.preg ?? null, !!r.paid, Number(r.received) || 0, Number(r.discount) || 0, r.pays?.length || 0, Number(r.price) || 0, !!r.deleted, !!r.resp, r.respMode ?? null, !!isNewR(r)]);
+const laterOtherFarm = (r, all) => all.some((x) => x.tag === r.tag && x.farmId !== r.farmId && !x.deleted && (x.date > r.date || (x.date === r.date && compareCowRecords(r, x) < 0)));
+// 감정 바꾸기·취소: 그 발정의 감정은 기준 기록(heatAnchor) 하나에 두고, 같은 발정 다른 기록의 감정은 지운다
 function setPreg(id, v) {
+  const plan = (all) => {
+    const r0 = all.find((x) => x.id === id);
+    if (!r0) return { reason: '기록을 찾지 못했습니다' };
+    const h = heatAnchor(r0, all);
+    if (h.reason) return { reason: h.reason };
+    return { r0, r: h.anchor, group: h.group, sig: [r0, ...h.group].map(pregSig).sort().join('|') };
+  };
   const all0 = records(); refreshLater(all0);
-  const r0 = all0.find((x) => x.id === id);
-  if (!r0) return false;
-  const sib = v === 'Y' ? paidHeatSibling(r0, all0) : null, r = sib || r0; // 같은 발정에 수금 붙은 기록이 있으면 그 기록에 감정 (이중 청구 방지)
+  const p0 = plan(all0);
+  if (p0.reason) { toast(p0.reason); return false; }
+  const { r0, r, group } = p0;
+  if (v === 'Y' && r.resp && !isNewR(r) && laterOtherFarm(r, all0)) { toast('다른 농가에 더 늦은 기록이 있는 소라 이 농가에 책임수정 청구를 붙이지 않습니다'); return false; }
+  const others = group.filter((x) => x.id !== r.id && (x.preg === 'Y' || x.preg === 'N'));
   const tag = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
-  const old = daysAgo(heatEnd(r)) >= PRESUMED_PREG_DAYS;
+  const days = daysAgo(heatEnd(r));
   const got = (Number(r.received) || 0) + (Number(r.discount) || 0);
-  const label = v === 'Y' ? (r.resp && !isNewR(r) ? `임신 → 책임수정 ${won(RESP_FEE)}원 ${got >= RESP_FEE ? '청구(이미 받은 돈으로 완납)' : '미수로 등록'}` : '임신') : v === 'N' ? (r.resp && !isNewR(r) && r.preg === 'Y' ? '공태 처리(책임수정 청구 0원으로)' : '공태') : old ? '감정 취소(수정 120일이 지나 추정임신으로)' : '감정 취소(감정대기로 되돌리기)';
-  const viaDep = Array.isArray(r.pays) && r.pays.some((x) => x.dep);
-  const refund = r.resp && !isNewR(r) && r.preg === 'Y' && v !== 'Y' && got > 0 ? (viaDep ? ' 돌려줄 돈이면 미수 탭 "최근 입금 수금"(14일 안)에서 되돌리세요.' : ' 돌려줄 돈이면 기록 목록에서 수금 취소를 따로 하세요.') : '';
+  const label = v === 'Y' ? (r.resp && !isNewR(r) ? `임신 → 책임수정 ${won(RESP_FEE)}원 ${got >= RESP_FEE ? '청구(이미 받은 돈으로 완납)' : '미수로 등록'}` : '임신') : v === 'N' ? (r.resp && !isNewR(r) && r.preg === 'Y' ? '공태 처리(책임수정 청구 0원으로)' : '공태')
+    : days >= BREED_WAIT_DAY ? '감정 취소(수정 300일이 지나 수정대기로)' : days >= PRESUMED_PREG_DAYS ? '감정 취소(수정 120일이 지나 추정임신으로)' : '감정 취소(감정대기로 되돌리기)';
+  const lastDep = Array.isArray(r.pays) && r.pays.length && r.pays[r.pays.length - 1].dep;
+  const refund = r.resp && !isNewR(r) && r.preg === 'Y' && v !== 'Y' && got > 0 ? (lastDep ? ' 돌려줄 돈이면 미수 탭 "최근 입금 수금"(14일 안)에서 되돌리세요.' : ' 돌려줄 돈이면 기록 목록에서 수금 취소를 따로 하세요.') : '';
   const payNote = pregLocked(r) ? `\n※ 이 기록의 수금(받은 돈 ${won(r.received || 0)}원${r.discount ? `, 할인 ${won(r.discount)}원` : ''})은 그대로 남습니다.${refund}` : '';
-  const sibNote = sib ? `\n(같은 발정에 수금이 있는 ${r.date} 기록에 적용합니다)` : '';
-  if (!confirm(`${tag}\n${label}할까요?${payNote}${sibNote}`)) return;
+  const sibNote = r.id !== r0.id ? `\n(같은 발정에 수금이 있는 ${r.date} 기록에 적용합니다)` : '';
+  const othersNote = others.length ? `\n(같은 발정 ${others.map((x) => x.date).join(', ')} 기록의 감정은 지웁니다)` : '';
+  if (!confirm(`${tag}\n${label}할까요?${payNote}${sibNote}${othersNote}`)) return;
   if (v && extEffective().has(r.tag)) { toast('다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요'); return; } // 우리 옛 수정에 감정·책임수정 청구가 붙지 않게
   const all = records();
   refreshLater(all);
-  const cur = all.find((x) => x.id === r.id); // 확인창을 띄운 사이 수금·감정이 바뀌었으면 덮어쓰지 않고 다시 묻는다
-  if (!cur || pregSig(cur) !== pregSig(r) || (v === 'Y' && (paidHeatSibling(r0, all)?.id || r0.id) !== r.id)) { toast('그사이 이 기록이 바뀌었습니다. 다시 눌러 주세요'); return false; }
-  const updated = pregUpdate(cur, v, new Date().toISOString());
-  if (!saveRecords(all.map((x) => x.id === cur.id ? updated : x))) return toast('저장 안 됨');
+  const p1 = plan(all); // 확인창을 띄운 사이 수금·감정·대상이 바뀌었으면 덮어쓰지 않고 다시 묻는다
+  if (p1.reason || p1.r.id !== r.id || p1.sig !== p0.sig || (v === 'Y' && r.resp && !isNewR(r) && laterOtherFarm(p1.r, all))) { toast('그사이 이 기록이 바뀌었습니다. 다시 눌러 주세요'); return false; }
+  const clear = new Set(others.map((x) => x.id)), now = new Date().toISOString();
+  const updated = pregUpdate(p1.r, v, now, clear);
+  const cleared = (x) => ({ ...x, preg: null, pregAt: null, pregReopened: false, synced: false, ...(x.resp && !isNewR(x) ? { price: 0 } : {}) });
+  if (!saveRecords(all.map((x) => (x.id === updated.id ? updated : clear.has(x.id) ? cleared(x) : x)))) return toast('저장 안 됨');
   if (curTab === 'preg-log') { renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait'); }
   renderList(); renderPregTab(); renderUnpaid(); sync();
   return true;
@@ -2542,7 +2565,7 @@ $('calvingCancel').addEventListener('click', () => calvingDialog.close());
 calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calvingEdit = null; });
 // 감정대기 (대표 결정 2026-12-05): 감정 안 했고 재수정도 없는 기록 중 마지막 수정(연수정 마지막 날) 후 120일 미만.
 // 120일부터는 임신 탭 '추정'으로 넘어간다. 과거 기록(O)도 같은 기준 — 두 목록 사이에 빠지는 소가 없게.
-const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened)) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS && !(validDay(CALV[r.tag]) && CALV[r.tag] > r.date); // 수정 뒤 분만 기록이 있으면 수정대기 쪽
+const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened && !laterJudged(r))) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS && !(validDay(CALV[r.tag]) && CALV[r.tag] > r.date); // 수정 뒤 분만 기록이 있으면 수정대기 쪽
 function pregQueueRows(rows, rounds) {
   return rows.map((r) => `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
@@ -2639,7 +2662,7 @@ function judgedRows(farmId) {
   for (const r of by.values()) {
     const end = heatEnd(r);
     if (ext.has(r.tag) || (BYTAG.get(r.tag) || []).some((x) => x.date > end) || (validDay(CALV[r.tag]) && CALV[r.tag] > r.date)) continue;
-    if (all.some((x) => x.tag === r.tag && x.farmId !== r.farmId && x.date >= r.date) || daysAgo(end) >= BREED_WAIT_DAY) continue; // 다른 농가로 옮긴 소(연수정으로 묶이지 않게 따로 봄)·300일 넘은 소는 빼고
+    if (laterOtherFarm(r, all) || daysAgo(end) >= BREED_WAIT_DAY) continue; // 300일 넘은 감정은 감정일지에서 고친다 // 다른 농가로 옮긴 소(연수정으로 묶이지 않게 따로 봄)·300일 넘은 소는 빼고
     out.push({ paidNote: pregLocked(r), kind: r.preg === 'Y' ? '임신 확인' : '공태', judged: r.preg, tag: r.tag, farmId: r.farmId, farm: r.farm, owner: ownerOf(r.farmId, r.owner), date: end, kpn: r.kpn, days: daysAgo(end), id: r.id, pregDay: r.pregAt ? localDay(r.pregAt) : '' });
   }
   return out;
@@ -3244,6 +3267,8 @@ function undoPay(id) {
     if (!confirm(`${who}\n전체 수금 취소: 받은 돈 ${won(r.received)}원${r.discount ? `, 할인 ${won(r.discount)}원` : ''}`)) return;
     next = { ...r, paid: false, discount: 0, received: 0, paidAt: null };
   }
+  const cur = records().find((x) => x.id === id); // 확인창 사이 다른 화면에서 수금이 더 들어왔으면 덮어쓰지 않음 (검수 발견 2026-12-11)
+  if (!cur || pregSig(cur) !== pregSig(r) || JSON.stringify(cur.pays || []) !== JSON.stringify(r.pays || [])) return toast('그사이 이 기록이 바뀌었습니다. 다시 눌러 주세요');
   if (!saveRecords(records().map((x) => (x.id === id ? { ...next, synced: false } : x)))) return toast('저장 안 됨');
   renderList(); renderUnpaid(); sync();
 }
@@ -4003,7 +4028,7 @@ $('saveBtn').addEventListener('click', () => {
     if (!x) return cardAct(c) === 'ins' ? { price: cardPriceLabel(c, recs0) || `단가 ${won(price)}원` } : {};
     const oldR = x.rec.resp && !isNewR(x.rec);
     const bill = x.want === 'Y' && oldR ? ` · 책임수정 청구 ${won(RESP_FEE)}원` : x.want === 'N' && oldR && x.rec.preg === 'Y' ? ' · 책임수정 청구 0원으로' : '';
-    const paidNote = !x.same && pregLocked(x.rec) ? ` · 받은 돈 ${won(x.rec.received || 0)}원 그대로` : '';
+    const paidNote = !x.same && pregLocked(x.rec) ? ` · 받은 돈 ${won(x.rec.received || 0)}원${x.rec.discount ? `·할인 ${won(x.rec.discount)}원` : ''}그대로` : '';
     return { same: x.same, note: `수정일 ${x.rec.date}${bill}${paidNote}` };
   });
   const dayNote = saveDayNote(d, today());

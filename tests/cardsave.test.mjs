@@ -20,7 +20,7 @@ const ctx = {
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { paidHeatSibling, pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, savedPriceLabel, oldRespPriceLabel, ymd, memoBrief, kpnName };`, ctx);
+vm.runInContext(`${src}\nthis.api = { heatAnchor, laterJudged, pregSig, pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, savedPriceLabel, oldRespPriceLabel, ymd, memoBrief, kpnName };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -92,13 +92,19 @@ test('3-2) 연수정: 수금된 11/1 감정을 되돌린 뒤 임신을 다시 �
   const b = R({ id: 'b', date: '2026-11-02', resp: true, price: 0, preg: null });
   const s1 = api.pregCardState(TAG, 'F1', DAY, [a, b], 'Y');
   assert.equal(s1.rec.id, 'a');
-  assert.equal(api.paidHeatSibling(b, [a, b]).id, 'a');
+  assert.equal(api.heatAnchor(b, [a, b]).anchor.id, 'a');
   const u = api.pregUpdate(s1.rec, 'Y', 'z');
   assert.equal(u.price, 100000); assert.equal(u.paid, true); // 미수 0
-  // 공태는 옮기지 않음, 이틀 떨어진 기록·새 규칙 농가는 해당 없음
-  assert.equal(api.pregCardState(TAG, 'F1', DAY, [a, b], 'N').rec.id, 'b');
-  assert.equal(api.paidHeatSibling(R({ id: 'c', date: '2026-11-03', resp: true, price: 0 }), [a, R({ id: 'c', date: '2026-11-03', resp: true, price: 0 })]), null);
-  assert.equal(api.paidHeatSibling({ ...b, respMode: 'new' }, [a, { ...b, respMode: 'new' }]), null);
+  // 공태도 같은 기록(감정·청구가 한 기록), 이틀 떨어진 기록·새 규칙 농가는 해당 없음
+  assert.equal(api.pregCardState(TAG, 'F1', DAY, [a, b], 'N').rec.id, 'a');
+  const c = R({ id: 'c', date: '2026-11-04', resp: true, price: 0 });
+  assert.equal(api.heatAnchor(c, [a, c]).anchor.id, 'c');
+  assert.equal(api.heatAnchor({ ...b, respMode: 'new' }, [a, { ...b, respMode: 'new' }]).anchor.id, 'b');
+  // 11/2에 공태가 남아 있으면 11/1로 임신을 넣지 못함(감정이 두 기록에 갈리지 않게)
+  assert.match(api.pregCardState(TAG, 'F1', DAY, [a, { ...b, preg: 'N' }], 'Y').reason, /이미 감정/);
+  // 수금 붙은 기록이 둘이면(완납 + 할인만) 앱이 고르지 않음
+  const d = R({ id: 'd', date: '2026-11-02', resp: true, price: 0, discount: 10000 });
+  assert.match(api.pregCardState(TAG, 'F1', DAY, [a, d], 'Y').reason, /여러 건/);
 });
 test('3-3) 같은 소에 뒤 감정이 있으면 옛 감정 취소가 감정대기로 다시 열리지 않음', () => {
   const ctxPstate = ctx.pstate; ctx.pstate = () => 'R';
@@ -106,6 +112,10 @@ test('3-3) 같은 소에 뒤 감정이 있으면 옛 감정 취소가 감정대�
   assert.equal(api.pregUpdate(R({ id: 'a', date: '2026-11-01', preg: 'Y' }), null, 'z').pregReopened, false);
   ctx.BYTAG = new Map([[TAG, [{ id: 'a', date: '2026-11-01', preg: 'Y' }, { id: 'b', date: '2026-11-05', preg: null }]]]);
   assert.equal(api.pregUpdate(R({ id: 'a', date: '2026-11-01', preg: 'Y' }), null, 'z').pregReopened, true);
+  // 하루 앞 연수정 기록의 감정도 '뒤 감정'으로 보고, 함께 지우는 기록(skip)은 빼고 본다
+  ctx.BYTAG = new Map([[TAG, [{ id: 'a', date: '2026-11-01', preg: 'Y' }, { id: 'b', date: '2026-11-02', preg: null }]]]);
+  assert.equal(api.laterJudged({ id: 'b', tag: TAG, date: '2026-11-02' }), true);
+  assert.equal(api.laterJudged({ id: 'b', tag: TAG, date: '2026-11-02' }, new Set(['a'])), false);
   ctx.BYTAG = new Map(); ctx.pstate = ctxPstate;
 });
 test('5) 확인 뒤 재검사: 그사이 수금이 들어오면 서명이 달라짐', () => {

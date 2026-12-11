@@ -17,7 +17,7 @@ const cardSrc = between('const ACTS =', 'function cardStatus(');
 const pregSrc = between('function pregUpdate(', 'function setPreg(');
 
 function env({ batch = [], pstate = () => null, isNewR = () => false } = {}) {
-  const ctx = { BYTAG: new Map(), st: { batch }, cowTag: (c) => c.mid + c.nine, pstate, isNewR, RESP_FEE: 100000 };
+  const ctx = { dayGap: (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5), BYTAG: new Map(), st: { batch }, cowTag: (c) => c.mid + c.nine, pstate, isNewR, RESP_FEE: 100000 };
   vm.createContext(ctx);
   vm.runInContext(`${cardSrc}\n${pregSrc}\nthis.api = { ACTS, cardAct, insCards, cardOk, cardCounts, saveSummary, pregUpdate };`, ctx);
   return { api: ctx.api, ctx };
