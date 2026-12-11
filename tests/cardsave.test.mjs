@@ -15,12 +15,12 @@ function between(start, end) {
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
 const src = ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
-  st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
+  BYTAG: new Map(), st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',
 };
 vm.createContext(ctx);
-vm.runInContext(`${src}\nthis.api = { pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, savedPriceLabel, oldRespPriceLabel, ymd, memoBrief, kpnName };`, ctx);
+vm.runInContext(`${src}\nthis.api = { paidHeatSibling, pregLocked, pregCardState, planPregCards, commitCardSave, pregUpdate, newCowRows, saveDayNote, saveSummary, priceDrift, dedupeCids, cardConflict, mergeHolds, undoHolds, removeHoldNow, respSuggest, holdState, prepareSave, reissueDeletedCids, restorableCards, memoOf, applyLegacyMemo, planMemoUpdates, holdsOfTag, holdBrief, holdFull, cardAct, savedPriceLabel, oldRespPriceLabel, ymd, memoBrief, kpnName };`, ctx);
 const api = ctx.api;
 
 const TAG = '002111111111';
@@ -86,6 +86,27 @@ test('3-1) 수금된 옛 책임수정 임신을 공태·취소해도 받은 돈�
   const normal = R({ id: 'c', price: 50000, preg: 'Y', paid: true, received: 50000 });
   const nu = api.pregUpdate(normal, null, 'z');
   assert.equal(nu.price, 50000); assert.equal(nu.paid, true);
+});
+test('3-2) 연수정: 수금된 11/1 감정을 되돌린 뒤 임신을 다시 넣으면 11/2가 아니라 11/1에 (10만 원 이중 청구 방지)', () => {
+  const a = R({ id: 'a', date: '2026-11-01', resp: true, price: 0, preg: null, paid: true, received: 100000 });
+  const b = R({ id: 'b', date: '2026-11-02', resp: true, price: 0, preg: null });
+  const s1 = api.pregCardState(TAG, 'F1', DAY, [a, b], 'Y');
+  assert.equal(s1.rec.id, 'a');
+  assert.equal(api.paidHeatSibling(b, [a, b]).id, 'a');
+  const u = api.pregUpdate(s1.rec, 'Y', 'z');
+  assert.equal(u.price, 100000); assert.equal(u.paid, true); // 미수 0
+  // 공태는 옮기지 않음, 이틀 떨어진 기록·새 규칙 농가는 해당 없음
+  assert.equal(api.pregCardState(TAG, 'F1', DAY, [a, b], 'N').rec.id, 'b');
+  assert.equal(api.paidHeatSibling(R({ id: 'c', date: '2026-11-03', resp: true, price: 0 }), [a, R({ id: 'c', date: '2026-11-03', resp: true, price: 0 })]), null);
+  assert.equal(api.paidHeatSibling({ ...b, respMode: 'new' }, [a, { ...b, respMode: 'new' }]), null);
+});
+test('3-3) 같은 소에 뒤 감정이 있으면 옛 감정 취소가 감정대기로 다시 열리지 않음', () => {
+  const ctxPstate = ctx.pstate; ctx.pstate = () => 'R';
+  ctx.BYTAG = new Map([[TAG, [{ id: 'a', date: '2026-11-01', preg: 'Y' }, { id: 'b', date: '2026-11-05', preg: 'Y' }]]]);
+  assert.equal(api.pregUpdate(R({ id: 'a', date: '2026-11-01', preg: 'Y' }), null, 'z').pregReopened, false);
+  ctx.BYTAG = new Map([[TAG, [{ id: 'a', date: '2026-11-01', preg: 'Y' }, { id: 'b', date: '2026-11-05', preg: null }]]]);
+  assert.equal(api.pregUpdate(R({ id: 'a', date: '2026-11-01', preg: 'Y' }), null, 'z').pregReopened, true);
+  ctx.BYTAG = new Map(); ctx.pstate = ctxPstate;
 });
 test('5) 확인 뒤 재검사: 그사이 수금이 들어오면 서명이 달라짐', () => {
   const before = [R({ id: 'a', preg: 'Y' })];
