@@ -1358,18 +1358,22 @@ const pregLocked = (r) => !!(r.paid || r.received > 0 || r.discount > 0 || (Arra
 // 옛 책임수정은 감정이 곧 청구라서, 수금·할인이 붙은 기록이 있으면 그 기록에 감정한다 (되돌린 뒤 다른 연수정 기록에 10만 원이 또 청구되지 않게).
 // 수금 붙은 기록이 둘 이상이면 앱이 고르지 않는다
 function heatGroup(rec, recs) {
-  const mine = recs.filter((r) => r.tag === rec.tag && r.farmId === rec.farmId && !r.deleted && validDay(r.date));
-  const dates = [...new Set(mine.map((r) => r.date))].sort(), calving = typeof calvingOf === 'function' ? calvingOf(rec.tag) : null;
-  const away = (a, b) => recs.some((x) => x.tag === rec.tag && x.farmId !== rec.farmId && !x.deleted && x.date >= a && x.date <= b); // 사이에 다른 농가 기록이 있으면 다른 발정
-  let lo = rec.date, hi = rec.date;
-  for (let i = dates.indexOf(lo) - 1; i >= 0 && dayGap(lo, dates[i]) <= 1 && !crossesCalving(dates[i], lo, calving) && !away(dates[i], lo); i--) lo = dates[i]; // 분만 앞 발정의 감정은 분만 뒤 수정과 무관
-  for (let i = dates.indexOf(hi) + 1; i < dates.length && dayGap(dates[i], hi) <= 1 && !crossesCalving(hi, dates[i], calving) && !away(hi, dates[i]); i++) hi = dates[i];
-  return mine.filter((r) => r.date >= lo && r.date <= hi);
+  // 수정일·입력 시각 순으로 늘어놓고, 하루 안에 이어지고 분만을 넘지 않고 그 사이에 다른 농가 기록이 끼지 않은 기록끼리 한 발정
+  const mine = recs.filter((r) => r.tag === rec.tag && r.farmId === rec.farmId && !r.deleted && validDay(r.date)).sort(compareCowRecords);
+  const away = recs.filter((x) => x.tag === rec.tag && x.farmId !== rec.farmId && !x.deleted && validDay(x.date));
+  const calving = typeof calvingOf === 'function' ? calvingOf(rec.tag) : null;
+  const joined = (a, b) => dayGap(b.date, a.date) <= 1 && !crossesCalving(a.date, b.date, calving) && !away.some((x) => compareCowRecords(a, x) < 0 && compareCowRecords(x, b) < 0);
+  let i = mine.findIndex((r) => r.id === rec.id);
+  if (i < 0) return [rec];
+  let lo = i, hi = i;
+  while (lo > 0 && joined(mine[lo - 1], mine[lo])) lo--;
+  while (hi < mine.length - 1 && joined(mine[hi], mine[hi + 1])) hi++;
+  return mine.slice(lo, hi + 1);
 }
 function heatAnchor(rec, recs) {
   const group = heatGroup(rec, recs); // 누른 기록이 새 규칙·일반이어도 같은 발정의 옛 책임수정 수금 기록을 기준으로 (신·구 섞임에서 완납 청구가 사라지지 않게)
   const paid = group.filter((r) => r.resp && !isNewR(r) && pregLocked(r));
-  if (paid.length > 1) return { group, reason: '같은 발정에 수금 붙은 책임수정 기록이 여러 건입니다 — 기록 목록에서 확인하세요' };
+  if (paid.length > 1) return { group, reason: '같은 발정에 수금 붙은 책임수정 기록이 여러 건입니다 — 기록 목록에서 한 건의 수금을 먼저 취소하세요' };
   return { group, anchor: paid[0] || rec };
 }
 // 대상 = 이 농가에서 방문일까지의 그 소 가장 최근 기록. 같은 소에 더 늦은 다른 농가 기록이 있거나, 같은 발정(하루 간격 연수정)에 이미 감정이 있으면 못 고름
@@ -2076,7 +2080,8 @@ function pregUpdate(r, v, atIso, skip = null) {
 // 같은 소에 이 기록의 발정(하루 앞 포함) 이후 다른 감정이 있는가. skip = 함께 지우는 기록 id
 function laterJudged(r, skip = null) {
   const c = typeof CALV !== 'undefined' ? CALV?.[r.tag] : null; // 하루 앞 기록은 같은 농가·분만 전후가 아닐 때만 같은 발정
-  return (BYTAG.get(r.tag) || []).some((x) => x.id !== r.id && !skip?.has(x.id) && dayGap(r.date, x.date) <= 1 && (x.preg === 'Y' || x.preg === 'N')
+  const lo = typeof heatStart === 'function' ? heatStart(r) : null; // 연수정 첫날부터 (3일 이어진 연수정 포함)
+  return (BYTAG.get(r.tag) || []).some((x) => x.id !== r.id && !skip?.has(x.id) && (lo ? x.date >= lo : dayGap(r.date, x.date) <= 1) && (x.preg === 'Y' || x.preg === 'N')
     && (x.date >= r.date || (x.farmId === r.farmId && !crossesCalving(x.date, r.date, c))));
 }
 const pregSig = (r) => JSON.stringify([r.id, r.tag, r.date, r.farmId, r.preg ?? null, !!r.paid, Number(r.received) || 0, Number(r.discount) || 0, r.pays?.length || 0, Number(r.price) || 0, !!r.deleted, !!r.resp, r.respMode ?? null, !!isNewR(r)]);
@@ -2088,7 +2093,7 @@ function setPreg(id, v) {
     if (!r0) return { reason: '기록을 찾지 못했습니다' };
     const h = heatAnchor(r0, all);
     if (h.reason) return { reason: h.reason };
-    return { r0, r: h.anchor, group: h.group, sig: all.filter((x) => x.tag === r0.tag || x.id === r0.id).map(pregSig).sort().join('|') }; // 그 소의 기록 전체(뒤 감정·개체번호 정정까지)
+    return { r0, r: h.anchor, group: h.group, sig: all.filter((x) => x.tag === r0.tag || x.id === r0.id).map(pregSig).sort().join('|') + '|' + (calvingOf(r0.tag) || '') + '|' + h.group.map((x) => x.id).join(',') }; // 그 소의 기록 전체(뒤 감정·개체번호 정정까지)
   };
   const all0 = records(); refreshLater(all0);
   const p0 = plan(all0);
@@ -4032,7 +4037,7 @@ $('saveBtn').addEventListener('click', () => {
     if (!x) return cardAct(c) === 'ins' ? { price: cardPriceLabel(c, recs0) || `단가 ${won(price)}원` } : {};
     const oldR = x.rec.resp && !isNewR(x.rec);
     const bill = x.want === 'Y' && oldR ? ` · 책임수정 청구 ${won(RESP_FEE)}원` : x.want === 'N' && oldR && x.rec.preg === 'Y' ? ' · 책임수정 청구 0원으로' : '';
-    const paidNote = !x.same && pregLocked(x.rec) ? ` · 받은 돈 ${won(x.rec.received || 0)}원${x.rec.discount ? `·할인 ${won(x.rec.discount)}원` : ''}그대로` : '';
+    const paidNote = !x.same && pregLocked(x.rec) ? ` · 받은 돈 ${won(x.rec.received || 0)}원${x.rec.discount ? `·할인 ${won(x.rec.discount)}원` : ''} 그대로` : '';
     return { same: x.same, note: `수정일 ${x.rec.date}${bill}${paidNote}` };
   });
   const dayNote = saveDayNote(d, today());

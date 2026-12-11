@@ -101,7 +101,14 @@ test('3-2) 연수정: 수금된 11/1 감정을 되돌린 뒤 임신을 다시 �
   assert.equal(api.heatAnchor(c, [a, c]).anchor.id, 'c');
   assert.equal(api.heatAnchor({ ...b, respMode: 'new' }, [a, { ...b, respMode: 'new' }]).anchor.id, 'a'); // 신·구 섞임: 옛 수금 기록 기준
   // 사이에 다른 농가 기록이 있으면 다른 발정
-  assert.equal(api.heatAnchor(b, [a, b, R({ id: 'x', farmId: 'F2', date: '2026-11-02' })]).anchor.id, 'b');
+  assert.equal(api.heatAnchor(b, [a, b, R({ id: 'x', farmId: 'F2', date: '2026-11-02', created: '2026-11-02T07:00:00Z' })]).anchor.id, 'b');
+  // 같은 날 B농가에서 먼저 수정하고 A로 옮겨 온 소: B가 A 두 기록 사이가 아니면 한 발정 (가늠 4차)
+  const bFirst = R({ id: 'bf', farmId: 'F2', date: '2026-11-01', created: '2026-11-01T07:00:00Z' });
+  assert.equal(api.heatAnchor(b, [a, b, bFirst]).anchor.id, 'a');
+  // 같은 날 A → B → A: 가운데 B가 끼면 다른 발정
+  const a2 = R({ id: 'a2', date: '2026-11-01', created: '2026-11-01T15:00:00Z', resp: true, price: 0 }), bMid = R({ id: 'bm', farmId: 'F2', date: '2026-11-01', created: '2026-11-01T12:00:00Z' });
+  assert.equal(api.heatAnchor(a2, [{ ...a, created: '2026-11-01T09:00:00Z' }, a2, bMid]).anchor.id, 'a2');
+  assert.equal(api.heatAnchor(a2, [{ ...a, created: '2026-11-01T09:00:00Z' }, a2]).anchor.id, 'a'); // B가 없으면 한 발정
   // 일반 수정끼리는 누른 기록 그대로
   const g1 = R({ id: 'g1', date: '2026-11-01', paid: true, received: 50000 }), g2 = R({ id: 'g2', date: '2026-11-02' });
   assert.equal(api.heatAnchor(g2, [g1, g2]).anchor.id, 'g2');
