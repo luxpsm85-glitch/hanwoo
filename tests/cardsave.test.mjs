@@ -58,10 +58,11 @@ test('2) 연수정: 같은 발정에 이미 감정이 있으면 임신도 공태
   const apart = [R({ id: 'a', date: '2026-10-01', preg: 'Y' }), R({ id: 'b', date: '2026-10-05' })];
   assert.ok(api.pregCardState(TAG, 'F1', DAY, apart, 'N').rec);
 });
-test('3) 수금·할인이 있는 감정은 바꾸지 못함, 같은 결과는 변경 없음(감정일 보존)', () => {
+test('3) 수금·할인이 있어도 감정은 바꿀 수 있음(2026-12-11 대표 결정), 같은 결과는 변경 없음(감정일 보존)', () => {
   for (const o of [{ paid: true }, { received: 1000 }, { discount: 1 }, { pays: [{ at: 'x', amt: 1, kind: 'cash' }] }]) {
     const recs = [R({ id: 'a', preg: 'Y', ...o })];
-    assert.match(api.pregCardState(TAG, 'F1', DAY, recs, 'N').reason, /수금·할인/, JSON.stringify(o));
+    const change = api.pregCardState(TAG, 'F1', DAY, recs, 'N');
+    assert.ok(change.rec && !change.same, JSON.stringify(o));
     const same = api.pregCardState(TAG, 'F1', DAY, recs, 'Y');
     assert.equal(same.same, true);
     assert.ok(same.rec);
@@ -69,6 +70,22 @@ test('3) 수금·할인이 있는 감정은 바꾸지 못함, 같은 결과는 �
   const sumLine = api.saveSummary([card('preg')], () => ({ preg: 'Y' }), (c) => c.nine, () => ({ same: true, note: 'x' })).lines[0];
   assert.match(sumLine, /임신 \(변경 없음\)/);
   assert.ok(!/ · x/.test(sumLine));
+});
+test('3-1) 수금된 옛 책임수정 임신을 공태·취소해도 받은 돈은 그대로, 청구 0원 · 다시 임신이면 완납 유지', () => {
+  const paid = R({ id: 'a', resp: true, price: 100000, preg: 'Y', paid: true, received: 100000, paidAt: 'x', pays: [{ at: 'x', amt: 100000, kind: 'cash' }] });
+  for (const v of ['N', null]) {
+    const u = api.pregUpdate(paid, v, 'y');
+    assert.equal(u.price, 0); assert.equal(u.received, 100000); assert.equal(u.pays.length, 1); assert.equal(u.paid, true); assert.equal(u.preg, v);
+  }
+  const back = api.pregUpdate(api.pregUpdate(paid, null, 'y'), 'Y', 'z');
+  assert.equal(back.price, 100000); assert.equal(back.paid, true);
+  // 일부만 받은 기록이 공태 → 임신으로 돌아오면 미수가 다시 생김
+  const part = R({ id: 'b', resp: true, price: 0, preg: 'N', paid: true, received: 30000 });
+  assert.equal(api.pregUpdate(part, 'Y', 'z').paid, false);
+  // 일반 수정은 금액·수금 그대로
+  const normal = R({ id: 'c', price: 50000, preg: 'Y', paid: true, received: 50000 });
+  const nu = api.pregUpdate(normal, null, 'z');
+  assert.equal(nu.price, 50000); assert.equal(nu.paid, true);
 });
 test('5) 확인 뒤 재검사: 그사이 수금이 들어오면 서명이 달라짐', () => {
   const before = [R({ id: 'a', preg: 'Y' })];

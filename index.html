@@ -410,7 +410,7 @@
 <section id="tab-preg" class="hide">
   <div class="dd status-farm" id="pregFarmField"></div>
   <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off"
-    aria-label="개체 번호 검색 (감정대기·추정임신)" placeholder="개체 번호 4자리 (농가를 고르면 그 농가 소 전체)">
+    aria-label="개체 번호 검색 (감정대기·추정임신·감정한 소)" placeholder="개체 번호 4자리 (감정한 소도 찾아 되돌림)">
   <div id="presumedList"></div>
   <div class="cow-status-total" id="pregTotal"></div>
   <div class="cow-status-farm hide" id="pregSelected">
@@ -1352,7 +1352,7 @@ const insCards = () => st.batch.filter((c) => cardAct(c) === 'ins');
 const cardOk = (c, hasTarget) => { const a = cardAct(c); return a === 'ins' ? !!c.kpn : a === 'hold' ? !!String(c.note || '').trim() : a === 'preg' || a === 'open' ? !!hasTarget : false; };
 function cardCounts(batch) { const n = { ins: 0, preg: 0, open: 0, hold: 0 }; for (const c of batch) { const a = cardAct(c); if (a) n[a]++; } return n; }
 // ---- 임신·공태 카드의 대상 기록 (검수 반영 2026-12-05) ----
-// 수금·할인이 붙은 기록은 감정 결과를 바꾸지 못함 (감정일지의 잠금과 같은 규칙)
+// 수금·할인이 붙은 기록인지 (대표 결정 2026-12-11: 수금과 상관없이 감정은 바꾸고 취소할 수 있음. 받은 돈 기록은 그대로 두고 확인창에 알림만)
 const pregLocked = (r) => !!(r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length));
 // 대상 = 이 농가에서 방문일까지의 그 소 가장 최근 기록. 같은 소에 더 늦은 다른 농가 기록이 있거나, 같은 발정(하루 간격 연수정)에 이미 감정이 있으면 못 고름
 function pregCardState(tag, farmId, day, recs, want) {
@@ -1366,7 +1366,6 @@ function pregCardState(tag, farmId, day, recs, want) {
   for (let i = dates.indexOf(lo) - 1; i >= 0 && dayGap(lo, dates[i]) <= 1 && !crossesCalving(dates[i], lo, calving); i--) lo = dates[i]; // 분만 앞 발정의 감정은 분만 뒤 수정과 무관
   if (mine.some((r) => r.id !== rec.id && r.date >= lo && (r.preg === 'Y' || r.preg === 'N'))) return { reason: '같은 발정에 이미 감정 있음 — 감정일지에서 먼저 바꾸세요' };
   const same = rec.preg === want;
-  if (!same && rec.preg && pregLocked(rec)) return { reason: '수금·할인이 있는 감정은 바꿀 수 없습니다 (수금 취소 후)' };
   return { rec, same };
 }
 function planPregCards(batch, farmId, day, recs) {
@@ -2046,15 +2045,24 @@ function pregUpdate(r, v, atIso) {
   const updated = { ...r, preg: v, pregAt: v ? atIso : null, synced: false };
   // 취소한 과거 감정은 자동으로 생략되거나 재수정 공태로 분류되더라도 감정대기에 표시한다.
   updated.pregReopened = v === null && pstate(updated) !== null;
-  if (r.resp && !isNewR(r)) updated.price = v === 'Y' ? RESP_FEE : 0;
+  if (r.resp && !isNewR(r)) {
+    updated.price = v === 'Y' ? RESP_FEE : 0;
+    // 받은 돈·할인은 그대로 둔다. 청구액이 바뀌었으면 완납 여부만 다시 계산 (임신 → 공태면 받은 돈이 남는 것으로 보임)
+    if (updated.price !== (Number(r.price) || 0) && pregLocked(r)) {
+      const got = (Number(r.received) || 0) + (Number(r.discount) || 0);
+      updated.paid = updated.price - got <= 0;
+    }
+  }
   return updated;
 }
 function setPreg(id, v) {
   const r = records().find((x) => x.id === id);
   if (!r) return false;
   const tag = `${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}`;
-  const label = v === 'Y' ? (r.resp && !isNewR(r) ? `임신 → 책임수정 ${won(RESP_FEE)}원 미수로 등록` : '임신') : v === 'N' ? '공태' : '감정 결과 취소';
-  if (!confirm(`${tag}\n${label}할까요?`)) return;
+  const got = (Number(r.received) || 0) + (Number(r.discount) || 0);
+  const label = v === 'Y' ? (r.resp && !isNewR(r) ? `임신 → 책임수정 ${won(RESP_FEE)}원 ${got >= RESP_FEE ? '청구(이미 받은 돈으로 완납)' : '미수로 등록'}` : '임신') : v === 'N' ? (r.resp && !isNewR(r) && r.preg === 'Y' ? '공태 처리(책임수정 청구 0원으로)' : '공태') : '감정 취소(감정대기로 되돌리기)';
+  const payNote = pregLocked(r) ? `\n※ 이 기록의 수금(받은 돈 ${won(r.received || 0)}원${r.discount ? `, 할인 ${won(r.discount)}원` : ''})은 그대로 남습니다.${r.resp && !isNewR(r) && r.preg === 'Y' && v !== 'Y' && got > 0 ? ' 돌려줄 돈이면 기록 목록에서 수금 취소를 따로 하세요.' : ''}` : '';
+  if (!confirm(`${tag}\n${label}할까요?${payNote}`)) return;
   if (v && extEffective().has(r.tag)) { toast('다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요'); return; } // 우리 옛 수정에 감정·책임수정 청구가 붙지 않게
   const all = records();
   refreshLater(all);
@@ -2598,6 +2606,22 @@ function pregSearchPool(farmId) {
   for (const row of presumedCows()) if (farmId == null || row.farm.id === farmId) pool.push({ kind: '추정임신', tag: row.tag, farmId: row.farm.id, farm: row.farm.name, owner: row.farm.owner, date: row.lastDate, kpn: row.lastRec?.kpn, days: row.days, id: row.lastRec?.id });
   return pool;
 }
+// 감정한 소 (대표 요청 2026-12-11): 감정대기 검색에서 찾아 임신↔공태로 바꾸거나 감정대기로 되돌린다 (수금과 상관없이).
+// 소마다 가장 최근 감정(임신·공태) 기록 하나. 그 뒤 재수정(연수정 다음 수정)·분만·다른 수정사 감정이 있으면 이미 지난 일이라 뺀다
+function judgedRows(farmId) {
+  const all = records(); refreshLater(all);
+  const ext = extEffective(), by = new Map();
+  for (const r of all) if ((r.preg === 'Y' || r.preg === 'N') && validDay(r.date) && (farmId == null || r.farmId === farmId)) { const b = by.get(r.tag); if (!b || compareCowRecords(b, r) < 0) by.set(r.tag, r); }
+  const out = [];
+  for (const r of by.values()) {
+    const end = heatEnd(r);
+    if (ext.has(r.tag) || (BYTAG.get(r.tag) || []).some((x) => x.date > end) || (validDay(CALV[r.tag]) && CALV[r.tag] > r.date)) continue;
+    out.push({ kind: r.preg === 'Y' ? '임신 확인' : '공태', judged: r.preg, tag: r.tag, farmId: r.farmId, farm: r.farm, owner: ownerOf(r.farmId, r.owner), date: end, kpn: r.kpn, days: daysAgo(end), id: r.id, pregDay: r.pregAt ? localDay(r.pregAt) : '' });
+  }
+  return out;
+}
+const judgedInfo = (j) => `수정 ${j.date}${j.kpn ? ' ' + kpnName(j.kpn) : ''}${j.pregDay ? ` · 감정 ${j.pregDay}` : ''}${j.judged === 'Y' ? ` · 분만예정 ${monthDay(expectedCalvingDay(j.date))}` : ''}`;
+const judgedButtons = (row) => `<button type="button" class="pay status-action" data-presumed="${row.judged === 'Y' ? 'N' : 'Y'}" data-id="${esc(row.id)}">${row.judged === 'Y' ? '공태' : '임신'}</button><button type="button" class="x status-action" data-presumed="" data-id="${esc(row.id)}">되돌리기</button>`;
 // 농가를 골랐을 때 (대표 요청 2026-12-09): 그 농가 소 전체(농가 목록·앱 기록·다른 수정사 감정)를 찾고, 상태·최근 일·분만예정을 함께 보인다.
 // 우리 감정대기·추정임신 기록이 있으면 그 기록에 감정, 아니면 다른 수정사 감정으로 따로 기록
 function cowEventIndex() {
@@ -2624,7 +2648,7 @@ function farmCowPool(farmId) {
   for (const r of records()) if (r.farmId === farmId && /^\d{12}$/.test(r.tag || '') && !tags.has(r.tag)) tags.set(r.tag, '');
   for (const e of Object.values(extPregMap())) if (validExt(e) && e.farmId === farmId && !tags.has(e.tag)) tags.set(e.tag, '');
   for (const h of holdState().valid) if (h.farmId === farmId && !tags.has(h.tag)) tags.set(h.tag, '');
-  const pend = new Map(pregSearchPool(farmId).filter((x) => x.id).map((x) => [x.tag, x]));
+  const pend = new Map(pregSearchPool(farmId).filter((x) => x.id).map((x) => [x.tag, x])), judged = new Map(judgedRows(farmId).map((x) => [x.tag, x]));
   const ext = extEffective(), preg = new Map(), wait = new Map();
   for (const row of cowStatusRows('pregnant')) if (row.farm.id === farmId) preg.set(row.tag, row);
   for (const row of cowStatusRows('breed-wait')) if (row.farm.id === farmId) wait.set(row.tag, row);
@@ -2632,6 +2656,8 @@ function farmCowPool(farmId) {
   return [...tags].map(([tag, listDay]) => {
     const base = { tag, farmId, farm: name, owner, pool: true, listDay }, p = pend.get(tag), e = ext.get(tag), pr = preg.get(tag), w = wait.get(tag);
     if (p) return { ...p, ...base, info: `수정 ${p.date}${p.kpn ? ' ' + kpnName(p.kpn) : ''} · +${p.days}일 · 분만예정 ${monthDay(expectedCalvingDay(p.date))}` };
+    const j = judged.get(tag);
+    if (j) return { ...j, ...base, info: judgedInfo(j) };
     const guess = pr && !pr.ext ? pr.lastDate : listDay;
     if (pr) return { ...base, kind: pr.ext ? '다른 수정사 임신' : pr.confirmed ? '임신 확인' : '추정임신', ext: e,
       info: pr.expected ? `${pr.ext ? '수정 ' + pr.ext.svc : '수정 ' + pr.lastDate} · 분만예정 ${monthDay(pr.expected)}` : '수정일자 없음 · 분만예정 모름', guess };
@@ -2644,7 +2670,9 @@ function presumedMatches(farmId, digits) {
   if (!digits) return [];
   let others = 0;
   const rank = (x) => (x.tag.slice(7, 11) === digits ? 3 : x.tag.endsWith(digits) ? 2 : x.tag.slice(7, 11).startsWith(digits) ? 1 : x.tag.includes(digits) ? 0 : -1);
-  return (farmId != null ? farmCowPool(farmId) : pregSearchPool(farmId)).map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
+  const pool = farmId != null ? farmCowPool(farmId) : pregSearchPool(farmId);
+  if (farmId == null) { const seen = new Set(pool.map((x) => x.tag)); for (const j of judgedRows(null)) if (!seen.has(j.tag)) pool.push(j); }
+  return pool.map((x) => ({ ...x, s: rank(x) })).filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s || a.farm.localeCompare(b.farm) || a.tag.localeCompare(b.tag))
     .filter((x) => x.s === 3 || ++others <= 20); // 굵은 4자리가 같은 소는 모두, 나머지는 따로 20두까지
 }
@@ -2661,17 +2689,17 @@ function renderPresumedSearch() {
         ${row.info ? `<div class="cow-status-meta">${esc(row.info)}</div>` : ''}
         <div class="cow-status-meta">최근: ${esc(cowEvents(row.tag, row.farmId, row.listDay, evIdx) || '기록 없음')}</div>
         ${ours ? '' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
-        ${ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
+        ${row.judged ? judgedButtons(row) : ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
           : `<button type="button" class="pay status-action" data-ext="Y" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-tag="${esc(row.tag)}">공태</button>`}</div>`;
     }
     return `<div class="cow-status-row"><div>
       <div class="cow-status-meta">${esc(fl(row.farm, row.owner))}</div>
-      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${row.kind === '감정대기' ? '' : ' wait'}">${esc(row.kind)}</span></div>
-      <div class="cow-status-meta">수정 ${esc(row.date)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}일</div></div>
-      ${row.id
+      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${row.kind === '감정대기' || row.kind === '임신 확인' ? '' : row.kind === '공태' ? ' due' : ' wait'}">${esc(row.kind)}</span></div>
+      <div class="cow-status-meta">${row.judged ? esc(judgedInfo(row)) : `수정 ${esc(row.date)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}일`}</div></div>
+      ${row.judged ? judgedButtons(row) : row.id
         ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
         : '<small class="cow-status-meta">앱 기록 없음</small>'}</div>`;
-  }).join('') || (digits ? `<div class="cow-status-row mut">${pregFarm != null ? '이 농가에 맞는 소가 없습니다' : '맞는 감정대기·추정임신 소가 없습니다 (농가를 고르면 그 농가 소 전체를 찾습니다)'}</div>` : '');
+  }).join('') || (digits ? `<div class="cow-status-row mut">${pregFarm != null ? '이 농가에 맞는 소가 없습니다' : '맞는 감정대기·추정임신·감정한 소가 없습니다 (농가를 고르면 그 농가 소 전체를 찾습니다)'}</div>` : '');
 }
 $('presumedSearch').addEventListener('input', renderPresumedSearch);
 $('presumedList').addEventListener('click', (e) => {
@@ -2679,7 +2707,7 @@ $('presumedList').addEventListener('click', (e) => {
   if (del) { deleteExtPreg(del.dataset.extdel); return; }
   if (x) { if (saveExtPreg(pregFarm, x.dataset.tag, x.dataset.ext, x.dataset.guess)) renderPresumedSearch(); return; }
   const b = e.target.closest('[data-presumed]');
-  if (b && setPreg(b.dataset.id, b.dataset.presumed)) {
+  if (b && setPreg(b.dataset.id, b.dataset.presumed || null)) { // '' = 되돌리기(감정 취소 → 감정대기)
     $('presumedSearch').value = '';
     renderPresumedSearch();
   }
@@ -2732,8 +2760,8 @@ function renderPregLog() {
           <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
           <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}</div></div>
-          ${r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length) ? '<span class="mut" style="font-size:12px">수금 있음 · 수금 취소 후 변경</span>' : `<button type="button" class="pay status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
-          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button>`}</div>`;
+          ${pregLocked(r) ? '<span class="mut" style="font-size:12px">수금 있음</span>' : ''}<button type="button" class="pay status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
+          <button type="button" class="x status-action" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button></div>`;
       }).join('')}</div>`;
   }).join('') || '<div class="cow-status-row mut">표시할 감정 기록이 없습니다</div>';
 }
@@ -2753,7 +2781,7 @@ $('pregLogList').addEventListener('click', (e) => {
   const button = e.target.closest('button[data-log-preg]');
   if (!button) return;
   const r = records().find((x) => x.id === button.dataset.id);
-  if (!r || r.paid || r.received > 0 || r.discount > 0 || (Array.isArray(r.pays) && r.pays.length)) return toast('수금이 있는 기록은 수금 취소 후 바꾸세요');
+  if (!r) return;
   setPreg(r.id, button.dataset.logPreg || null);
 });
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
@@ -4107,7 +4135,7 @@ function recCard(r, editable = false, ctx = null) {
         ${r.paid || r.received > 0 || r.discount > 0 ? `<button class="x" style="color:var(--mut)" data-undo="${esc(r.id)}">수금 취소</button>` : ''}
         ${canFirst(r) ? `<button class="x" data-first="${esc(r.id)}">첫 수정 ${esc(won(respFee(r.farm)))}으로</button>` : ''}
         ${!r.paid && billable(r) ? `<button class="pay" data-pay="${esc(r.id)}">수금 확인</button>` : ''}
-        ${r.preg && !r.paid && !r.received && !r.discount ? `<button class="x" style="color:var(--mut)" data-pregundo="${esc(r.id)}">감정 취소</button>` : ''}
+        ${r.preg ? `<button class="x" style="color:var(--mut)" data-pregundo="${esc(r.id)}">감정 취소</button>` : ''}
         ${r.hist ? `<span class="badge">${r.src === 'AI' ? '한우AI' : '관리파일'}</span>` : `<span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>`}
         ${editable ? `<button class="pay" data-edit="${esc(r.id)}" aria-haspopup="dialog">수정</button>` : ''}
         <button class="x" data-del="${esc(r.id)}">삭제</button>
