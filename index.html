@@ -163,6 +163,8 @@
   #tab-input .batch-note { min-height:34px; margin-top:3px; font-size:14px; }
   .hold-card { margin-top:6px; padding:8px 10px; border:1px dashed var(--line); border-radius:8px; font-size:14px; }
   #kpnPicker { position:absolute; z-index:4; left:0; right:0; top:44px; }
+  .batch-inb { font-size:14px; font-weight:700; margin:4px 0; overflow-wrap:anywhere; }
+  #kpnList button span { white-space:normal; overflow-wrap:anywhere; }
   #kpnList { max-height:var(--kpn-list-height, 250px); overscroll-behavior:contain; }
   #saveNotice { position:fixed; z-index:9; top:28%; left:50%; transform:translate(-50%,-50%); text-align:center; padding:10px 22px; border-radius:10px; background:#173d24; color:white; font-weight:700; max-width:92vw; }
   #dateChip { margin:0 0 6px; min-height:40px; border:1px solid #b4541a; border-radius:10px; background:var(--warnbg); color:#833b11; padding:4px 10px; text-align:left; font-size:14px; font-weight:700; }
@@ -737,7 +739,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v45'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v47'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -824,8 +826,7 @@ async function loadLists() {
   } catch (e) { return { farms: [], semen: [] }; }
 }
 // ---------- 근친계수 ----------
-// 근친계수(정액 B, 소) = T[B, 아비] + ½·T[B, 외조부] + ¼·T[B, 외증조부] + ⅛·T[B, 외고조부]
-// T는 한우AI 계획교배 계산값(씨수소끼리 표, inb.json). 3대가 있으면 한우AI 등록 값과 거의 같음.
+// T는 계획교배 관계표의 아비 단독 추정값(%). 등록창 조회값과 다를 수 있다.
 // 기준(사장님 결정): 3.125% 이상 주황(주의), 6.25% 이상 빨강(경고)
 let INB = null, INB_IDX = new Map();
 // 표는 한우AI 자료라 공개 주소에 두지 않고, 비밀 코드로 잠긴 구글 시트에서 받아 휴대폰에 보관(오프라인 사용)
@@ -845,18 +846,47 @@ function cowChain(c = st.cow) {
   if (!a[0] && s) a[0] = /^\d+$/.test(s) ? 'KPN' + s : s;
   return a;
 }
-function inbFor(kpn, a = cowChain()) {
-  if (!INB || !a[0]) return null;
+// 등록창 비교 결과에 맞춰 모계 세 칸만 계산한다. 네 번째는 동일 조상 안내용.
+const inbNames = ['아비', '외조부', '외증조부', '외고조부'];
+function inbEstimate(kpn, a) {
   const i = INB_IDX.get(kpn);
-  if (i === undefined) { // 표에 없는 정액: 소의 조상과 같은 정액이면 대략값(아비 25%, 외조부 12.5%, 외증조부 6.25%)
-    let s = 0, w = 1; for (const x of a) { if (x === kpn) s += 25 * w; w /= 2; }
-    return s ? { v: s, gens: 0, approx: true } : null;
+  const same = inbNames.filter((_, j) => kpn && a[j] === kpn);
+  const used = [], missing = [];
+  let v = 0;
+  for (let j = 0; j < 3; j++) {
+    const x = a[j], cell = x && i !== undefined ? INB?.t?.[x]?.[i] : null;
+    if (!Number.isFinite(cell) || cell < 0 || cell > 100) {
+      missing.push(inbNames[j] + (x ? ' 표 없음' : ' 미상'));
+      continue;
+    }
+    used.push(inbNames[j]);
+    v += cell / (2 ** j);
   }
-  let s = 0, w = 1, gens = 0;
-  for (const x of a) { const row = x && INB.t[x]; if (row && row[i] >= 0) { s += w * row[i]; gens++; } else if (gens === 0) return null; w /= 2; }
-  return { v: Math.round(s * 100) / 100, gens };
+  const reason = !a[0] ? '아비 미상' : !INB ? '관계표 없음' : i === undefined ? '정액 표 없음'
+    : used[0] !== inbNames[0] ? '아비 표 없음' : v > 100 ? '관계표 확인 필요' : '';
+  return { v: reason ? null : v, gens: used.length, reason, same, missing };
 }
-const inbColor = (v) => (v >= 6.25 ? 'var(--red)' : v >= 3.125 ? '#c27a00' : 'var(--g)');
+function inbFor(kpn, a = cowChain()) {
+  const r = inbEstimate(kpn, a);
+  return r.v === null ? null : r;
+}
+function inbLabel(kpn, a, detail = false) {
+  const { v, reason, same, missing } = inbEstimate(kpn, a);
+  const alert = v >= 6.25 ? '경고' : v >= 3.125 ? '주의' : '';
+  const match = same.length ? '⚠ ' + same.join('/') + ' 동일' : '';
+  const displayed = v?.toFixed(3);
+  const number = [3.125, 6.25].some(b => v < b && Number(displayed) === b) ? '<' + displayed : displayed;
+  const result = reason || ((missing.length ? '부분 추정 ' : '추정 ') + number + '%');
+  const basis = detail && !reason ? (missing.join(', ') || '3대 반영') : '';
+  return [match, result, alert, basis].filter(Boolean).join(' · ');
+}
+function inbTone(kpn, a) {
+  const { v, same } = inbEstimate(kpn, a);
+  return v >= 6.25 || same.length ? 'var(--red)' : v >= 3.125 ? '#a24d00' : 'inherit';
+}
+function inbOption(kpn, note, a) {
+  return `<button type="button" data-k="${esc(kpn)}"><span>${esc(kpn)} <small style="color:${inbTone(kpn, a)};font-weight:700">${esc(inbLabel(kpn, a))}</small></span><small>${esc(note)}</small></button>`;
+}
 
 async function loadData() {
   const { farms: f, semen: s } = await loadLists();
@@ -1372,12 +1402,7 @@ function selectLastBatchCow() {
   checkDup(); validate();
 }
 function batchInb(c) {
-  if (!c.kpn) return '';
-  const a = cowChain(c), r = inbFor(c.kpn, a);
-  if (!r) return a[0] ? '근친 정보 없음' : '근친 정보 없음 (아비 모름)';
-  const basis = r.approx ? '대략값, 조상과 같은 정액' : `${r.gens}대`;
-  const warning = r.v >= 6.25 ? ' · 경고' : r.v >= 3.125 ? ' · 주의' : '';
-  return `근친 ${r.v.toFixed(2)}%(${basis})${warning}`;
+  return c.kpn ? '송아지 근친 ' + inbLabel(c.kpn, cowChain(c), true) : '';
 }
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
@@ -1578,7 +1603,7 @@ function batchSummary(c, history, full = false) {
   const extra = [cardStatus(history), holds.length ? (full ? `보류 이력 ${holdFull(holds)}` : holdBrief(holds[0])) : ''];
   const lastMemo = memoBrief(history?.last?.memo); // 메모 이력: 지난 수정 기록의 메모 + 최근 보류
   if (cardAct(c) !== 'ins') return [cardHistory(c, history), extra[1], lastMemo, extra[0]].filter(Boolean).join(' · ');
-  return [cardHistory(c, history), extra[1], lastMemo, extra[0], batchInb(c)].filter(Boolean).join(' · '); // 청구액은 cardPriceLabel 로 따로 (요약 줄임표에 잘리면 안 됨)
+  return [cardHistory(c, history), extra[1], lastMemo, extra[0]].filter(Boolean).join(' · '); // 청구액은 cardPriceLabel 로 따로 (요약 줄임표에 잘리면 안 됨)
 }
 // 책임수정 청구액 문구: 잘리면 안 되므로 요약 줄과 따로 카드 안 별도 칸·저장 확인창에 보임
 const cardPriceLabel = (c, recs) => {
@@ -1632,6 +1657,7 @@ function checkDup() {
           <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
         </div>
       </div>
+      ${isIns && c.kpn ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}">${esc(batchInb(c))}</div>` : ''}
       ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
@@ -1654,10 +1680,8 @@ $('batchList').addEventListener('input', (e) => {
   if (!b) return;
   const c = st.batch[+b.dataset.sireRow];
   c.sireIn = b.value;
-  const summary = b.closest('.batch-item').querySelector('.batch-summary');
-  summary.textContent = batchSummary(c, cowHistoryIndex().get(cowTag(c)));
-  summary.title = batchSummary(c, cowHistoryIndex().get(cowTag(c)), true);
-  summary.setAttribute('aria-label', summary.title);
+  const line = b.closest('.batch-item').querySelector('.batch-inb');
+  if (line) { line.textContent = batchInb(c); line.style.color = inbTone(c.kpn, cowChain(c)); }
   saveDraft();
 });
 $('batchList').addEventListener('click', (e) => {
@@ -1734,11 +1758,9 @@ function renderKpn({ refresh = false } = {}) {
   }
   list = list.slice(0, 30);
   const a = cowChain(kpnCow);
-  let html = `<div class="head">${head}${a[0] ? ' · 근친계수' : ' · 아비 KPN 없음(근친 계산 불가)'}</div>` + list.map((s) => {
-    const r = inbFor(s.kpn, a);
-    return `<button type="button" data-k="${esc(s.kpn)}"><span>${esc(s.kpn)}${r ? ` <small style="color:${esc(inbColor(r.v))};font-weight:700">${esc(r.v.toFixed(2))}%${r.v >= 6.25 ? ' ⚠' : ''}</small>` : ''}</span><small>${esc(s.note)}</small></button>`;
-  }).join('');
-  if (/^\d{2,4}$/.test(q) && !list.some((s) => s.kpn === 'KPN' + q)) html += `<button type="button" data-k="KPN${esc(q)}">KPN${esc(q)}<small>직접 입력</small></button>`;
+  let html = '<div class="head">' + head + ' · 송아지 근친 추정</div>';
+  html += list.map(s => inbOption(s.kpn, s.note, a)).join('');
+  if (/^\d{2,4}$/.test(q) && !list.some(s => s.kpn === 'KPN' + q)) html += inbOption('KPN' + q, '직접 입력', a);
   if (!list.length && !/^\d{2,4}$/.test(q)) html += '<div class="head">맞는 정액이 없습니다</div>';
   $('kpnList').innerHTML = html;
 }
