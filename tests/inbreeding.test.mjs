@@ -50,3 +50,16 @@ test('관계표 밖 동일 조상, 아비 미상, 수동 입력, 정액 변경',
   assert.match(c.inbLabel('X',[null,'X']), /외조부 동일.*아비 미상/);
   assert.equal(c.batchInb({}), '');
 });
+for (const [a,b,c,value,alert,tone] of [
+  [0.01,4.02,4.42,3.125,'주의','#a24d00'],
+  [0.01,8.54,7.88,6.25,'경고','var(--red)'],
+  [50.02,50,99.92,100,'경고','var(--red)'],
+  [0.01,4.02,4.41999999996,3.12499999999,'<3.125%','inherit'],
+  [0.01,8.54,7.87999999996,6.24999999999,'<6.250%','#a24d00'],
+  [1e-7,6.2499998,0,3.125,'주의','#a24d00']
+]) test('3대 합산 경계 ' + [a,b,c].join('/'), () => {
+  const api = setup({A:[a], B:[b], C:[c]}), chain = ['A','B','C'];
+  assert.equal(api.inbFor('X',chain)?.v,value);
+  assert.ok(api.inbLabel('X',chain).includes(alert));
+  assert.equal(api.inbTone('X',chain),tone);
+});
