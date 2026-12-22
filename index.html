@@ -191,9 +191,23 @@
   .frow .m { flex:1; }
   button { font-family:inherit; cursor:pointer; }
   .schedule-date { font-size:17px; margin:8px 2px 4px; font-weight:700; }
-  .schedule-nav { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  .schedule-nav { display:grid; grid-template-columns:1fr 1fr 1fr 1.2fr; gap:5px; }
   .schedule-nav > * { min-width:0; }
-  .schedule-nav button { width:100%; min-height:34px; padding:3px 4px; font-size:15px; }
+  .schedule-nav button { width:100%; min-height:36px; padding:3px 2px; font-size:14px; white-space:nowrap; }
+  .todo-badge { display:inline-block; min-width:18px; padding:0 5px; margin-left:3px; border-radius:9px; background:var(--warn); color:#fff; font-size:12px; font-weight:700; line-height:1.4; vertical-align:middle; }
+  .schedule-nav button[aria-pressed="true"] .todo-badge { background:#fff; color:var(--g); }
+  .schedule-todo-banner { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; margin:6px 0 2px; padding:8px 10px; border:1px solid #d9a066; border-radius:10px; background:var(--warnbg); color:#7d380e; font-size:14px; font-weight:700; text-align:left; }
+  .schedule-todo-drop { margin-top:8px; padding:10px 8px; text-align:center; border-style:dashed; border-color:#c8925a; background:#fdf8f3; color:#7d380e; font-size:13px; }
+  .schedule-todo-drop.over { border-color:var(--warn); background:var(--warnbg); font-weight:700; }
+  .schedule-quick-tags { margin-top:6px; gap:5px; }
+  .schedule-quick-tags .chip { min-height:32px; padding:4px 10px; font-size:13px; }
+  .schedule-todo-clear { width:100%; margin-top:8px; min-height:40px; font-size:14px; }
+  #calendarMoveBar { margin-bottom:8px; padding:8px; border-radius:10px; background:var(--g2); }
+  #calendarMoveText { margin:0 0 6px; font-size:14px; font-weight:700; color:var(--g); overflow-wrap:anywhere; }
+  .calendar-quick { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+  .calendar-quick button { min-height:38px; padding:4px; font-size:14px; }
+  #calendarMoveHalf { margin-top:6px; }
+  #calendarMoveHalf button { min-height:36px; padding:4px; font-size:14px; }
   .schedule-nav button[aria-pressed="true"], .schedule-actions button[aria-pressed="true"] { background:var(--g); color:#fff; border-color:var(--g); font-weight:700; }
   #scheduleCalendar { width:100%; max-width:560px; max-height:90dvh; margin:auto auto 0; padding:0; border:0; border-radius:16px 16px 0 0; color:var(--tx); overscroll-behavior:contain; }
   #scheduleCalendar::backdrop { background:rgba(0,0,0,.45); }
@@ -237,10 +251,11 @@
   .schedule-item { display:flex; gap:9px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:8px; padding:0 2px 0 6px; margin:1px 0; min-height:36px; }
   .schedule-text { flex:1; min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:15px; font-weight:600; color:#1d211e; line-height:1.2; }
   .schedule-item.done { background:var(--g2); }
-  .schedule-actions { display:flex; align-items:center; gap:9px; flex-shrink:0; }
-  .schedule-actions button { min-height:36px; min-width:38px; padding:2px 4px; font-size:13px; border-radius:8px; }
+  .schedule-actions { display:flex; align-items:center; gap:5px; flex-shrink:0; }
+  .schedule-actions button { min-height:36px; min-width:34px; padding:2px 5px; font-size:12.5px; border-radius:8px; white-space:nowrap; }
   .schedule-actions [data-action="done"] { width:27px; height:26px; min-width:0; min-height:0; padding:0; font-size:10px; }
-  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; width:68px; min-height:36px; padding:0; font-size:24px; cursor:grab; flex-shrink:0; align-self:stretch; }
+  .schedule-actions [data-action="assign"] { border-color:var(--g); color:var(--g); font-weight:700; }
+  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; width:46px; min-height:36px; padding:0; font-size:22px; cursor:grab; flex-shrink:0; align-self:stretch; }
   .schedule-item.dragging { opacity:.35; }
   .schedule-drop { height:8px; background:var(--g); border-radius:4px; margin:4px 0; pointer-events:none; }
   body.schedule-drag { user-select:none; -webkit-user-select:none; cursor:grabbing; }
@@ -352,6 +367,17 @@
   .collapse-inner { overflow:hidden; min-height:0; }
   dialog[open] { opacity:1; transform:translateY(0); transition:opacity 180ms ease, transform 220ms var(--ease-spring); }
   @starting-style { dialog[open] { opacity:0; transform:translateY(18px); } }
+  /* UI 2차 개선: 스티키 검색·필터 바, 은은한 카드 순차 등장, 현장 진단 팝업 */
+  .sticky-bar { position:sticky; top:var(--hdr-h, 48px); z-index:4; background:#f6f7f5; margin:0 -12px 6px; padding:6px 12px 4px; border-bottom:1px solid transparent; }
+  .sticky-bar.is-stuck { border-bottom-color:var(--line); }
+  .sticky-bar .status-farm, .sticky-bar #presumedSearch, .sticky-bar #unpaidSearchBox { margin-bottom:4px !important; }
+  body.kb .sticky-bar { position:static; margin:0 0 6px; padding:0; border-bottom-color:transparent; }
+  @keyframes staggerIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  .stagger-in { animation:staggerIn 180ms cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i, 0) * 30ms); }
+  #diagDialog { width:min(380px, 92vw); padding:16px; border:1px solid var(--g); border-radius:14px; }
+  #diagDialog::backdrop { background:rgba(0,0,0,.45); }
+  #diagDialog h2 { margin:0 0 8px; font-size:17px; color:var(--g); }
+  #diagBody { margin:0 0 12px; font-size:14px; line-height:1.6; white-space:pre-line; color:var(--tx); }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration:0.01ms !important; animation-duration:0.01ms !important; }
   }
@@ -424,13 +450,13 @@
 </section>
 
 <section id="tab-pregnant" class="hide" aria-label="임신">
-  <div class="dd status-farm" id="pregnantFarmField"></div>
+  <div class="sticky-bar"><div class="dd status-farm" id="pregnantFarmField"></div></div>
   <div class="cow-status-total" id="pregnantTotal"></div>
   <div id="pregnantFarms"></div>
 </section>
 
 <section id="tab-breed-wait" class="hide" aria-label="수정대기">
-  <div class="dd status-farm" id="breed-waitFarmField"></div>
+  <div class="sticky-bar"><div class="dd status-farm" id="breed-waitFarmField"></div></div>
   <div class="cow-status-total" id="breed-waitTotal"></div>
   <div id="breed-waitFarms"></div>
   <details class="cow-status-old hide" id="breedWaitOld">
@@ -441,9 +467,11 @@
 
 <!-- 감정대기 -->
 <section id="tab-preg" class="hide">
-  <div class="dd status-farm" id="pregFarmField"></div>
-  <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off"
-    aria-label="개체 번호 검색 (감정대기·추정임신·감정한 소)" placeholder="개체 번호 4자리 (감정한 소도 찾아 되돌림)">
+  <div class="sticky-bar">
+    <div class="dd status-farm" id="pregFarmField"></div>
+    <input id="presumedSearch" type="search" inputmode="numeric" autocomplete="off"
+      aria-label="개체 번호 검색 (감정대기·추정임신·감정한 소)" placeholder="개체 번호 4자리 (감정한 소도 찾아 되돌림)">
+  </div>
   <div id="presumedList"></div>
   <div class="cow-status-total" id="pregTotal"></div>
   <div class="cow-status-farm hide" id="pregSelected">
@@ -454,12 +482,14 @@
 </section>
 
 <section id="tab-preg-log" class="hide" aria-label="감정일지">
-  <div class="dd status-farm" id="preg-logFarmField"></div>
-  <div class="chips" id="pregLogPeriods" role="group" aria-label="감정일지 기간">
-    <button type="button" class="chip" data-days="1" aria-pressed="false">오늘</button>
-    <button type="button" class="chip on" data-days="7" aria-pressed="true">7일</button>
-    <button type="button" class="chip" data-days="30" aria-pressed="false">30일</button>
-    <button type="button" class="chip" data-days="0" aria-pressed="false">전체</button>
+  <div class="sticky-bar">
+    <div class="dd status-farm" id="preg-logFarmField"></div>
+    <div class="chips" id="pregLogPeriods" role="group" aria-label="감정일지 기간">
+      <button type="button" class="chip" data-days="1" aria-pressed="false">오늘</button>
+      <button type="button" class="chip on" data-days="7" aria-pressed="true">7일</button>
+      <button type="button" class="chip" data-days="30" aria-pressed="false">30일</button>
+      <button type="button" class="chip" data-days="0" aria-pressed="false">전체</button>
+    </div>
   </div>
   <div class="cow-status-total" id="pregLogTotal" aria-live="polite"></div>
   <div id="pregLogList"></div>
@@ -507,22 +537,24 @@
 <!-- 미수 -->
 <section id="tab-unpaid" class="hide">
   <div id="depBox"><div id="depDyn"></div><div class="dd hide" id="depFarmBox" style="margin-bottom:10px"><input id="depFarmIn" placeholder="이 입금의 농가 검색 (미수 있는 농가)" autocomplete="off"><div class="ddlist hide" id="depFarmList"></div></div></div>
-  <div class="dd" id="unpaidSearchBox" style="margin-bottom:10px">
-    <input id="unpaidSearch" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
-    <div class="ddlist hide" id="unpaidSearchList"></div>
-  </div>
-  <div id="unpaidControls">
-    <div class="seg" role="group" aria-label="미수 농가 정렬">
-      <button type="button" data-sort="oldest" class="on" aria-pressed="true">오래된 순</button>
-      <button type="button" data-sort="amount" aria-pressed="false">금액 큰 순</button>
+  <div class="sticky-bar">
+    <div class="dd" id="unpaidSearchBox" style="margin-bottom:10px">
+      <input id="unpaidSearch" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
+      <div class="ddlist hide" id="unpaidSearchList"></div>
     </div>
-    <div class="chips" role="group" aria-label="미수 금액 필터">
-      <button type="button" class="chip on" data-min="0" aria-pressed="true">전체</button>
-      <button type="button" class="chip" data-min="100000" aria-pressed="false">10만↑</button>
-      <button type="button" class="chip" data-min="300000" aria-pressed="false">30만↑</button>
-      <button type="button" class="chip" data-min="500000" aria-pressed="false">50만↑</button>
+    <div id="unpaidControls">
+      <div class="seg" role="group" aria-label="미수 농가 정렬">
+        <button type="button" data-sort="oldest" class="on" aria-pressed="true">오래된 순</button>
+        <button type="button" data-sort="amount" aria-pressed="false">금액 큰 순</button>
+      </div>
+      <div class="chips" role="group" aria-label="미수 금액 필터">
+        <button type="button" class="chip on" data-min="0" aria-pressed="true">전체</button>
+        <button type="button" class="chip" data-min="100000" aria-pressed="false">10만↑</button>
+        <button type="button" class="chip" data-min="300000" aria-pressed="false">30만↑</button>
+        <button type="button" class="chip" data-min="500000" aria-pressed="false">50만↑</button>
+      </div>
+      <p class="mut" id="unpaidSummary" aria-live="polite"></p>
     </div>
-    <p class="mut" id="unpaidSummary" aria-live="polite"></p>
   </div>
   <div id="unpaidFarms"></div>
   <div id="unpaidDetail" class="hide">
@@ -597,28 +629,40 @@
 <!-- 일정 -->
 <section id="tab-schedule" class="hide">
   <div class="schedule-nav">
-    <button class="btn2" id="scheduleToday">오늘</button>
-    <button class="btn2" id="scheduleTomorrow">내일</button>
+    <button type="button" class="btn2" id="scheduleToday">오늘</button>
+    <button type="button" class="btn2" id="scheduleTomorrow">내일</button>
     <button type="button" class="btn2" id="schedulePick" aria-haspopup="dialog" aria-controls="scheduleCalendar">날짜선택</button>
+    <button type="button" class="btn2" id="scheduleTodo" aria-pressed="false">날짜미정<span class="todo-badge hide" id="scheduleTodoBadge">0</span></button>
   </div>
   <input type="hidden" id="scheduleDate">
+  <button type="button" class="schedule-todo-banner hide" id="scheduleTodoBanner">
+    <span id="scheduleTodoBannerText"></span>
+    <span>보기 ›</span>
+  </button>
   <button class="btn2" id="scheduleToggle" type="button" aria-expanded="false">+ 일정추가</button>
   <div id="scheduleFormWrap" class="collapse-wrap" inert><div class="collapse-inner">
   <form class="card" id="scheduleForm">
-    <div class="seg" id="scheduleHalf" aria-label="오전 또는 오후">
+    <div class="seg" id="scheduleHalf" aria-label="오전, 오후 또는 날짜 미정">
       <button type="button" data-half="am" class="on" aria-pressed="true">오전</button>
       <button type="button" data-half="pm" aria-pressed="false">오후</button>
+      <button type="button" data-half="todo" aria-pressed="false">날짜미정</button>
     </div>
     <p class="mut" id="scheduleFormDate"></p>
     <label class="lbl" for="scheduleText">세부내용</label>
-    <input id="scheduleText" placeholder="농가명, 개체번호, 점심 약속 등" required autocomplete="off">
+    <input id="scheduleText" placeholder="예: 홍길동 감정, 개체번호, 방문 등" required autocomplete="off">
     <div class="chips" id="scheduleSuggestions"></div>
-    <button class="btn1" style="width:100%;margin-top:8px;padding:10px">일정 저장</button>
+    <div class="chips schedule-quick-tags" id="scheduleQuickTags" aria-label="자주 쓰는 내용 빠른 추가">
+      <button type="button" class="chip" data-tag="감정">+ 감정</button>
+      <button type="button" class="chip" data-tag="수정">+ 수정</button>
+      <button type="button" class="chip" data-tag="방문">+ 방문</button>
+      <button type="button" class="chip" data-tag="처치">+ 처치</button>
+    </div>
+    <button class="btn1" style="width:100%;margin-top:8px;padding:10px" id="scheduleSaveBtn">일정 저장</button>
   </form>
   </div></div>
   <h2 class="schedule-date" id="scheduleTitle"></h2>
   <div id="scheduleList"></div>
-  <p class="mut schedule-hint">오른쪽 ≡ 를 끌어 순서나 오전·오후를 바꾸세요.</p>
+  <p class="mut schedule-hint" id="scheduleHint">오른쪽 ≡ 를 끌어 순서·오전/오후·날짜 미정으로 옮기세요.</p>
 </section>
 </main>
 
@@ -689,6 +733,15 @@
 </dialog>
 <dialog id="scheduleCalendar" aria-labelledby="calendarMonth">
   <div class="sheet">
+    <div id="calendarMoveBar" class="hide">
+      <p id="calendarMoveText"></p>
+      <div class="calendar-quick">
+        <button type="button" class="btn2" data-qmove="today-am">오늘 오전</button>
+        <button type="button" class="btn2" data-qmove="today-pm">오늘 오후</button>
+        <button type="button" class="btn2" data-qmove="tomorrow-am">내일 오전</button>
+        <button type="button" class="btn2" data-qmove="tomorrow-pm">내일 오후</button>
+      </div>
+    </div>
     <div class="calendar-nav">
       <button type="button" class="btn2" id="calendarPrev" aria-label="이전 달">‹</button>
       <strong id="calendarMonth" aria-live="polite"></strong>
@@ -699,9 +752,18 @@
     <div class="calendar-grid" id="calendarDays"></div>
     <div id="calendarPreview" class="hide">
       <div id="calendarPreviewList" aria-live="polite"></div>
+      <div class="seg hide" id="calendarMoveHalf" aria-label="옮길 시간대">
+        <button type="button" data-mhalf="am" class="on" aria-pressed="true">오전</button>
+        <button type="button" data-mhalf="pm" aria-pressed="false">오후</button>
+      </div>
       <button type="button" class="btn1" id="calendarApply">이 날짜로 보기</button>
     </div>
   </div>
+</dialog>
+<dialog id="diagDialog" aria-labelledby="diagTitle">
+  <h2 id="diagTitle">현장 앱 상태 점검</h2>
+  <div id="diagBody"></div>
+  <button type="button" class="btn1" id="diagClose" style="width:100%">닫기</button>
 </dialog>
 
 <!-- 최근 고른 개체 창 -->
@@ -989,9 +1051,9 @@ function updateHeaderDate(date = today()) {
   const previousDay = $('headerDay').dateTime;
   if (previousDay !== date) {
     const selected = $('scheduleDate').value;
-    const move = !$('scheduleText').value && (!selected || selected === previousDay);
+    const move = scheduleMode !== 'todo' && !$('scheduleText').value && (!selected || selected === previousDay);
     if (move && scheduleDrag) finishScheduleDrag(false);
-    if (move || selected) setScheduleDate(move ? date : selected);
+    if (scheduleMode !== 'todo' && (move || selected)) setScheduleDate(move ? date : selected);
   }
   $('headerDay').dateTime = date;
   $('headerDay').textContent = `${date.replace(/-/g, '.')} ${weekday(date, 'long')}`;
@@ -1961,10 +2023,14 @@ function renderRevenue() {
   const change = stats.changePercent;
   const changeText = change === null ? '' : `지난달 같은 기간 대비 ${revenuePercent(change, 'exceptZero')}`;
   const changeColor = change > 0 ? 'revenue-up' : change < 0 ? 'revenue-down' : '';
-  const metric = (label, value, sub = '', color = '', animKey = '', animNum = null, animSuffix = '') => `<div class="revenue-metric">
+  let metricIdx = 0;
+  const metric = (label, value, sub = '', color = '', animKey = '', animNum = null, animSuffix = '') => {
+    const idx = metricIdx++;
+    return `<div class="revenue-metric${idx < 8 ? ' stagger-in' : ''}"${idx < 8 ? ` style="--i:${idx}"` : ''}>
     <span class="lbl">${label}</span><strong${animNum === null ? '' : ` data-anim-key="${animKey}" data-anim-num="${animNum}" data-anim-suffix="${animSuffix}"`}>${value}</strong>
     ${sub ? `<div class="mut"><span class="${color}">${sub}</span></div>` : ''}
   </div>`;
+  };
   const extra = (label, amount, animKey) => `<div><span class="lbl">${label}</span><strong data-anim-key="${animKey}" data-anim-num="${amount}" data-anim-suffix="원">${won(amount)}원</strong></div>`;
   $('revenuePeriod').textContent = `이번 달 · ${revenueMonthLabel(current.key)} 1일~${Number(date.slice(8))}일`;
   $('revenueSummary').innerHTML = `<div class="revenue-summary">
@@ -3166,7 +3232,7 @@ function renderConceptionList(farms, byFarm) {
   const rows = [...byFarm].map(([id, v]) => ({ farm: farms.get(id), c: conceptionStats(v.conc, false), f: performanceStats(v.perf, true), a: performanceStats(v.perf) }))
     .filter((r) => r.farm && r.a.n + r.a.W > 0)
     .sort((x, y) => fl(x.farm.name, x.farm.owner).localeCompare(fl(y.farm.name, y.farm.owner), 'ko'));
-  $('conceptionList').innerHTML = rows.map(({ farm, c, f, a }) => `<button type="button" class="conception-farm" data-id="${esc(farm.id)}">
+  $('conceptionList').innerHTML = rows.map(({ farm, c, f, a }, idx) => `<button type="button" class="conception-farm${idx < 8 ? ' stagger-in' : ''}"${idx < 8 ? ` style="--i:${idx}"` : ''} data-id="${esc(farm.id)}">
     <span class="cf-main"><span class="cf-name">${esc(fl(farm.name, farm.owner))}</span>
     <span class="cf-sub">첫 수정 재수정·공태 ${esc(f.F)} · 감정 임신 ${esc(f.P)} · 수태당 ${esc(att(c.attempts))}${f.U ? ` · 감정 기록 없음 ${esc(f.U)}` : ''}</span></span>
     <span class="cf-rate"><b>${esc(pctText(f.high))}</b><small>첫 수정 재발정 없음 ${esc(f.n - f.F)}/${esc(f.n)}</small></span></button>`).join('')
@@ -3635,51 +3701,170 @@ function validate() {
 }
 
 // ---------- 일정 (시트 전송 없이 휴대폰에 저장) ----------
-let scheduleHalf = 'am', scheduleDrag = null;
+const SCHEDULE_TODO = '';
+let scheduleMode = 'date', scheduleHalf = 'am', scheduleDrag = null;
+let calendarMoveId = null, calendarMoveHalf = 'am';
 const schedules = () => LS.get('schedule', []);
-const scheduleSorted = (all, date, half) => all.filter((r) => r.date === date && r.half === half).sort((a, b) => a.order - b.order || String(a.created).localeCompare(String(b.created)));
+const isTodoSchedule = (r) => !r?.date || r.half === 'todo';
+const scheduleSorted = (all, date, half) => {
+  if (half === 'todo' || !date) {
+    return all.filter((r) => isTodoSchedule(r)).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.order ?? 0) - (b.order ?? 0) || String(a.created || '').localeCompare(String(b.created || '')));
+  }
+  return all.filter((r) => r.date === date && r.half === half).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.created || '').localeCompare(String(b.created || '')));
+};
+const todoCounts = (all) => {
+  const todos = all.filter((r) => isTodoSchedule(r));
+  const open = todos.filter((r) => !r.done).length;
+  return { total: todos.length, open, done: todos.length - open };
+};
+function moveScheduleItem(all, id, targetDate, targetHalf, beforeId = null) {
+  const r = all.find((x) => x.id === id);
+  if (!r) return null;
+  const oldDate = isTodoSchedule(r) ? SCHEDULE_TODO : r.date;
+  const oldHalf = isTodoSchedule(r) ? 'todo' : r.half;
+  const toTodo = targetHalf === 'todo' || !targetDate;
+  const nextDate = toTodo ? SCHEDULE_TODO : targetDate;
+  const nextHalf = toTodo ? 'todo' : (targetHalf === 'pm' ? 'pm' : 'am');
+  const rows = scheduleSorted(all, nextDate, nextHalf).filter((x) => x.id !== r.id);
+  const at = beforeId ? rows.findIndex((x) => x.id === beforeId) : -1;
+  rows.splice(at < 0 ? rows.length : at, 0, r);
+  r.date = nextDate;
+  r.half = nextHalf;
+  rows.forEach((x, i) => { x.order = i; });
+  if (oldDate !== nextDate || oldHalf !== nextHalf) {
+    scheduleSorted(all, oldDate, oldHalf).forEach((x, i) => { x.order = i; });
+  }
+  return r;
+}
+function clearDoneTodos(all) {
+  let removed = 0;
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (isTodoSchedule(all[i]) && all[i].done) { all.splice(i, 1); removed++; }
+  }
+  return removed;
+}
 function tomorrow() {
   const d = new Date(); d.setDate(d.getDate() + 1); return localDay(d);
 }
+function updateScheduleFormHint() {
+  const date = $('scheduleDate').value || today();
+  if (scheduleHalf === 'todo') {
+    $('scheduleFormDate').textContent = '날짜 미정 할 일에 추가 (나중에 날짜 지정 가능)';
+    $('scheduleSaveBtn').textContent = '할 일 저장';
+  } else {
+    const day = weekday(date, 'long');
+    $('scheduleFormDate').textContent = `${monthDay(date)}(${day[0]}) ${scheduleHalf === 'pm' ? '오후' : '오전'}에 추가`;
+    $('scheduleSaveBtn').textContent = '일정 저장';
+  }
+}
 function setScheduleHalf(half) {
-  scheduleHalf = half === 'pm' ? 'pm' : 'am';
+  scheduleHalf = half === 'pm' ? 'pm' : half === 'todo' ? 'todo' : 'am';
   for (const b of $('scheduleHalf').children) { b.classList.toggle('on', b.dataset.half === scheduleHalf); b.setAttribute('aria-pressed', String(b.dataset.half === scheduleHalf)); }
+  updateScheduleFormHint();
 }
 function selectScheduleDate(date) {
   if (!date) return;
-  const prev = $('scheduleDate').value;
+  const prevMode = scheduleMode, prev = $('scheduleDate').value;
+  scheduleMode = 'date';
+  if (scheduleHalf === 'todo') setScheduleHalf('am');
   renderSchedule(date); saveDraft();
-  if (prev && prev !== date && !prefersReducedMotion()) {
-    const dir = date > prev ? 1 : -1;
+  if ((prevMode === 'todo' || (prev && prev !== date)) && !prefersReducedMotion()) {
+    const dir = prevMode === 'todo' ? -1 : date > prev ? 1 : -1;
     $('scheduleList').animate([{ transform: `translateX(${dir * 14}px)`, opacity: 0.45 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
   }
 }
+function selectScheduleTodo() {
+  const prevMode = scheduleMode;
+  scheduleMode = 'todo';
+  setScheduleHalf('todo');
+  renderSchedule(); saveDraft();
+  if (prevMode !== 'todo' && !prefersReducedMotion()) {
+    $('scheduleList').animate([{ transform: 'translateX(14px)', opacity: 0.45 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }
+}
 function setScheduleDate(date) {
-  $('scheduleDate').value = date;
-  $('scheduleToday').setAttribute('aria-pressed', String(date === today()));
-  $('scheduleTomorrow').setAttribute('aria-pressed', String(date === tomorrow()));
-  const day = weekday(date, 'long');
-  $('scheduleTitle').textContent = `${date} ${day}`;
-  $('scheduleFormDate').textContent = `${monthDay(date)}(${day[0]})에 추가`;
+  if (date) $('scheduleDate').value = date;
+  const curDate = $('scheduleDate').value || today();
+  const isTodo = scheduleMode === 'todo';
+  $('scheduleToday').setAttribute('aria-pressed', String(!isTodo && curDate === today()));
+  $('scheduleTomorrow').setAttribute('aria-pressed', String(!isTodo && curDate === tomorrow()));
+  $('scheduleTodo').setAttribute('aria-pressed', String(isTodo));
+  if (!isTodo) {
+    const day = weekday(curDate, 'long');
+    $('scheduleTitle').textContent = `${curDate} ${day}`;
+  }
+  updateScheduleFormHint();
 }
 function renderSchedule(date = $('scheduleDate').value || today()) {
-  setScheduleDate(date);
+  if (date) $('scheduleDate').value = date;
+  const curDate = $('scheduleDate').value || today();
   const all = schedules();
+  const tc = todoCounts(all);
+  const badge = $('scheduleTodoBadge');
+  badge.textContent = String(tc.open);
+  badge.classList.toggle('hide', tc.open === 0);
+  setScheduleDate(curDate);
+  const banner = $('scheduleTodoBanner');
+  if (scheduleMode === 'todo') {
+    banner.classList.add('hide');
+    $('scheduleTitle').textContent = `날짜 미정 할 일 (${tc.open}건 남음 · 전체 ${tc.total}건)`;
+    const rows = scheduleSorted(all, SCHEDULE_TODO, 'todo');
+    const itemsHtml = rows.map((r) => `<div class="schedule-item${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
+      <div class="schedule-text" title="${esc(r.text)}">${esc(r.text)}</div><div class="schedule-actions">
+        <button class="chip" data-action="done" aria-pressed="${!!r.done}">완료</button>
+        <button class="chip" data-action="assign">날짜</button>
+        <button class="chip" data-action="input">입력</button><button class="x" data-action="delete">삭제</button>
+      </div><button type="button" class="chip schedule-handle" aria-label="할 일 순서 이동" title="끌어서 이동">≡</button></div>`).join('');
+    $('scheduleList').innerHTML = `<div class="schedule-zone" data-half="todo">${itemsHtml || '<div class="mut" style="padding:14px 8px;font-size:14px;text-align:center">날짜가 미정인 할 일이 없습니다.<br>위 [+ 일정추가]에서 농가 감정 등 할 일을 적어 두세요.</div>'}</div>`
+      + (tc.done ? `<button type="button" class="btn2 schedule-todo-clear" data-action="clear-done">완료된 할 일 ${esc(tc.done)}건 비우기</button>` : '');
+    $('scheduleHint').textContent = '날짜가 정해지면 [날짜]를 눌러 오늘·내일·달력으로 바로 옮기세요.';
+    return;
+  }
+  banner.classList.toggle('hide', tc.open === 0);
+  if (tc.open > 0) $('scheduleTodoBannerText').textContent = `날짜 미정 할 일 ${tc.open}건이 남아 있습니다`;
   $('scheduleList').innerHTML = ['am', 'pm'].map((half) => {
-    const rows = scheduleSorted(all, date, half);
+    const rows = scheduleSorted(all, curDate, half);
     return `<h3 class="schedule-sec">${half === 'am' ? '오전' : '오후'} ${esc(rows.length)}건</h3><div class="schedule-zone" data-half="${half}">${rows.map((r) => `<div class="schedule-item${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
       <div class="schedule-text" title="${esc(r.text)}">${esc(r.text)}</div><div class="schedule-actions">
         <button class="chip" data-action="done" aria-pressed="${!!r.done}">완료</button>
         <button class="chip" data-action="input">입력</button><button class="x" data-action="delete">삭제</button>
       </div><button type="button" class="chip schedule-handle" aria-label="일정 순서 이동" title="끌어서 이동">≡</button></div>`).join('') || '<div class="mut" style="padding:8px 6px;font-size:13px">여기에 끌어 놓기</div>'}</div>`;
-  }).join('');
+  }).join('')
+    + `<div class="schedule-zone schedule-todo-drop" data-half="todo">여기로 끌어 놓으면 날짜 미정 할 일로 미룹니다</div>`;
+  $('scheduleHint').textContent = '오른쪽 ≡ 를 끌어 순서·오전/오후·날짜 미정으로 옮기세요.';
 }
 let calendarMonth, calendarDay;
+function setCalendarMoveHalf(half) {
+  calendarMoveHalf = half === 'pm' ? 'pm' : 'am';
+  for (const b of $('calendarMoveHalf').children) {
+    const on = b.dataset.mhalf === calendarMoveHalf;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  }
+}
+function openScheduleCalendar(moveId = null) {
+  calendarMoveId = moveId;
+  const moveItem = moveId ? schedules().find((x) => x.id === moveId) : null;
+  if (moveId && !moveItem) { calendarMoveId = null; return; }
+  $('calendarMoveBar').classList.toggle('hide', !moveItem);
+  $('calendarMoveHalf').classList.toggle('hide', !moveItem);
+  if (moveItem) {
+    $('calendarMoveText').textContent = `날짜 정하기: ${moveItem.text}`;
+    setCalendarMoveHalf('am');
+    $('calendarApply').textContent = '이 날짜로 옮기기';
+  } else {
+    $('calendarApply').textContent = '이 날짜로 보기';
+  }
+  calendarMonth = new Date(($('scheduleDate').value || today()) + 'T12:00:00');
+  calendarMonth.setDate(1);
+  renderScheduleCalendar();
+  $('scheduleCalendar').showModal();
+}
 function renderScheduleCalendar() {
   const date = new Date(calendarMonth), end = new Date(calendarMonth), now = today();
   end.setMonth(end.getMonth() + 1, 0);
   const byDate = new Map();
   for (const r of schedules()) {
+    if (isTodoSchedule(r)) continue;
     if (!byDate.has(r.date)) byDate.set(r.date, []);
     byDate.get(r.date).push(r);
   }
@@ -3709,16 +3894,39 @@ function previewScheduleDay(button) {
     + (rows.length > 6 ? `<p class="mut">외 ${esc(rows.length - 6)}건</p>` : '');
   $('calendarPreview').classList.remove('hide');
 }
+function commitMoveToDate(targetDate, targetHalf) {
+  if (!calendarMoveId || !targetDate) return;
+  const all = schedules();
+  const moved = moveScheduleItem(all, calendarMoveId, targetDate, targetHalf);
+  if (!moved) { toast('이미 삭제된 항목입니다'); $('scheduleCalendar').close(); renderSchedule(); return; }
+  if (!LS.set('schedule', all)) return toast('저장 안 됨');
+  calendarMoveId = null;
+  $('scheduleCalendar').close();
+  renderSchedule(); saveDraft();
+  toast(`${monthDay(targetDate)} ${targetHalf === 'pm' ? '오후' : '오전'}으로 옮겼습니다`);
+}
 function applyCalendarDay() {
   if (!calendarDay) return;
+  if (calendarMoveId) { commitMoveToDate(calendarDay, calendarMoveHalf); return; }
   selectScheduleDate(calendarDay);
   $('scheduleCalendar').close();
 }
-$('schedulePick').onclick = () => {
-  calendarMonth = new Date(($('scheduleDate').value || today()) + 'T12:00:00');
-  calendarMonth.setDate(1);
-  renderScheduleCalendar();
-  $('scheduleCalendar').showModal();
+$('schedulePick').onclick = () => openScheduleCalendar(null);
+$('scheduleTodo').onclick = () => selectScheduleTodo();
+$('scheduleTodoBanner').onclick = () => selectScheduleTodo();
+$('calendarMoveHalf').onclick = (e) => { const b = e.target.closest('[data-mhalf]'); if (b) setCalendarMoveHalf(b.dataset.mhalf); };
+$('calendarMoveBar').onclick = (e) => {
+  const b = e.target.closest('[data-qmove]');
+  if (!b) return;
+  const [when, half] = b.dataset.qmove.split('-');
+  commitMoveToDate(when === 'tomorrow' ? tomorrow() : today(), half);
+};
+$('scheduleQuickTags').onclick = (e) => {
+  const b = e.target.closest('[data-tag]');
+  if (!b) return;
+  const inp = $('scheduleText'), cur = inp.value.trimEnd();
+  inp.value = cur ? `${cur} ${b.dataset.tag}` : b.dataset.tag;
+  inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); saveDraft();
 };
 for (const [id, step] of [['calendarPrev', -1], ['calendarNext', 1]]) {
   $(id).onclick = () => {
@@ -3733,14 +3941,20 @@ $('calendarDays').onclick = (e) => {
   else previewScheduleDay(b);
 };
 $('calendarApply').onclick = applyCalendarDay;
-$('calendarClose').onclick = () => $('scheduleCalendar').close();
-$('scheduleCalendar').onclick = (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); };
+$('calendarClose').onclick = () => { calendarMoveId = null; $('scheduleCalendar').close(); };
+$('scheduleCalendar').onclick = (e) => { if (e.target === e.currentTarget) { calendarMoveId = null; e.currentTarget.close(); } };
+$('scheduleCalendar').addEventListener('close', () => { calendarMoveId = null; });
 function setScheduleForm(open, focus = true) {
   const wrap = $('scheduleFormWrap');
   wrap.classList.toggle('is-open', open); wrap.inert = !open;
   $('scheduleToggle').setAttribute('aria-expanded', String(open));
-  $('scheduleToggle').textContent = open ? '− 접기' : '+ 일정추가';
-  if (open) { renderScheduleSuggestions(); if (focus) $('scheduleText').focus({ preventScroll: true }); }
+  $('scheduleToggle').textContent = open ? '− 접기' : (scheduleMode === 'todo' ? '+ 할 일 추가' : '+ 일정추가');
+  if (open) {
+    if (scheduleMode === 'todo') setScheduleHalf('todo');
+    else if (scheduleHalf === 'todo') setScheduleHalf('am');
+    renderScheduleSuggestions();
+    if (focus) $('scheduleText').focus({ preventScroll: true });
+  }
 }
 function renderScheduleSuggestions() {
   const q = $('scheduleText').value.trimStart().split(/\s+/)[0];
@@ -3762,11 +3976,16 @@ $('scheduleHalf').onclick = (e) => { const b = e.target.closest('[data-half]'); 
 $('scheduleText').addEventListener('input', () => { renderScheduleSuggestions(); saveDraft(); });
 $('scheduleForm').onsubmit = (e) => {
   e.preventDefault();
-  const text = $('scheduleText').value.trim(), date = $('scheduleDate').value;
-  if (!text || !date) return;
+  const text = $('scheduleText').value.trim();
+  const toTodo = scheduleHalf === 'todo';
+  const date = toTodo ? SCHEDULE_TODO : ($('scheduleDate').value || today());
+  if (!text || (!toTodo && !date)) return;
   const all = schedules(), rows = scheduleSorted(all, date, scheduleHalf);
-  all.push({ id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`, date, half: scheduleHalf, text, done: false, order: rows.length ? Math.max(...rows.map((r) => r.order)) + 1 : 0, created: new Date().toISOString() });
-  if (!LS.set('schedule', all)) return toast('저장 안 됨'); $('scheduleText').value = ''; selectScheduleDate(date); setScheduleForm(false); toast('일정을 저장했습니다');
+  all.push({ id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`, date, half: scheduleHalf, text, done: false, order: rows.length ? Math.max(...rows.map((r) => r.order ?? 0)) + 1 : 0, created: new Date().toISOString() });
+  if (!LS.set('schedule', all)) return toast('저장 안 됨');
+  $('scheduleText').value = '';
+  if (toTodo) { scheduleMode = 'todo'; renderSchedule(); saveDraft(); setScheduleForm(false); toast('날짜 미정 할 일에 저장했습니다'); }
+  else { selectScheduleDate(date); setScheduleForm(false); toast('일정을 저장했습니다'); }
 };
 // 일정 글자를 누르면 그 자리에서 고침 (Enter·다른 곳 누름=저장, Esc=취소, 빈 글자는 저장 안 함)
 function editScheduleText(box) {
@@ -3798,12 +4017,23 @@ function editScheduleText(box) {
 }
 $('scheduleList').onclick = (e) => {
   if (document.querySelector('.schedule-edit') && !e.target.closest('.schedule-edit')) return; // 편집 저장이 실패해 편집 중이면 완료·삭제 등 다른 동작은 중단 (편집문 유지)
+  const clearBtn = e.target.closest('[data-action="clear-done"]');
+  if (clearBtn && !scheduleDrag) {
+    const all = schedules();
+    const n = todoCounts(all).done;
+    if (!n || !confirm(`완료된 날짜 미정 할 일 ${n}건을 모두 지울까요?`)) return;
+    clearDoneTodos(all);
+    if (!LS.set('schedule', all)) return toast('저장 안 됨');
+    renderSchedule(); saveDraft(); toast(`완료된 할 일 ${n}건을 비웠습니다`);
+    return;
+  }
   const textBox = e.target.closest('.schedule-text');
   if (textBox && !scheduleDrag) return editScheduleText(textBox);
   const b = e.target.closest('[data-action]'), row = b && b.closest('[data-id]');
   if (!row || scheduleDrag) return;
   const all = schedules(), r = all.find((x) => x.id === row.dataset.id);
   if (!r) return;
+  if (b.dataset.action === 'assign') { openScheduleCalendar(r.id); return; }
   if (b.dataset.action === 'input') {
     const f = FARMS.find((x) => x.name === r.text.trim().split(/\s+/)[0]);
     if (f && !pickFarm(f)) return;
@@ -3860,19 +4090,19 @@ function finishScheduleDrag(commit) {
   d.row.classList.remove('dragging'); d.marker.remove(); document.body.classList.remove('schedule-drag');
   document.querySelectorAll('.schedule-zone.over').forEach((z) => z.classList.remove('over'));
   if (d.handle.hasPointerCapture(d.pointer)) d.handle.releasePointerCapture(d.pointer);
+  let movedToTodo = false;
   if (commit && d.zone) {
-    const all = schedules(), r = all.find((x) => x.id === d.row.dataset.id);
+    const all = schedules(), targetHalf = d.zone.dataset.half;
+    const targetDate = targetHalf === 'todo' ? SCHEDULE_TODO : ($('scheduleDate').value || today());
+    const wasDate = scheduleMode !== 'todo';
+    const r = moveScheduleItem(all, d.row.dataset.id, targetDate, targetHalf, d.before);
     if (r) {
-      const oldHalf = r.half, half = d.zone.dataset.half;
-      const rows = scheduleSorted(all, r.date, half).filter((x) => x.id !== r.id);
-      const at = rows.findIndex((x) => x.id === d.before);
-      rows.splice(at < 0 ? rows.length : at, 0, r); r.half = half;
-      rows.forEach((x, i) => { x.order = i; });
-      if (oldHalf !== half) scheduleSorted(all, r.date, oldHalf).forEach((x, i) => { x.order = i; });
+      movedToTodo = wasDate && targetHalf === 'todo';
       if (!LS.set('schedule', all)) toast('저장 안 됨');
     }
   }
   renderSchedule(); saveDraft();
+  if (movedToTodo) toast('날짜 미정 할 일로 옮겼습니다');
 }
 $('scheduleList').addEventListener('pointerdown', (e) => {
   const handle = e.target.closest('.schedule-handle');
@@ -3916,7 +4146,7 @@ function saveDraft() {
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
     tab: curTab, sharedFarm: pregFarm, pregFarm, pregnantFarm: cowStatusFarms.pregnant, breedWaitFarm: cowStatusFarms['breed-wait'], unpaidFarm,
     listDate: $('listDate').value, scrollY: Math.round(window.scrollY),
-    tabScroll, scheduleDate: $('scheduleDate').value, scheduleHalf, scheduleText: $('scheduleText').value,
+    tabScroll, scheduleMode, scheduleDate: $('scheduleDate').value, scheduleHalf, scheduleText: $('scheduleText').value,
   });
 }
 function restoreDraftFarm(d, f) {
@@ -3993,6 +4223,7 @@ function restoreDraft() {
     }
     if (d.unpaidFarm) unpaidFarm = d.unpaidFarm;
     if (d.tabScroll) Object.assign(tabScroll, d.tabScroll);
+    scheduleMode = d.scheduleMode === 'todo' ? 'todo' : 'date';
     $('scheduleText').value = d.scheduleText || ''; setScheduleHalf(d.scheduleHalf); setScheduleForm(!!d.scheduleText, false);
     if (d.tab !== 'input' && setActiveTab(d.tab)) renderTab(d.tab);
     if (d.scrollY) setTimeout(() => scrollTo(0, d.scrollY), 60);
@@ -4999,6 +5230,46 @@ document.addEventListener('keydown', (e) => {
 });
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => (t.style.display = 'none'), 2500); }
+
+// 헤더 높이를 CSS 변수(--hdr-h)에 반영해 스티키 검색·필터 바가 헤더 바로 아래에 붙게 유지
+function syncHeaderHeight() {
+  const h = document.querySelector('header')?.getBoundingClientRect().height;
+  if (h) document.documentElement.style.setProperty('--hdr-h', `${Math.round(h)}px`);
+}
+addEventListener('resize', syncHeaderHeight);
+syncHeaderHeight();
+
+// 실용 이스터에그: 상단 제목을 0.7초 길게 누르면 현장 앱 상태 점검 창 표시
+{
+  let diagTimer = null;
+  const openDiag = async () => {
+    const all = allRecs();
+    const unsynced = all.filter((r) => r && !r.synced).length;
+    const tc = todoCounts(schedules());
+    let cacheNames = '미확인';
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        cacheNames = keys.length ? keys.join(', ') : '없음';
+      }
+    } catch {}
+    $('diagBody').textContent = [
+      `• 캐시 버전: ${cacheNames}`,
+      `• 저장된 수정 기록: ${all.length.toLocaleString()}건 (미동기화 ${unsynced}건)`,
+      `• 날짜 미정 할 일: ${tc.open}건 남음 (전체 ${tc.total}건)`,
+      `• 네트워크: ${navigator.onLine ? '온라인' : '오프라인'} (${$('net').textContent})`,
+      `• 저장소 상태: ${brokenKeys.size ? `주의 (${[...brokenKeys].join(', ')})` : '정상'}`,
+    ].join('\n');
+    $('diagDialog').showModal();
+  };
+  const cancelDiag = () => { clearTimeout(diagTimer); diagTimer = null; };
+  $('headerTitle').addEventListener('pointerdown', () => { cancelDiag(); diagTimer = setTimeout(openDiag, 700); });
+  $('headerTitle').addEventListener('pointerup', cancelDiag);
+  $('headerTitle').addEventListener('pointercancel', cancelDiag);
+  $('headerTitle').addEventListener('pointerleave', cancelDiag);
+  $('diagClose').onclick = () => $('diagDialog').close();
+  $('diagDialog').onclick = (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); };
+}
 
 let saveNoticeTimer;
 function showSaveNotice(count, text = '') {
