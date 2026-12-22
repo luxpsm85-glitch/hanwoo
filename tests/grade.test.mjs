@@ -148,3 +148,58 @@ test('앱 판정값이 0%여도 한우AI 값에 우선한다', () => {
   const extPreg = Object.fromEntries(records.map((_, i) => [i, externalService(i, '2026-10-20')]));
   assert.match(makeApp({ records, extPreg }).rateBadgeHtml(estimateFarm), /low">⚠수태 낮음 0%/);
 });
+
+test('이틀 간격으로 이어진 수정은 다른 수정사 기록까지 같은 발정 1건으로 센다', () => {
+  const separate = Array.from({ length: 8 }, (_, i) => ownService(i));
+  const records = [...separate, ownService(20, '2026-04-05'), ownService(20, '2026-04-01')];
+  const extPreg = { x: externalService(20, '2026-04-03') };
+  assert.equal(makeApp({ records, extPreg }).farmAppEstimatedRates().has(estimateFarm.id), false);
+  assert.equal(makeApp({ records }).farmAppEstimatedRates().get(estimateFarm.id), 90);
+});
+
+test('24개월 경계에 걸친 발정은 묶음의 마지막 날과 우리 수정 기록을 기준으로 센다', () => {
+  const records = [...Array.from({ length: 9 }, (_, i) => ownService(i)), ownService(20, '2024-12-19')];
+  const rate = (svc) => makeApp({ records, extPreg: { x: externalService(20, svc) } })
+    .farmAppEstimatedRates().get(estimateFarm.id);
+  assert.equal(rate('2024-12-21'), 100);
+  assert.equal(rate('2024-12-20'), undefined);
+});
+
+test('80일은 발정의 마지막 수정일부터 세고 다음 발정의 첫 수정일과 비교한다', () => {
+  const records = [...Array.from({ length: 9 }, (_, i) => ownService(i)), ownService(20, '2026-10-01'), ownService(20, '2026-10-02')];
+  const rate = (svc) => makeApp({ records, extPreg: { x: externalService(20, svc) }, day: '2026-12-22' })
+    .farmAppEstimatedRates().get(estimateFarm.id);
+  assert.equal(rate('2026-12-21'), 90); // 마지막 수정 뒤 80일
+  assert.equal(rate('2026-12-22'), 100); // 마지막 수정 뒤 81일
+});
+
+test('이틀 간격이어도 중간에 분만하면 다른 산차로 센다', () => {
+  const records = [...Array.from({ length: 8 }, (_, i) => ownService(i)), ownService(20, '2026-04-01'), ownService(20, '2026-04-03')];
+  const app = makeApp({ records, calvings: { [tag(20)]: '2026-04-02' } });
+  assert.equal(app.farmAppEstimatedRates().get(estimateFarm.id), 100);
+});
+
+test('마지막 수정 뒤 250~320일 분만이면 80일 안 다른 수정 기록이 있어도 성공으로 센다', () => {
+  const records = [...Array.from({ length: 9 }, (_, i) => ownService(i)), ownService(20, '2026-04-01'), ownService(20, '2026-04-03')];
+  const extPreg = { x: externalService(20, '2026-06-20') };
+  for (const [calving, expected] of [['2026-12-07', 90], ['2026-12-08', 90], ['2026-12-09', 100], ['2027-02-17', 100], ['2027-02-18', 90]]) {
+    const app = makeApp({ records, extPreg, calvings: { [tag(20)]: calving }, day: '2027-03-01' });
+    assert.equal(app.farmAppEstimatedRates().get(estimateFarm.id), expected, calving);
+  }
+});
+
+test('분만일에 맞는 발정이 여럿이면 가장 최근 발정만 분만 성공으로 센다', () => {
+  const records = [...Array.from({ length: 8 }, (_, i) => ownService(i)), ownService(20, '2026-04-01'), ownService(20, '2026-05-01')];
+  const calvings = { [tag(20)]: '2027-01-20' };
+  const extPreg = { x: externalService(20, '2026-06-15') }; // 두 번째 우리 수정 뒤 80일 이내지만 분만과는 250일 미만
+  const rate = (day) => makeApp({ records, extPreg, calvings, day }).farmAppEstimatedRates().get(estimateFarm.id);
+  assert.equal(rate('2027-01-19'), 80); // 아직 미래의 분만은 반영하지 않는다.
+  assert.equal(rate('2027-01-20'), 90);
+});
+
+test('21일 뒤 다른 수정사의 발정에 맞는 분만은 앞선 우리 발정에 귀속하지 않는다', () => {
+  const records = [...Array.from({ length: 9 }, (_, i) => ownService(i)), ownService(20, '2026-04-01')];
+  const extPreg = { x: externalService(20, '2026-04-22') };
+  const app = makeApp({ records, extPreg, calvings: { [tag(20)]: '2027-01-20' }, day: '2027-02-01' });
+  assert.equal(app.farmAppEstimatedRates().get(estimateFarm.id), 90);
+});

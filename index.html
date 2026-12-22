@@ -402,6 +402,7 @@
       <button type="button" data-tab="unpaid">미수</button>
       <button type="button" data-tab="preg-log">감정일지</button>
       <button type="button" data-tab="conception">성과지표</button>
+      <button type="button" data-tab="absence">부재 기간</button>
       <button type="button" data-tab="settings">설정</button>
     </div>
   </div>
@@ -570,6 +571,22 @@
     <div class="card" id="unpaidHead"></div>
     <div id="unpaidList"></div>
   </div>
+</section>
+
+<!-- 부재 기간 -->
+<section id="tab-absence" class="hide">
+  <form class="card" id="absenceForm" novalidate>
+    <p class="mut" id="absenceRule" style="margin-top:0"></p>
+    <div class="row">
+      <div style="min-width:0"><label class="lbl" for="absenceFrom">시작일</label><input type="date" id="absenceFrom" required></div>
+      <div style="min-width:0"><label class="lbl" for="absenceTo">끝일</label><input type="date" id="absenceTo" required></div>
+    </div>
+    <label class="lbl" style="margin-top:8px" for="absenceWhy">사유 (선택)</label>
+    <input id="absenceWhy">
+    <p class="mut" id="absenceError" role="alert"></p>
+    <button type="submit" class="btn1">추가</button>
+  </form>
+  <div id="absenceList" aria-label="저장한 부재 기간"></div>
 </section>
 
 <!-- 설정 -->
@@ -807,7 +824,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v47'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence'], APP_VER = 'insem-v48'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -828,6 +845,7 @@ const LS = {
     // 기록·일정은 반드시 목록(배열). 모양이 틀리면 깨진 자료와 똑같이 보관·보호
     if ((k === 'records' || k === 'schedule') && v !== null && !Array.isArray(v)) return LS.broken(k, raw, d);
     if (k === 'calvings' && v !== null && (typeof v !== 'object' || Array.isArray(v))) return LS.broken(k, raw, d);
+    if (k === 'absence' && v !== null) return normalizeAbsence(v) ?? LS.broken(k, raw, d);
     return v ?? d;
   },
   broken: (k, raw, d) => {
@@ -844,8 +862,8 @@ const LS = {
     return d;
   },
   set: (k, v) => {
-    if (k === 'records' || k === 'schedule' || k === 'calvings') {
-      LS.get(k, k === 'calvings' ? {} : []);
+    if (k === 'records' || k === 'schedule' || k === 'calvings' || k === 'absence') {
+      LS.get(k, null);
       if (brokenKeys.has(k)) { storageWarn(`저장 자료 '${k}' 보호 중: 저장 안 됨`); return false; }
     }
     try { localStorage.setItem(k, JSON.stringify(v)); if (BK_KEYS.includes(k)) backupSoon(); return true; }
@@ -1021,6 +1039,7 @@ function recordsChanged({ keepDraft = false } = {}) {
 }
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
+  if ((e.key === 'absence' || e.key === null) && curTab === 'absence') renderAbsence();
   if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'settings' && !document.hidden) renderRevenue();
   if (e.key === 'calvings' || e.key === 'farmTier') invalidateCowHistory();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
@@ -1426,25 +1445,38 @@ function groupCowRecords(all, keyOf = (r) => r.tag) {
   }
   return index;
 }
-// 앱 수정 이력의 다음 수정일을 비교한다. 다른 수정사의 알려진 수정일도 재수정 판정에 쓴다.
+// 다른 수정사의 알려진 수정일도 발정 묶기와 재수정 판정에 쓴다.
 function estimateAppFarmRates(ownRows, external, calvings, day) {
   const start = new Date(day), month = start.getUTCMonth();
   start.setUTCFullYear(start.getUTCFullYear() - 2);
   if (start.getUTCMonth() !== month) start.setUTCDate(0); // 2월 29일이면 평년의 2월 말
   const from = start.toISOString().slice(0, 10), through = shiftDay(day, -80);
   const rows = [...ownRows, ...external.filter((e) => validExt(e) && e.svc).map((e) => ({ tag: e.tag, date: e.svc }))]
-    .filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date) && r.date >= from && r.date <= day);
+    .filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date) && r.date <= day);
   const counts = new Map();
   for (const [tag, history] of groupCowRecords(rows)) {
     const calving = calvingOf(tag, calvings);
-    let currentDate, nextDate;
-    for (const { date, farmId } of history.rows.sort((a, b) => compareCowRecords(b, a))) {
-      if (date !== currentDate) { nextDate = currentDate; currentDate = date; }
-      if (farmId == null || date > through) continue;
+    const services = [];
+    let service;
+    for (const { date, farmId } of history.rows.sort(compareCowRecords)) {
+      if (!service || dayGap(date, service.end) > 2 || crossesCalving(service.end, date, calving)) {
+        service = { date, end: date, farmId };
+        services.push(service);
+      }
+      service.end = date;
+      if (farmId != null) service.farmId = farmId; // 같은 발정은 마지막 우리 수정 농가로 셈
+    }
+    let matchedCalving = false;
+    for (let i = services.length - 1; i >= 0; i--) {
+      const { end, farmId } = services[i], next = services[i + 1];
+      const daysToCalving = calving && calving <= day ? dayGap(calving, end) : 0;
+      const confirmed = !matchedCalving && daysToCalving >= 250 && daysToCalving <= 320;
+      if (confirmed) matchedCalving = true; // 다른 수정사 발정도 분만을 연결한 뒤 집계 대상에서 제외
+      if (farmId == null || end < from || end > through) continue;
       if (!counts.has(farmId)) counts.set(farmId, { total: 0, successes: 0 });
       const count = counts.get(farmId);
       count.total++;
-      if (!nextDate || dayGap(nextDate, date) > 80 || crossesCalving(date, nextDate, calving)) count.successes++;
+      if (confirmed || !next || dayGap(next.date, end) > 80 || crossesCalving(end, next.date, calving)) count.successes++;
     }
   }
   return new Map([...counts].filter(([, count]) => count.total >= 10)
@@ -4793,6 +4825,53 @@ const validDay = (t) => {
   const time = Date.parse(t + 'T00:00:00Z');
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === t;
 };
+const DEFAULT_ABSENCE_AFTER_DAYS = 3;
+function normalizeAbsence(value) {
+  if (!Array.isArray(value?.periods)) return null;
+  const afterDays = value.afterDays ?? DEFAULT_ABSENCE_AFTER_DAYS;
+  if (!Number.isSafeInteger(afterDays) || afterDays < 0) return null;
+  if (!value.periods.every((p) => validDay(p?.from) && validDay(p.to) && p.from <= p.to && typeof p.why === 'string')) return null;
+  const periods = value.periods.map(({ from, to, why }) => ({ from, to, why }));
+  periods.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  return { afterDays, periods };
+}
+function renderAbsence() {
+  const { afterDays = DEFAULT_ABSENCE_AFTER_DAYS, periods = [] } = LS.get('absence', null) ?? {};
+  const extra = afterDays > 0 ? `과 끝일 뒤 ${afterDays}일` : '';
+  $('absenceRule').textContent = `부재 기간${extra} 동안의 다른 수정사 기록은 농가 등급을 낼 때 ‘대신 수정’으로 따로 셉니다.`;
+  $('absenceList').innerHTML = periods.map((p) => `<div class="card row">
+    <div style="min-width:0;overflow-wrap:anywhere"><strong>${esc(p.from)} ~ ${esc(p.to)}</strong>${p.why ? `<div class="mut">${esc(p.why)}</div>` : ''}</div>
+    <button type="button" class="x" style="flex:none;align-self:center;min-height:44px" data-absence-delete="${esc(JSON.stringify(p))}" aria-label="${esc(`${p.from} ~ ${p.to} 부재 기간 삭제`)}">삭제</button>
+  </div>`).join('') || '<p class="card mut">저장한 부재 기간이 없습니다.</p>';
+}
+function addAbsencePeriod(e) {
+  e.preventDefault();
+  const from = $('absenceFrom').value, to = $('absenceTo').value, why = $('absenceWhy').value.trim();
+  const error = $('absenceError');
+  if (!validDay(from) || !validDay(to)) { error.textContent = '시작일과 끝일을 모두 입력해 주세요.'; return; }
+  if (from > to) { error.textContent = '끝일은 시작일과 같거나 그 뒤여야 합니다.'; return; }
+  const absence = LS.get('absence', null);
+  const next = normalizeAbsence({ afterDays: absence?.afterDays, periods: [...(absence?.periods ?? []), { from, to, why }] });
+  if (!LS.set('absence', next)) { error.textContent = '부재 기간을 저장하지 못했습니다.'; return; }
+  $('absenceForm').reset();
+  error.textContent = '';
+  renderAbsence();
+  toast('부재 기간을 저장했습니다');
+}
+function deleteAbsencePeriod(e) {
+  const button = e.target.closest('button[data-absence-delete]');
+  if (!button) return;
+  const absence = LS.get('absence', null);
+  const index = absence?.periods.findIndex((p) => JSON.stringify(p) === button.dataset.absenceDelete) ?? -1;
+  if (index < 0) return;
+  absence.periods.splice(index, 1);
+  if (!LS.set('absence', absence)) { toast('부재 기간을 삭제하지 못했습니다'); return; }
+  renderAbsence();
+  toast('부재 기간을 삭제했습니다');
+}
+$('absenceForm').addEventListener('submit', addAbsencePeriod);
+$('absenceList').addEventListener('click', deleteAbsencePeriod);
+
 // 설정 칸 해석: 잘못된 입력은 {err}로 돌려 저장하지 않음 (쉼표 천 단위는 120,000처럼 3자리씩일 때만)
 function parseRespFarms(text, oldStarts, oldSetAt, nowIso) {
   const list = [], fees = {}, starts = {}, setAt = {}, day = nowIso.slice(0, 10);
@@ -4919,9 +4998,10 @@ function backupSnapshot() {
   if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
   const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmSemen = bkRead('farmSemen', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
   const recs = bkRead('records', 'array', []), rf = bkRead('respFarms', 'array', null), rfe = bkRead('respFees', 'obj', {}), rst = bkRead('respStart', 'obj', {}), rsa = bkRead('respSetAt', 'obj', {});
-  const calvings = bkRead('calvings', 'obj', null);
+  const calvings = bkRead('calvings', 'obj', null), absenceRaw = bkRead('absence', 'obj', null);
+  const absence = normalizeAbsence(absenceRaw);
   const farmTierRaw = bkRead('farmTier', 'obj', {}), extRaw = bkRead('extPreg', 'obj', {});
-  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw].includes(undefined) || brokenKeys.size) return null;
+  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw].includes(undefined) || (absenceRaw !== null && !absence) || brokenKeys.size) return null;
   const farmTier = Object.fromEntries(Object.entries(farmTierRaw).filter(([, t]) => t === 'heavy' || t === 'light')); // 깨진 값 하나가 있어도 정상 값만 백업
   const extPreg = Object.fromEntries(Object.entries(extRaw).filter(([, e]) => validExt(e) || e?.deleted === true)); // 다른 수정사 감정 (지운 표시 포함)
   const pays = {};
@@ -4934,8 +5014,8 @@ function backupSnapshot() {
     }
   }
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length && !Object.keys(extPreg).length;
-  if (empty && calvings === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 분만 목록은 삭제 결과)
-  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(calvings === null ? {} : { calvings }) };
+  if (empty && calvings === null && !absence) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 목록은 삭제 결과)
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(calvings === null ? {} : { calvings }), ...(absence ? { absence } : {}) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -4987,6 +5067,11 @@ function applyBackup(b) {
     }
     if (changed && !LS.set('calvings', cur)) throw new Error('분만 기록 저장 안 됨');
     if (changed) invalidateCowHistory(); // 복구한 분만일로 성과지표 등 집계를 다시 계산
+  }
+  const absence = normalizeAbsence(b.absence);
+  if (absence && LS.get('absence', null) === null && !brokenKeys.has('absence')) {
+    if (!LS.set('absence', absence)) throw new Error('부재 기간 저장 안 됨');
+    out.absence = absence.periods.length;
   }
   if (isObj(b.farmTier)) { // 농가 유형(헤비): 이 폰에 없는 농가만 채움
     const cur = { ...farmTierMap() }; let n = 0;
@@ -5053,10 +5138,11 @@ $('bkRestore').addEventListener('click', async () => {
       if (st.farm) { defaultPrice({ background: true }); checkDup(); }
       validate();
       if (curTab === 'settings' && !document.hidden) renderRevenue();
+      if (curTab === 'absence') renderAbsence();
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
     backupSoon();
-    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건, 분만 ${o.calvings}건 추가${o.extSkipped ? ' · 다른 수정사 감정은 이 폰 자료가 깨져 있어 건너뜀' : ''}`);
+    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건, 분만 ${o.calvings}건 추가${o.absence ? ` · 부재 기간 ${o.absence}건 추가` : ''}${o.extSkipped ? ' · 다른 수정사 감정은 이 폰 자료가 깨져 있어 건너뜀' : ''}`);
     renderSchedule(); renderUnpaid();
   } catch (e) { bkMsg(bkNoScript(e) || '되살리기 실패: ' + e.message); }
 });
@@ -5185,7 +5271,7 @@ function playFlipTop(root, selector, keyFn, beforeMap, duration = 200, skipEl = 
 // ---------- 탭 ----------
 let curTab = 'input';
 const tabScroll = {};
-const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception'];
+const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence'];
 const navOrder = [...document.querySelectorAll('.bottom nav button')].map((b) => b.dataset.tab);
 const headerMenuButton = $('headerMenuButton'), headerMenu = $('headerMenu');
 const isHeaderMenuOpen = () => headerMenu.classList.contains('is-open');
@@ -5232,6 +5318,7 @@ function renderTab(t) {
     renderCows(!$('cowManual').classList.contains('hide')); checkDup();
   }
   if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderRevenue(); }
+  if (t === 'absence') { $('absenceError').textContent = ''; renderAbsence(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
   if (t === 'preg-log') renderPregLog();
