@@ -371,7 +371,7 @@
   /* UI 2차 개선: 스티키 검색·필터 바, 은은한 카드 순차 등장, 현장 진단 팝업 */
   .sticky-bar { position:sticky; top:var(--hdr-h, 48px); z-index:4; background:#f6f7f5; margin:0 -12px 6px; padding:6px 12px 4px; border-bottom:1px solid rgba(0,0,0,.06); }
   .sticky-bar .status-farm, .sticky-bar #presumedSearch, .sticky-bar #unpaidSearchBox { margin-bottom:4px !important; }
-  body.kb .sticky-bar:not(:focus-within) { position:static; margin:0 0 6px; padding:0; border-bottom-color:transparent; }
+  body.kb .sticky-bar:not(:focus-within) { position:static; border-bottom-color:transparent; }
   @keyframes staggerIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
   .stagger-in { animation:staggerIn 180ms cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i, 0) * 30ms); }
   #diagDialog { width:min(380px, 92vw); padding:16px; border:1px solid var(--g); border-radius:14px; }
@@ -1051,10 +1051,10 @@ function updateHeaderDate(date = today()) {
   const previousDay = $('headerDay').dateTime;
   if (previousDay !== date) {
     const selected = $('scheduleDate').value;
-    const move = !$('scheduleText').value && (!selected || selected === previousDay);
     if (scheduleMode === 'todo') {
-      if (move) setScheduleDate(date);
+      if (!selected || selected === previousDay) setScheduleDate(date);
     } else {
+      const move = !$('scheduleText').value && (!selected || selected === previousDay);
       if (move && scheduleDrag) finishScheduleDrag(false);
       if (move || selected) setScheduleDate(move ? date : selected);
     }
