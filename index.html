@@ -594,6 +594,25 @@
 
 <!-- 설정 -->
 <section id="tab-settings" class="hide">
+  <div class="card">
+    <h2>농가 묶기</h2>
+    <div id="farmGroupRows"></div>
+    <div class="dd"><input id="farmGroupPrimary" type="search" placeholder="대표 농가 검색" aria-label="대표 농가 검색"><div class="ddlist hide" id="farmGroupPrimaryList"></div></div>
+    <div id="farmGroupTarget" class="mut"></div>
+    <div class="dd hide" id="farmGroupChildBox"><input id="farmGroupChild" type="search" placeholder="하위 농가 검색" aria-label="하위 농가 검색"><div class="ddlist hide" id="farmGroupChildList"></div></div>
+  </div>
+  <div class="card">
+    <h2>거래중단(입력 제외)</h2>
+    <div id="excludedFarmRows"></div>
+    <div class="dd"><input id="excludeFarm" type="search" placeholder="제외할 농가 검색" aria-label="제외할 농가 검색"><div class="ddlist hide" id="excludeFarmList"></div></div>
+  </div>
+  <div class="card">
+    <h2>명단 붙여넣기</h2>
+    <textarea id="farmRoster" rows="4" aria-label="농가 명단" placeholder="A농장, A-1&#10;제외: B농장"></textarea>
+    <button type="button" class="btn2" id="farmRosterPreviewBtn">미리보기</button>
+    <div id="farmRosterPreview"></div>
+    <button type="button" class="btn1 hide" id="farmRosterApply">적용</button>
+  </div>
   <div class="card" id="revenueCard" aria-labelledby="revenueTitle">
     <div class="revenue-head"><h2 id="revenueTitle">매출</h2><span id="revenuePeriod" class="mut"></span></div>
     <div id="revenueSummary"></div>
@@ -827,7 +846,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence'], APP_VER = 'insem-v49'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v50'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -887,6 +906,98 @@ const fmtTag = (mid, nine) => `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${
 
 let FARMS = [], SEMEN = [], pos = null;
 const st = { farm: null, cow: null, batch: [], kpn: null, priceType: '50000', priceFee: 0, priceWhy: '', priceConfirm: false, farmAuto: false, farmSearch: false };
+
+// 농가 묶음은 조회용이다. 기록의 농가 번호와 명의는 그대로 둔다.
+const farmIdOk = (id) => typeof id === 'string' && !!id.trim() && !['__proto__', 'constructor', 'prototype'].includes(id);
+function normalizeFarmGroups(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const edges = Object.entries(value);
+  if (!edges.every(([child, parent]) => farmIdOk(child) && farmIdOk(parent))) return {};
+  const parents = new Set(edges.map(([, parent]) => parent));
+  return Object.fromEntries(edges.filter(([child, parent]) => !parents.has(child) && !Object.hasOwn(value, parent)));
+}
+function normalizeExcludedFarms(value) {
+  return Array.isArray(value) && value.every(farmIdOk) ? [...new Set(value)] : [];
+}
+let farmGroupRaw, farmGroupValue = {}, farmGroupChildren = new Map();
+function farmGroups() {
+  let raw;
+  try { raw = localStorage.getItem('farmGroups'); } catch { return {}; }
+  if (raw !== farmGroupRaw) {
+    farmGroupRaw = raw;
+    try { farmGroupValue = normalizeFarmGroups(JSON.parse(raw)); } catch { farmGroupValue = {}; }
+    farmGroupChildren = new Map();
+    for (const [child, parent] of Object.entries(farmGroupValue)) {
+      if (!farmGroupChildren.has(parent)) farmGroupChildren.set(parent, []);
+      farmGroupChildren.get(parent).push(child);
+    }
+  }
+  return farmGroupValue;
+}
+const excludedFarmIds = () => normalizeExcludedFarms(LS.get('excludedFarms', []));
+const farmById = (id) => FARMS.find((f) => f.id === id);
+function currentFarmId(id) {
+  const next = typeof id === 'string' && id.startsWith('n') && farmById(id)?.replacedBy;
+  return next && farmById(next) ? next : id;
+}
+function groupPrimaryId(id) {
+  id = currentFarmId(id);
+  const groups = farmGroups(), parent = Object.hasOwn(groups, id) ? groups[id] : null;
+  return parent && farmById(parent) ? parent : id;
+}
+function groupMemberIds(id) {
+  const primary = groupPrimaryId(id);
+  const children = farmGroupChildren.get(primary);
+  return children && farmById(primary) ? [primary, ...children] : [primary];
+}
+const sameGroup = (a, b) => groupPrimaryId(a) === groupPrimaryId(b);
+const isExcludedFarm = (id) => excludedFarmIds().includes(id);
+const farmIdentity = (f) => ({ _farmId: f.id, _farmName: f.name, _owner: f.owner || '' });
+const cardFarmId = (c, id) => c._farmId ?? id;
+function cardFarmFields(c, f) {
+  return { farmId: cardFarmId(c, f.id), farm: c._farmName ?? f.name, owner: c._owner ?? f.owner ?? '' };
+}
+function groupCows(farm) {
+  const ids = groupMemberIds(farm.id);
+  if (ids.length === 1) return farm.cows;
+  const cows = new Map();
+  for (const id of ids) {
+    const f = id === farm.id ? farm : farmById(id);
+    for (const c of f?.cows || []) {
+      const tag = cowTag(c), prev = cows.get(tag);
+      if (!prev || (c.last || '') > (prev.last || '')) cows.set(tag, { ...c, ...farmIdentity(f) });
+    }
+  }
+  return [...cows.values()];
+}
+function groupFarm(id, name, owner) {
+  const primary = groupPrimaryId(id);
+  const f = primary !== id || farmGroupChildren.has(primary) ? farmById(primary) : null;
+  return { id: primary, name: f?.name ?? name, owner: f?.owner ?? owner };
+}
+function farmOrigin(id, name) {
+  return groupPrimaryId(id) !== id ? (farmById(id)?.name || name || id) : '';
+}
+function farmOriginBadge(id, name) {
+  const origin = farmOrigin(id, name);
+  return origin ? ` <span class="badge">${esc(origin)}</span>` : '';
+}
+function groupSize(f) {
+  const primary = groupPrimaryId(f.id);
+  const n = groupMemberIds(primary).filter((id) => id !== primary && farmById(id)).length;
+  return n ? `외 ${n}곳 묶음 · 소 ${groupCows(f).length}두` : '';
+}
+function inputFarm(f) {
+  if (!f || isExcludedFarm(f.id) || isExcludedFarm(currentFarmId(f.id))) return null;
+  const id = groupPrimaryId(f.id);
+  return isExcludedFarm(id) ? null : id === f.id ? f : farmById(id);
+}
+const HIDDEN_FARM_HINT = '거래중단으로 숨긴 농가 · 설정에서 해제';
+const farmNameKey = (s) => String(s || '').replace(/\s/g, '');
+const exactFarms = (name, farms = FARMS) => {
+  const key = farmNameKey(name);
+  return key ? farms.filter((f) => [f.name, f.owner].some((n) => farmNameKey(n) === key)) : [];
+};
 
 // ---------- 데이터 ----------
 // 시트에 요청 보내기 (본문은 글자로 보내야 구글이 받아 줌)
@@ -1011,6 +1122,10 @@ async function loadData() {
   }
 }
 // 받은 목록을 앱에 넣음 (처음 열 때, 뒤에서 새로 받았을 때 공통)
+function copyLocalFarmCows(local, target) {
+  const known = new Set(target.cows.map(cowTag));
+  target.cows.push(...(local.cows || []).filter((c) => !known.has(cowTag(c))));
+}
 function useLists(f, s) {
   // 시트에서 받은 소 목록은 [개체번호12, 마지막수정일, '아비|외조부|…', 최근수정일?, 수정사인덱스?] 형태
   for (const x of f) x.cows = (x.cows || []).map((c) => {
@@ -1023,10 +1138,15 @@ function useLists(f, s) {
   });
   const geo = LS.get('farmGeo', {});
   for (const x of f) if (geo[x.id]) Object.assign(x, geo[x.id]);
-  // 폰에서 직접 만든 새 농가(시트 목록에 아직 없음)를 목록 뒤에 붙임
-  for (const x of LS.get('myFarms', [])) if (!f.some((y) => y.id === x.id)) f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
+  // 임시 번호는 옛 초안·기록을 위해 읽어 두고, 정식 목록에 아직 없는 소는 정식 농가에도 보인다.
+  for (const x of LS.get('myFarms', [])) {
+    if (f.some((y) => y.id === x.id)) continue;
+    const target = x.replacedBy && f.find((y) => y.id === x.replacedBy);
+    if (target) copyLocalFarmCows(x, target);
+    f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
+  }
   FARMS = f; SEMEN = s;
-  farmCowInseminationsCache = undefined;
+  invalidateCowHistory();
   $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
 }
 // 저장본으로 열었거나 초안의 농가가 없을 때 시트에서 새 목록을 받음
@@ -1055,7 +1175,7 @@ async function refreshLists() {
     if (curTab === 'preg') renderPregTab();
     if (curTab === 'preg-log') renderPregLog();
     if (curTab === 'conception') renderConception();
-    if (curTab === 'settings' && !document.hidden) renderRevenue();
+    if (curTab === 'settings' && !document.hidden) { renderFarmSettings(); renderRevenue(); }
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
@@ -1088,6 +1208,7 @@ addEventListener('storage', (e) => {
   if ((e.key === 'absence' || e.key === null) && curTab === 'absence') renderAbsence();
   if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'settings' && !document.hidden) renderRevenue();
   if (e.key === 'calvings' || e.key === 'farmTier') invalidateCowHistory();
+  if (e.key === 'farmGroups' || e.key === 'excludedFarms') farmSettingsChanged();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if ((e.key === 'calvings' || e.key === 'farmTier') && curTab === 'conception' && !document.hidden) renderConception();
   if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === 'extPreg' || e.key === null)) renderPregTab();
@@ -1197,12 +1318,12 @@ const respStartOf = (name) => (LS.get('respStart', {}) || {})[name] || '';
 // 새 규칙 기록 = 입력 화면에서 새 단추로 저장한 기록(respMode) 또는 (그 농가에 단가가 있고 수정일 >= 그 농가 시작일). 시작일 전 기록은 무조건 옛 규칙
 // 새 규칙 기록 = 새 단추로 저장(respMode) 또는 (단가 있는 농가 + 수정일 >= 시작일). 새 규칙 기록은 저장된 price만 청구, 감정 입력이 금액을 바꾸지 않음.
 // 그래서 시트만 받은 새 폰에서도 금액이 그대로이고, 옛 앱으로 시작일 이후에 넣은 기록(price 0)은 대표가 [첫 수정으로]를 누르기 전까지 청구 없음(더 받는 일은 없음).
-const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
+const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (r.respMode !== 'old' && respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
 // 새 규칙 농가의 기본 선택 제안: 같은 소·같은 농가에 앞선 책임수정 기록이 있고 (임신 확인으로 끊기지 않았으면; 200일 넘게 비어도 유산 추정이라 재수정, 대표 결정 2026-12-05)
 function respSuggest() {
   if (!st.farm || !st.cow) return { v: 'RF', why: '' };
   const tag = st.cow.mid + st.cow.nine, d = $('date').value || today();
-  const prev = records().filter((r) => r.resp && r.farmId === st.farm.id && r.tag === tag && r.date <= d)
+  const prev = records().filter((r) => r.resp && sameGroup(r.farmId, cardFarmId(st.cow, st.farm.id)) && r.tag === tag && r.date <= d)
     .sort((a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''))).pop();
   if (!prev) return { v: 'RF', why: '앞선 책임수정 기록 없음 → 첫 수정' };
   const md = `${Number(prev.date.slice(5, 7))}/${Number(prev.date.slice(8, 10))}`;
@@ -1250,22 +1371,25 @@ function initGps() {
 // GPS: 농가가 아직 안 골라졌거나 자동으로 골라진 상태일 때, 300m 안의 가장 가까운 농가를 자동 선택
 function autoFarm() {
   if (!pos || pendingDraft || st.farmSearch || st.batch.length || (st.farm && !st.farmAuto) || $('farmQ').value) return;
-  const near = FARMS.filter((f) => f.lat != null).map((f) => ({ f, d: dist(pos.lat, pos.lng, f.lat, f.lng) })).sort((a, b) => a.d - b.d)[0];
+  const near = FARMS.filter((f) => f.lat != null && inputFarm(f)).map((f) => ({ f, d: dist(pos.lat, pos.lng, f.lat, f.lng) })).sort((a, b) => a.d - b.d)[0];
   if (near && near.d <= AUTO_FARM_KM) {
-    if (!st.farm || st.farm.id !== near.f.id) selectFarm(near.f, true);
+    const f = inputFarm(near.f);
+    if (!st.farm || st.farm.id !== f.id) selectFarm(f, true);
     $('farmHint').textContent = `GPS 자동 선택 · ${Math.round(near.d * 1000)}m`;
   }
 }
 // 검색어가 있을 때만 결과를 보여 준다 (추천 목록 없음)
 function renderFarms() {
   const q = $('farmQ').value.trim().replace(/\s/g, '');
-  const list = q ? farmMatches(q).slice(0, 8) : [];
+  const list = q ? inputFarmMatches(q).slice(0, 8) : [];
   const raw = $('farmQ').value.trim().replace(/\s+/g, ' ');
   // 목록에 같은 이름이 없으면 "새 농가로 입력" 칩을 함께 보여 줌
-  const same = FARMS.some((f) => f.name.replace(/\s/g, '') === q);
+  const exact = exactFarms(q);
+  const hidden = exact.some((f) => !inputFarm(f));
+  const same = exact.some((f) => farmNameKey(f.name) === q);
   const appRates = list.length ? farmAppEstimatedRates() : null;
-  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${rateBadgeHtml(f, appRates)}</button>`).join('')
-    + (q && !isCho(q) && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 새 농가로 입력</button>` : '');
+  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${groupSize(f) ? `<small>${esc(groupSize(f))}</small>` : ''}${rateBadgeHtml(f, appRates)}</button>`).join('')
+    + (hidden ? `<span class="mut">${esc(HIDDEN_FARM_HINT)}</span>` : q && !isCho(q) && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 새 농가로 입력</button>` : '');
 }
 // 목록에 없는 농가를 폰에 만들어 둠 (시트 기록에는 농가 이름이 그대로 올라감)
 function newFarm(name) {
@@ -1279,7 +1403,7 @@ function newFarm(name) {
 function saveMyFarm(f) {
   if (!f || !f.isNew) return;
   const my = LS.get('myFarms', []), i = my.findIndex((x) => x.id === f.id);
-  if (i >= 0) { my[i] = { id: f.id, name: f.name, owner: f.owner || '', cows: f.cows, kpns: [], isNew: true }; LS.set('myFarms', my); }
+  if (i >= 0) { my[i] = { id: f.id, name: f.name, owner: f.owner || '', cows: f.cows, kpns: [], isNew: true, ...(f.replacedBy ? { replacedBy: f.replacedBy } : {}) }; LS.set('myFarms', my); }
 }
 const OWN_TECH_NAME = "박상민";
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1348,6 +1472,7 @@ $('farmChips').addEventListener('click', (e) => {
   if (e.target.closest('[data-new]')) {
     const name = $('farmQ').value.trim().replace(/\s+/g, ' ');
     if (!name) return;
+    if (exactFarms(name).some((f) => !inputFarm(f))) return toast(HIDDEN_FARM_HINT);
     if (!confirm(`'${name}' 농가를 새로 만들까요?\n(농가 목록에 없는 농가로 기록됩니다)`)) return;
     if (!confirmFarmChange()) return;
     const f = newFarm(name); if (f) { selectFarm(f); $('farmHint').textContent = '새 농가'; toast('새 농가를 만들었습니다. 개체번호를 입력하세요'); $('cowQ').focus(); }
@@ -1357,14 +1482,17 @@ $('farmChips').addEventListener('click', (e) => {
   if (b && pickFarm(FARMS.find((f) => f.id === b.dataset.id))) $('farmHint').textContent = '';
 });
 function confirmFarmChange(f) {
-  if (pendingDraft && pendingDraft.farmId !== f?.id) {
+  if (pendingDraft && (!f || !sameGroup(pendingDraft.farmId, f.id))) {
     return confirm(`입력 중이던 ${pendingDraft.farmName || '이전 농가'} 내용이 지워집니다. 농가를 바꿀까요?`);
   }
   return !st.batch.length || st.farm?.id === f?.id || confirm(`담아 둔 소 ${st.batch.length}두가 지워집니다. 농가를 바꿀까요?`);
 }
 function pickFarm(f) {
-  if (!f || !confirmFarmChange(f)) return false;
-  if (pendingDraft && pendingDraft.farmId === f.id && restorePendingDraft()) return true;
+  if (!f) return false;
+  f = inputFarm(f);
+  if (!f) { toast(HIDDEN_FARM_HINT); return false; }
+  if (!confirmFarmChange(f)) return false;
+  if (pendingDraft && sameGroup(pendingDraft.farmId, f.id) && restorePendingDraft()) return true;
   selectFarm(f);
   return true;
 }
@@ -1395,7 +1523,7 @@ function renderFarmSelection() {
   const name = fl(f.name, f.owner);
   const grade = gradeBadgeHtml(f), rate = rateBadgeHtml(f);
   const sel = $('farmSel');
-  sel.innerHTML = `${grade}<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>소 ${esc(f.cows.length)}두${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}${rate}`;
+  sel.innerHTML = `${grade}<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>${esc(groupSize(f) || `소 ${f.cows.length}두`)}${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}${rate}`;
   sel.setAttribute('aria-label', `${grade || rate ? sel.textContent.trim() : name} · 농가 변경`);
 }
 
@@ -1405,10 +1533,10 @@ const MANUAL_CHIP = '<button class="cow-match" data-manual="1" style="border-sty
 const cowTag = (c) => c.mid + c.nine;
 function refreshBatchCows(f) {
   if (!st.batch.length) return;
-  const cows = new Map(f.cows.map((c) => [cowTag(c), c]));
   for (const c of st.batch) {
     if (c.manual) continue;
-    const updated = cows.get(cowTag(c));
+    const id = cardFarmId(c, f.id), source = id === f.id ? f : farmById(id);
+    const updated = source?.cows.find((cow) => cowTag(cow) === cowTag(c));
     c.missing = !updated;
     if (updated) { c.a = updated.a || c.a; c.last = updated.last || c.last; }
     c.ld = updated?.ld;
@@ -1421,7 +1549,7 @@ function cowHistoryIndex() {
   for (const history of index.values()) history.round = rounds.get(history.last.id);
   return cowHistoryCache = index;
 }
-const farmCowKey = (r) => JSON.stringify([r.farmId, r.tag]);
+const farmCowKey = (r) => JSON.stringify([groupPrimaryId(r.farmId), r.tag]);
 function farmCowRounds() {
   return farmCowRoundsCache ??= cowRounds(groupCowRecords(lastStintRows(records().filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date))), farmCowKey));
 }
@@ -1431,11 +1559,14 @@ function lastStintRows(recs) {
   for (const r of recs) { if (!byTag.has(r.tag)) byTag.set(r.tag, []); byTag.get(r.tag).push(r); }
   const drop = new Set();
   for (const rows of byTag.values()) {
-    if (new Set(rows.map((r) => r.farmId)).size < 2) continue;
+    if (new Set(rows.map((r) => groupPrimaryId(r.farmId))).size < 2) continue;
     const lastOf = new Map(); // 농가별 마지막 수정일
-    for (const r of rows) if (!(lastOf.get(r.farmId) >= r.date)) lastOf.set(r.farmId, r.date);
+    for (const r of rows) {
+      const id = groupPrimaryId(r.farmId);
+      if (!(lastOf.get(id) >= r.date)) lastOf.set(id, r.date);
+    }
     // 이 농가 기록 r 뒤(수정일이 더 늦은)에 다른 농가 기록 x가 있고, x보다 더 늦은 이 농가 기록이 있으면 r은 앞 체류 (같은 수정일의 두 농가는 이동으로 보지 않음)
-    for (const r of rows) if (rows.some((x) => x.farmId !== r.farmId && x.date > r.date && lastOf.get(r.farmId) > x.date)) drop.add(r);
+    for (const r of rows) if (rows.some((x) => !sameGroup(x.farmId, r.farmId) && x.date > r.date && lastOf.get(groupPrimaryId(r.farmId)) > x.date)) drop.add(r);
   }
   return recs.filter((r) => !drop.has(r));
 }
@@ -1445,6 +1576,7 @@ function farmCowInseminations() {
   const farms = new Map(FARMS.map((f) => [f.id, f]));
   const recTags = new Set([...groups.values()].map((h) => h.tag || h.last?.tag)); // 앱 기록이 있는 소 (농가 상관없이)
   for (const farm of FARMS) {
+    if (currentFarmId(farm.id) !== farm.id) continue;
     for (const c of farm.cows) {
       if (!validDay(c.last)) continue;
       const tag = cowTag(c), key = farmCowKey({ farmId: farm.id, tag });
@@ -1454,14 +1586,16 @@ function farmCowInseminations() {
       if (!groups.has(key)) groups.set(key, { rows: [], farmId: farm.id, tag });
       const history = groups.get(key);
       if (history.rows.length) continue;
-      if (c.last > (history.listDate || '')) history.listDate = c.last;
+      if (c.last > (history.listDate || '')) { history.listDate = c.last; history.farmId = farm.id; }
     }
   }
   const cows = [], calvings = LS.get('calvings', {});
   for (const [key, history] of groups) {
     const { rows, last, listDate } = history;
-    const { farmId, tag } = last || history;
+    const { farmId: sourceId, tag } = last || history;
+    const farmId = groupPrimaryId(sourceId);
     const farm = farms.get(farmId) || { id: farmId, name: last.farm, owner: last.owner };
+    const source = farms.get(sourceId);
     rows.sort(compareCowRecords);
     if (listDate) rows.push({ date: listDate }); // 연수정이면 기존 회차의 마지막 날만 늘어난다.
     const services = [], calving = calvingOf(tag, calvings);
@@ -1477,7 +1611,7 @@ function farmCowInseminations() {
       service.end = r.date;
     }
     for (const s of services) s.calved = !!calving && s.end < calving; // 분만 전 수정: 그 분만으로 한 주기가 끝남
-    const cow = { tag, farm, lastDate: service.end, lastRec: listDate ? undefined : last, round: service.round };
+    const cow = { tag, farm, ...(sourceId !== farmId ? { sourceId, sourceName: source?.name || last?.farm } : {}), lastDate: service.end, lastRec: listDate ? undefined : last, round: service.round };
     cows.push({ cow, services });
   }
   return farmCowInseminationsCache = cows;
@@ -1531,7 +1665,7 @@ function estimateAppFarmRates(ownRows, external, calvings, day) {
     .map(([farmId, { total, successes }]) => [farmId, successes * 100 / total]));
 }
 function farmAppEstimatedRates() {
-  return estimateAppFarmRates(records(), Object.values(extPregMap()), LS.get('calvings', {}), today());
+  return estimateAppFarmRates(records().map((r) => ({ ...r, farmId: groupPrimaryId(r.farmId) })), Object.values(extPregMap()), LS.get('calvings', {}), today());
 }
 // 카드 전회차 줄: 26.11.9 · KPN1741 · 3회차 (최근 수정일 yy.m.d · 정액 · 회차)
 const ymd = (date) => (validDay(date) ? `${date.slice(2, 4)}.${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}` : '');
@@ -1561,15 +1695,16 @@ function renderCows(manualOpen = false, fromSearch = false) {
     $('cowChips').innerHTML = '';
     if (!restoring && pickCow({ mid: $('cowMid').value, nine: q, manual: true })) return;
   }
-  const m = st.farm.cows.filter((c) => c.nine.slice(4).startsWith(q) || (q.length > 5 && c.nine.startsWith(q)));
+  const cows = groupCows(st.farm);
+  const m = cows.filter((c) => c.nine.slice(4).startsWith(q) || (q.length > 5 && c.nine.startsWith(q)));
   if (!m.length && q.length >= 4) {
     $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide');
   } else {
     const index = m.length ? cowHistoryIndex() : null;
     $('cowChips').innerHTML = (m.length ? m.slice(0, 5).map((c) => {
-      const lastInsem = cowLastInsemText(st.farm, c);
-      return `<button class="cow-match" data-i="${esc(st.farm.cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}
-        <span class="cow-history">${esc(cowHistory(c, index.get(cowTag(c))))}</span>${lastInsem ? `<span class="cow-history cow-last-insem">${lastInsem}</span>` : ''}</button>`;
+      const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
+      return `<button class="cow-match" data-i="${esc(cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}
+        <span class="cow-history">${esc(cowHistory(c, index.get(cowTag(c))))}</span>${lastInsem ? `<span class="cow-history cow-last-insem">${lastInsem}</span>` : ''}${farmOriginBadge(c._farmId, c._farmName)}</button>`;
     }).join('') : '<span class="mut">이 농가에 해당하는 소가 없습니다</span>')
       + (m.length > 5 ? `<span class="mut">외 ${esc(m.length - 5)}마리</span>` : '') + MANUAL_CHIP;
   }
@@ -1579,7 +1714,7 @@ $('cowQ').addEventListener('input', () => renderCows(false, true));
 $('cowChips').addEventListener('click', (e) => {
   if (e.target.closest('[data-manual]')) return showManualCow();
   const b = e.target.closest('[data-i]');
-  if (b) pickCow(st.farm.cows[+b.dataset.i]);
+  if (b) pickCow(groupCows(st.farm)[+b.dataset.i]);
 });
 function manualCow() {
   const n = $('cowNine').value.replace(/\D/g, '');
@@ -1588,8 +1723,30 @@ function manualCow() {
 }
 $('cowNine').addEventListener('input', manualCow);
 $('cowMid').addEventListener('change', manualCow);
+function cardRespMode(newR, resp, c, farm) {
+  if (newR) return { respMode: 'new' };
+  return resp && cardFarmId(c, farm.id) !== farm.id ? { respMode: 'old' } : {};
+}
+function addNewFarmCows(batch, ins, farm, day) {
+  const insTags = new Set(ins.map(cowTag)), added = new Set();
+  for (const c of batch) {
+    if (!c.manual) continue;
+    const id = cardFarmId(c, farm.id), f = id === farm.id ? farm : farmById(id);
+    if (!f || f.cows.some((known) => cowTag(known) === cowTag(c))) continue;
+    f.cows.unshift(...newCowRows([c], insTags, day));
+    added.add(f);
+  }
+  for (const f of added) saveMyFarm(f);
+}
+function inputCow(c, farm) {
+  const ids = groupMemberIds(farm.id);
+  const known = ids.length > 1 && c.manual && !c._farmId && groupCows(farm).find((x) => cowTag(x) === cowTag(c));
+  if (known) return known._farmId ? known : { ...known, ...farmIdentity(farm) };
+  return { ...farmIdentity(farm), ...c, chooseFarm: !!c.manual && (c.chooseFarm || !c._farmId) && ids.length > 1 };
+}
 function pickCow(c) {
   if (!st.farm || !c) return false;
+  c = inputCow(c, st.farm);
   if (st.batch.some((row) => cowTag(row) === cowTag(c))) { toast('이미 추가한 개체입니다'); return false; }
   if (st.batch.length >= 10) { toast('한 번에 10두까지 입력할 수 있습니다'); return false; }
   closeKpn();
@@ -1626,8 +1783,8 @@ const pregLocked = (r) => !!(r.paid || r.received > 0 || r.discount > 0 || (Arra
 // 수금 붙은 기록이 둘 이상이면 앱이 고르지 않는다
 function heatGroup(rec, recs) {
   // 수정일·입력 시각 순으로 늘어놓고, 하루 안에 이어지고 분만을 넘지 않고 그 사이에 다른 농가 기록이 끼지 않은 기록끼리 한 발정
-  const mine = recs.filter((r) => r.tag === rec.tag && r.farmId === rec.farmId && !r.deleted && validDay(r.date)).sort(compareCowRecords);
-  const away = recs.filter((x) => x.tag === rec.tag && x.farmId !== rec.farmId && !x.deleted && validDay(x.date));
+  const mine = recs.filter((r) => r.tag === rec.tag && sameGroup(r.farmId, rec.farmId) && !r.deleted && validDay(r.date)).sort(compareCowRecords);
+  const away = recs.filter((x) => x.tag === rec.tag && !sameGroup(x.farmId, rec.farmId) && !x.deleted && validDay(x.date));
   const calving = typeof calvingOf === 'function' ? calvingOf(rec.tag) : null;
   const joined = (a, b) => dayGap(b.date, a.date) <= 1 && !crossesCalving(a.date, b.date, calving) && !away.some((x) => compareCowRecords(a, x) < 0 && compareCowRecords(x, b) < 0);
   let i = mine.findIndex((r) => r.id === rec.id);
@@ -1648,7 +1805,7 @@ function pregCardState(tag, farmId, day, recs, want) {
   const mine = recs.filter((r) => r.tag === tag && !r.deleted && validDay(r.date));
   if (!mine.length) return { reason: '수정 기록이 있는 소만 고를 수 있습니다' };
   const rec = mine.reduce((a, b) => (compareCowRecords(a, b) <= 0 ? b : a));
-  if (rec.farmId !== farmId) return { reason: '다른 농가에 더 늦은 수정 기록이 있어 고를 수 없습니다' };
+  if (!sameGroup(rec.farmId, farmId)) return { reason: '다른 농가에 더 늦은 수정 기록이 있어 고를 수 없습니다' };
   if (rec.date > day) return { reason: '방문일보다 뒤 날짜의 수정 기록입니다' };
   const h = heatAnchor(rec, mine);
   if (h.reason) return { reason: h.reason };
@@ -1661,7 +1818,7 @@ function planPregCards(batch, farmId, day, recs) {
   for (const c of batch) {
     const a = cardAct(c);
     if (a !== 'preg' && a !== 'open') continue;
-    const want = a === 'preg' ? 'Y' : 'N', s = pregCardState(cowTag(c), farmId, day, recs, want);
+    const want = a === 'preg' ? 'Y' : 'N', s = pregCardState(cowTag(c), cardFarmId(c, farmId), day, recs, want);
     if (!s.rec) { problems.push({ tag: cowTag(c), reason: s.reason }); continue; }
     const r = s.rec;
     items.push({ tag: cowTag(c), rec: r, want, same: s.same, sig: JSON.stringify([r.id, r.date, r.preg ?? null, !!r.paid, r.received || 0, r.discount || 0, r.pays?.length || 0, !!r.resp, r.respMode ?? null, r.price ?? 0, !!isNewR(r)]) });
@@ -1698,12 +1855,12 @@ function restorableCards(cards, { recs, holds, farmId, day }) {
   return cards.filter((c) => {
     const r = rec.get('r-' + c.cid), h = hold.get('h-' + c.cid);
     if (r && sameSavedRecord(r, c, farmId, day) && String(r.memo || '') === memoOf(c)) return false;
-    if (h && sameHold(h, { tag: c.mid + c.nine, date: day, farmId, note: String(c.note || '').trim() })) return false;
+    if (h && sameHold(h, { tag: c.mid + c.nine, date: day, farmId: cardFarmId(c, farmId), note: String(c.note || '').trim() })) return false;
     return true;
   });
 }
 // 이미 r-cid 기록이 있는데 내용(소·농가·날짜·정액)이 다르면 충돌 (같으면 이미 저장된 것으로 건너뜀)
-const sameSavedRecord = (rec, c, farmId, day) => rec.tag === c.mid + c.nine && rec.farmId === farmId && rec.date === day && rec.kpn === c.kpn;
+const sameSavedRecord = (rec, c, farmId, day) => rec.tag === c.mid + c.nine && sameGroup(rec.farmId, cardFarmId(c, farmId)) && rec.date === day && rec.kpn === c.kpn;
 function cardConflict(batch, recs, farmId, day) {
   for (const c of batch) {
     if (!c.cid || cardAct(c) !== 'ins') continue;
@@ -1719,7 +1876,12 @@ function mergeHolds(list, rows) {
   for (const row of rows) {
     const i = next.findIndex((h) => h?.id === row.id);
     if (i < 0) { next.push(row); added.push(row.id); }
-    else if (!sameHold(next[i], row)) { replaced.set(row.id, next[i]); next[i] = row; }
+    else {
+      const prev = next[i];
+      // 보류가 이미 남아 있다면 같은 카드의 소견만 갱신한다.
+      const update = prev.tag === row.tag && prev.date === row.date ? { ...row, farmId: prev.farmId, farm: prev.farm, owner: prev.owner } : row;
+      if (!sameHold(prev, update)) { replaced.set(row.id, prev); next[i] = update; }
+    }
   }
   return { next, added, replaced, changed: added.length + replaced.size };
 }
@@ -1820,6 +1982,10 @@ const cardPriceLabel = (c, recs) => {
 };
 const openBatchSires = new WeakSet();
 let batchRenderPending = false;
+function cowFarmSelect(c, i) {
+  const options = groupMemberIds(st.farm.id).map(farmById).filter(Boolean);
+  return `<select data-cow-farm="${esc(i)}" aria-label="소속 농가">${options.map((f) => `<option value="${esc(f.id)}"${f.id === c._farmId ? ' selected' : ''}>${esc(fl(f.name, f.owner))}</option>`).join('')}</select>`;
+}
 function checkDup() {
   if (kpnCow || document.activeElement?.matches('[data-sire-row], [data-note-row], [data-memo-row]')) { batchRenderPending = true; return; }
   batchRenderPending = false;
@@ -1833,11 +1999,11 @@ function checkDup() {
     const tag = `KOR ${fmtTag(c.mid, c.nine)}`, history = index.get(cowTag(c));
     const act = cardAct(c), isIns = act === 'ins';
     const summary = batchSummary(c, history), summaryFull = batchSummary(c, history, true), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
-    const lastInsem = cowLastInsemText(st.farm, c);
+    const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
-    const pState = { preg: pregCardState(cowTag(c), st.farm.id, d, recsNow, 'Y'), open: pregCardState(cowTag(c), st.farm.id, d, recsNow, 'N') };
+    const pState = { preg: pregCardState(cowTag(c), cardFarmId(c, st.farm.id), d, recsNow, 'Y'), open: pregCardState(cowTag(c), cardFarmId(c, st.farm.id), d, recsNow, 'N') };
     const actButtons = Object.keys(ACTS).map((a) => `<button type="button" data-act="${a}" data-actrow="${esc(i)}" aria-pressed="${act === a}"${act === a ? ' class="on"' : ''}${pState[a] && !pState[a].rec ? ` disabled title="${esc(pState[a].reason)}"` : ''}>${ACTS[a]}</button>`).join('');
     const why = [...new Set([pState.preg.reason, pState.open.reason].filter((x) => x && (!x.startsWith('수정 기록이 있는') || act === 'preg' || act === 'open')))];
     return `<div class="batch-item">
@@ -1847,6 +2013,8 @@ function checkDup() {
             <div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(1, -2).join(" "))}</div>
             <div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>
             ${dup ? `<span class="batch-duplicate" role="img" title="${esc(duplicateLabel)}" aria-label="${esc(duplicateLabel)}"></span>` : ''}
+            ${farmOriginBadge(c._farmId, c._farmName)}
+            ${c.chooseFarm ? cowFarmSelect(c, i) : ''}
             ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
             <button class="x" type="button" data-remove="${esc(i)}" aria-label="${esc(tag)} 제거">✕</button>
           </div>
@@ -1890,6 +2058,13 @@ $('batchList').addEventListener('input', (e) => {
   const line = b.closest('.batch-item').querySelector('.batch-inb');
   if (line) { line.textContent = batchInb(c); line.style.color = inbTone(c.kpn, cowChain(c)); }
   saveDraft();
+});
+$('batchList').addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-cow-farm]');
+  const c = sel && st.batch[+sel.dataset.cowFarm], f = sel && farmById(sel.value);
+  if (!c?.chooseFarm || !f || !sameGroup(f.id, st.farm.id)) return;
+  Object.assign(c, farmIdentity(f));
+  checkDup(); validate(); saveDraft();
 });
 $('batchList').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -1940,6 +2115,7 @@ $('batchList').addEventListener('click', (e) => {
 // 누르면 드롭다운: 그 농가에서 쓴 정액(많이 쓴 순), 기록 없는 농가는 사장님이 자주 쓰는 정액.
 // 번호를 치면 걸러지고, 목록에 없는 번호는 직접 입력으로 추가.
 function farmKpns(farm) {
+  farm = farmById(groupPrimaryId(farm?.id)) || farm;
   const mine = LS.get('farmKpn', {})[farm?.id] || {}; // 앱에서 새로 쓴 것도 반영
   const m = new Map(farm?.kpns);
   for (const [k, n] of Object.entries(mine)) m.set(k, (m.get(k) || 0) + n);
@@ -2101,7 +2277,7 @@ const revenueStats = (entries, date) => {
   let received = 0, receivedUnknown = 0, unpaidTotal = 0, yearAmount = 0, yearDiscount = 0, previousAmount = 0;
 
   for (const { record: r, charge, unpaid } of entries) {
-    const farmKey = r.farmId || r.farm;
+    const group = groupFarm(r.farmId, r.farm, r.owner), farmKey = group.id || r.farm;
     unpaidTotal += unpaid;
     if (unpaid > 0) unpaidFarms.add(farmKey);
 
@@ -2132,7 +2308,7 @@ const revenueStats = (entries, date) => {
     type.amount += charge;
     type.count++;
     if (!m.farms.has(farmKey)) {
-      m.farms.set(farmKey, { id: r.farmId, name: String(r.farm || r.farmId || '농가 미상'), owner: r.owner, amount: 0, count: 0, unpaid: 0 });
+      m.farms.set(farmKey, { ...group, name: String(group.name || group.id || '농가 미상'), amount: 0, count: 0, unpaid: 0 });
     }
     const farm = m.farms.get(farmKey);
     farm.amount += charge;
@@ -2286,13 +2462,30 @@ function farmMatches(q, items = FARMS) {
     return { ...f, s };
   }).filter((f) => f.s).sort((a, b) => b.s - a.s);
 }
+function groupedFarmMatches(q, items, sources = FARMS) {
+  const byId = new Map(items.map((f) => [f.id, f]));
+  const aliases = sources.filter((f) => groupPrimaryId(f.id) !== f.id && byId.has(groupPrimaryId(f.id)));
+  const result = new Map();
+  for (const f of farmMatches(q, [...items, ...aliases])) {
+    const id = groupPrimaryId(f.id);
+    if (!result.has(id) && byId.has(id)) result.set(id, { ...byId.get(id), s: f.s });
+  }
+  return [...result.values()];
+}
+function inputFarmMatches(q) {
+  const exact = exactFarms(q);
+  if (exact.length && exact.every((f) => !inputFarm(f))) return [];
+  const sources = FARMS.filter(inputFarm), items = new Map();
+  for (const f of sources) { const primary = inputFarm(f); items.set(primary.id, primary); }
+  return groupedFarmMatches(q, [...items.values()], sources);
+}
 // getItems(): [{id, name, owner, meta}]  onPick(id)
-function farmSearch(inputId, listId, getItems, onPick) {
+function farmSearch(inputId, listId, getItems, onPick, grouped = false) {
   const inp = $(inputId), box = $(listId);
   const render = () => {
     const q = inp.value.trim().replace(/\s/g, '');
     const items = getItems();
-    const list = (q ? rankFarms(q, items) : items).slice(0, 20);
+    const list = (q ? grouped ? groupedFarmMatches(q, items) : rankFarms(q, items) : items).slice(0, 20);
     box.innerHTML = list.length ? list.map((x) => `<button data-id="${esc(x.id)}"><span>${esc(fl(x.name, x.owner))}${x.s < 1.5 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${esc(x.meta)}</small></button>`).join('')
       : `<div class="head">맞는 농가가 없습니다</div>`;
     box.classList.remove('hide');
@@ -2303,6 +2496,157 @@ function farmSearch(inputId, listId, getItems, onPick) {
   box.addEventListener('mousedown', (e) => e.preventDefault());
   box.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; inp.value = ''; box.classList.add('hide'); inp.blur(); onPick(b.dataset.id); scrollTo(0, 0); });
 }
+
+// ---------- 농가 묶기·입력 제외 설정 ----------
+let farmGroupTarget = null, farmRosterPreview = null;
+function namedFarm(id) {
+  const f = farmById(id);
+  return f ? fl(f.name, f.owner) : `목록에 없는 농가 (${id})`;
+}
+function farmGroupConflict(groups, parent, child) {
+  return Object.hasOwn(groups, parent) || (Object.hasOwn(groups, child) && groups[child] !== parent) || Object.values(groups).includes(child);
+}
+function parseFarmRoster(value, farms = FARMS.filter((f) => currentFarmId(f.id) === f.id)) {
+  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const exclude = /^제외\s*[:：]/.test(line);
+    const names = line.replace(/^제외\s*[:：]\s*/, '').split(',').map((s) => s.trim());
+    return { exclude, names: names.map((name) => ({ name, candidates: exactFarms(name, farms).map((f) => ({ f, on: true })) })) };
+  });
+}
+function planFarmRoster(rows, current, excluded) {
+  const groups = { ...current }, hidden = new Set(excluded), conflicts = [];
+  const representatives = new Map();
+  rows.forEach((row, i) => {
+    const picked = row.names.map(({ candidates }) => candidates.filter((c) => c.on).map((c) => c.f));
+    if (row.exclude) { for (const f of picked.flat()) hidden.add(f.id); return; }
+    const parent = picked[0]?.slice().sort((a, b) => b.cows.length - a.cows.length)[0]?.id;
+    if (parent) representatives.set(i, parent);
+    if (parent && Object.hasOwn(groups, parent)) conflicts.push({ i, child: parent });
+    for (const child of new Set(picked.flat().map((f) => f.id))) {
+      if (child === parent) continue;
+      if (!parent || farmGroupConflict(groups, parent, child)) { conflicts.push({ i, child }); continue; }
+      groups[child] = parent;
+    }
+  });
+  return { groups, excluded: [...hidden], conflicts, representatives };
+}
+function differentRespFarms(groups, current) {
+  const warnings = [], names = respNames();
+  const values = (name) => [names.includes(name), respFee(name)].join('/');
+  for (const [child, parent] of Object.entries(groups)) {
+    const a = farmById(child), b = farmById(parent);
+    if (current[child] !== parent && a && b && values(a.name) !== values(b.name)) warnings.push(`${a.name} / ${b.name}`);
+  }
+  return warnings;
+}
+function farmSettingsChanged() {
+  invalidateCowHistory();
+  if (st.farm && currentFarmId(st.farm.id) !== st.farm.id) {
+    st.farm = farmById(groupPrimaryId(st.farm.id));
+    defaultPrice({ background: true });
+  }
+  if (st.farm && !st.batch.length && !pendingDraft) {
+    const f = farmById(groupPrimaryId(st.farm.id));
+    if (f && f.id !== st.farm.id) st.farm = f;
+    if (!inputFarm(st.farm) && !$('cowQ').value && !$('cowNine').value) { st.farm = null; st.farmAuto = false; }
+    resetFarmPrice();
+  }
+  if (curTab === 'unpaid') renderUnpaid();
+  else renderTab(curTab);
+  saveDraft();
+}
+function saveFarmSettings(groups, excluded = excludedFarmIds()) {
+  const current = farmGroups(), oldExcluded = excludedFarmIds();
+  const changed = JSON.stringify(groups) !== JSON.stringify(current);
+  if (changed && (st.batch.length || pendingDraft)) { toast('입력 중인 소를 저장하거나 제거한 뒤 농가 묶음을 바꾸세요'); return false; }
+  const warnings = differentRespFarms(groups, current);
+  if (warnings.length && !confirm(`책임수정 여부나 단가가 다른 농가가 있습니다. 새 입력에는 대표 농가의 설정을 씁니다. 적용할까요?\n${warnings.join('\n')}`)) return false;
+  if (changed && !LS.set('farmGroups', groups)) { toast('농가 묶음이 저장되지 않았습니다'); return false; }
+  if (JSON.stringify(excluded) !== JSON.stringify(oldExcluded) && !LS.set('excludedFarms', excluded)) {
+    if (changed && !LS.set('farmGroups', current)) farmSettingsChanged();
+    toast('입력 제외가 저장되지 않았습니다'); return false;
+  }
+  farmSettingsChanged();
+  return true;
+}
+function renderFarmSettings() {
+  const groups = farmGroups(), byParent = new Map();
+  for (const [child, parent] of Object.entries(groups)) {
+    if (!byParent.has(parent)) byParent.set(parent, []);
+    byParent.get(parent).push(child);
+  }
+  $('farmGroupRows').innerHTML = [...byParent].map(([parent, children]) => `<div class="card" data-primary="${esc(parent)}">
+    <div class="frow"><strong class="m">${esc(namedFarm(parent))}</strong>
+      <button type="button" class="chip" data-group-add>추가</button><button type="button" class="chip" data-group-clear>묶음 풀기</button></div>
+    ${children.map((id) => `<div class="frow" data-member="${esc(id)}"><span class="m">${esc(namedFarm(id))}</span>
+      ${farmById(id) ? '<button type="button" class="chip" data-group-promote>대표로</button>' : ''}
+      <button type="button" class="chip" data-group-remove>빼기</button></div>`).join('')}</div>`).join('') || '<p class="mut">묶은 농가가 없습니다</p>';
+  $('farmGroupTarget').textContent = farmGroupTarget ? `대표 농가 · ${namedFarm(farmGroupTarget)}` : '';
+  $('farmGroupChildBox').classList.toggle('hide', !farmGroupTarget);
+  $('excludedFarmRows').innerHTML = excludedFarmIds().map((id) => `<div class="frow"><span class="m">${esc(namedFarm(id))}</span><button type="button" class="chip" data-include="${esc(id)}">해제</button></div>`).join('') || '<p class="mut">제외한 농가가 없습니다</p>';
+}
+function selectFarmGroupTarget(id) {
+  if (Object.hasOwn(farmGroups(), id)) return toast('이미 다른 묶음의 하위 농가입니다');
+  farmGroupTarget = id; renderFarmSettings(); $('farmGroupChild').focus();
+}
+farmSearch('farmGroupPrimary', 'farmGroupPrimaryList', () => FARMS.filter((f) => currentFarmId(f.id) === f.id), selectFarmGroupTarget);
+farmSearch('farmGroupChild', 'farmGroupChildList', () => FARMS.filter((f) => f.id !== farmGroupTarget && currentFarmId(f.id) === f.id), (id) => {
+  const groups = { ...farmGroups() };
+  if (!farmById(farmGroupTarget)) return toast('목록에 있는 대표 농가를 고르세요');
+  if (farmGroupConflict(groups, farmGroupTarget, id)) return toast('이미 다른 묶음에 속한 농가입니다');
+  groups[id] = farmGroupTarget;
+  saveFarmSettings(groups);
+});
+farmSearch('excludeFarm', 'excludeFarmList', () => FARMS.filter((f) => currentFarmId(f.id) === f.id && !isExcludedFarm(f.id)), (id) => saveFarmSettings(farmGroups(), [...excludedFarmIds(), id]));
+$('farmGroupRows').addEventListener('click', (e) => {
+  const b = e.target.closest('button'), parent = b?.closest('[data-primary]')?.dataset.primary;
+  if (!b || !parent) return;
+  if (b.hasAttribute('data-group-add')) return selectFarmGroupTarget(parent);
+  const groups = { ...farmGroups() }, id = b.closest('[data-member]')?.dataset.member;
+  if (b.hasAttribute('data-group-clear')) {
+    for (const child of Object.keys(groups)) if (groups[child] === parent) delete groups[child];
+  } else if (id && groups[id] === parent && b.hasAttribute('data-group-promote')) {
+    delete groups[id];
+    for (const child of Object.keys(groups)) if (groups[child] === parent) groups[child] = id;
+    groups[parent] = id;
+    if (saveFarmSettings(groups) && farmGroupTarget === parent) { farmGroupTarget = id; renderFarmSettings(); }
+    return;
+  } else if (id && groups[id] === parent && b.hasAttribute('data-group-remove')) delete groups[id];
+  if (saveFarmSettings(groups) && farmGroupTarget === parent && !Object.values(groups).includes(parent)) { farmGroupTarget = null; renderFarmSettings(); }
+});
+$('excludedFarmRows').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-include]');
+  if (b) saveFarmSettings(farmGroups(), excludedFarmIds().filter((id) => id !== b.dataset.include));
+});
+function renderFarmRoster() {
+  const rows = farmRosterPreview || [];
+  const { representatives, conflicts } = planFarmRoster(rows, farmGroups(), excludedFarmIds());
+  $('farmRosterPreview').innerHTML = rows.map((row, i) => `<div class="card"><strong>${row.exclude ? '입력 제외' : '농가 묶기'}</strong>
+    ${row.names.map(({ name, candidates }, j) => `<div><span>${esc(name || '빈 이름')}</span>
+      ${candidates.length ? candidates.map(({ f, on }, k) => {
+        const conflict = conflicts.some((c) => c.i === i && c.child === f.id);
+        const role = on && representatives.get(i) === f.id ? ' · 대표' : '';
+        const label = `${fl(f.name, f.owner)}${conflict ? ' · 충돌 또는 대표 미선택' : role}`;
+        return candidates.length > 1 ? `<label class="frow"><input type="checkbox" data-roster="${i}/${j}/${k}"${on ? ' checked' : ''}> ${esc(label)}</label>` : `<div class="mut">${esc(label)}</div>`;
+      }).join('') : '<span class="mut"> · 미발견</span>'}</div>`).join('')}</div>`).join('');
+  $('farmRosterApply').classList.toggle('hide', !rows.length);
+}
+$('farmRoster').addEventListener('input', () => { farmRosterPreview = null; renderFarmRoster(); });
+$('farmRosterPreviewBtn').addEventListener('click', () => { farmRosterPreview = parseFarmRoster($('farmRoster').value); renderFarmRoster(); });
+$('farmRosterPreview').addEventListener('change', (e) => {
+  const b = e.target.closest('[data-roster]');
+  if (!b) return;
+  const [i, j, k] = b.dataset.roster.split('/').map(Number);
+  farmRosterPreview[i].names[j].candidates[k].on = b.checked;
+  renderFarmRoster();
+});
+$('farmRosterApply').addEventListener('click', () => {
+  if (!farmRosterPreview) return;
+  const { groups, excluded } = planFarmRoster(farmRosterPreview, farmGroups(), excludedFarmIds());
+  if (!saveFarmSettings(groups, excluded)) return;
+  $('farmRoster').value = ''; farmRosterPreview = null; renderFarmRoster();
+  toast('명단을 적용했습니다');
+});
 
 // ---------- 임신감정 ----------
 // 감정 상태 (사장님 결정 2026-11-27):
@@ -2356,10 +2700,10 @@ function laterJudged(r, skip = null) {
   // 앞 기록은 같은 발정(heatGroup: 같은 농가·연수정·분만과 다른 농가 기록으로 끊음)일 때만. 3일 연수정 포함, A→B→A 복귀는 다른 발정
   const grp = typeof heatGroup === 'function' && typeof records === 'function' ? new Set(heatGroup(r, records()).map((g) => g.id)) : null;
   return (BYTAG.get(r.tag) || []).some((x) => x.id !== r.id && !skip?.has(x.id) && (x.preg === 'Y' || x.preg === 'N')
-    && (x.date >= r.date ? dayGap(x.date, r.date) >= 0 : grp ? grp.has(x.id) : dayGap(r.date, x.date) <= 1 && x.farmId === r.farmId && !crossesCalving(x.date, r.date, c)));
+    && (x.date >= r.date ? dayGap(x.date, r.date) >= 0 : grp ? grp.has(x.id) : dayGap(r.date, x.date) <= 1 && sameGroup(x.farmId, r.farmId) && !crossesCalving(x.date, r.date, c)));
 }
 const pregSig = (r) => JSON.stringify([r.id, r.tag, r.date, r.farmId, r.preg ?? null, !!r.paid, Number(r.received) || 0, Number(r.discount) || 0, r.pays?.length || 0, Number(r.price) || 0, !!r.deleted, !!r.resp, r.respMode ?? null, !!isNewR(r)]);
-const laterOtherFarm = (r, all) => all.some((x) => x.tag === r.tag && x.farmId !== r.farmId && !x.deleted && (x.date > r.date || (x.date === r.date && compareCowRecords(r, x) < 0)));
+const laterOtherFarm = (r, all) => all.some((x) => x.tag === r.tag && !sameGroup(x.farmId, r.farmId) && !x.deleted && (x.date > r.date || (x.date === r.date && compareCowRecords(r, x) < 0)));
 // 감정 바꾸기·취소: 그 발정의 감정은 기준 기록(heatAnchor) 하나에 두고, 같은 발정 다른 기록의 감정은 지운다
 function setPreg(id, v) {
   const plan = (all) => {
@@ -2417,7 +2761,7 @@ function calvingOf(tag, calvings = LS.get('calvings', {})) {
 function inseminationsBeforeCalving(cow, day) {
   let last, confirmed;
   for (const r of cowHistoryIndex().get(cow.tag)?.rows || []) {
-    if (r.farmId !== cow.farm.id || !validDay(r.date) || r.date >= day) continue;
+    if (!sameGroup(r.farmId, cow.farm.id) || !validDay(r.date) || r.date >= day) continue;
     if (!last || compareCowRecords(last, r) < 0) last = r;
     if (r.preg === 'Y' && (!confirmed || compareCowRecords(confirmed, r) < 0)) confirmed = r;
   }
@@ -2513,6 +2857,8 @@ function extPregSaved() {
 }
 function saveExtPreg(farmId, tag, result, guess) {
   if (farmId == null || !/^\d{12}$/.test(tag)) return false;
+  const idInList = FARMS.find((f) => String(f.id) === String(farmId))?.id;
+  if (idInList != null) farmId = idInList;
   const label = extLabel(farmId, tag);
   const svc = askSvcDay(`${label}\n다른 수정사 수정 소 · ${result === 'Y' ? '임신' : '공태'}으로 기록합니다 (청구 없음)`, guess, tag); // 공태도 수정일을 받아 앱 기록과 순서를 맞춤
   if (svc === null) return false;
@@ -2600,7 +2946,7 @@ function cowStatusRows(tab, day = today()) {
 function cowStatusGroups(rows) {
   const farms = new Map();
   for (const row of rows) {
-    const { id, name, owner } = row.farm;
+    const { id, name, owner } = groupFarm(row.farm.id, row.farm.name, row.farm.owner);
     if (!farms.has(id)) farms.set(id, { id, name, owner, rows: [] });
     farms.get(id).rows.push(row);
   }
@@ -2624,7 +2970,7 @@ function cowStatusGroupHtml(rows, pregnant) {
         : row.open ? `공태 판정 · ${row.noCalving ? '분만일 모름 (수정 후 일수)' : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`}`
         : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`;
       return `<div class="cow-status-row">
-        <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)} ${pregnant ? `${badge} <span class="badge">${esc(row.round)}회차</span>` : row.open ? '<span class="badge due">공태</span>' : ''}</div>
+        <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(row.sourceId, row.sourceName)} ${pregnant ? `${badge} <span class="badge">${esc(row.round)}회차</span>` : row.open ? '<span class="badge due">공태</span>' : ''}</div>
           <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div>
           ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
         <strong class="cow-status-days">${pregnant ? '<small>수정일</small>' : row.noCalving ? '<small>수정 후</small>' : '<small>분만일</small>'}+${esc(row.days)}${pregnant ? '' : '일'}</strong>
@@ -2640,7 +2986,7 @@ function extStatusRowHtml(row, pregnant) {
     : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc}` : ''}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} · 분만 ${monthDay(row.base)}`;
   const label = pregnant ? (e.svc ? '수정일' : '감정일') : row.actual ? '분만일' : '감정 후', calvingBtn = pregnant || row.actual;
   return `<div class="cow-status-row">
-    <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
+    <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(e.farmId, e.farm)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
       <div class="cow-status-meta">${esc(meta)}</div>
       ${pregnant && !e.svc ? `<button type="button" class="badge wait cow-status-warning" data-extsvc="${esc(e.id)}">수정일자 없음 · 눌러서 기록</button>` : ''}
       ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
@@ -2656,16 +3002,17 @@ const cowStatusFarms = { pregnant: null, 'breed-wait': null };
 const statusFarmLabels = { preg: '감정 대기', pregnant: '임신', 'breed-wait': '대기', 'preg-log': '감정', conception: '성과지표' };
 // 입력·감정대기·임신·수정대기 탭이 같은 농가를 함께 쓴다 (id가 null이면 세 목록 탭만 전체 농가)
 function setSharedFarm(id) {
+  id = groupPrimaryId(id);
   if (pregFarm !== id) $('presumedSearch').value = '';
   pregFarm = id; cowStatusFarms.pregnant = id; cowStatusFarms['breed-wait'] = id;
   conceptionFarm = id; unpaidFarm = id; // 수태율·미수도 같은 농가를 따라간다 (미수가 없는 농가면 renderUnpaid가 목록으로)
 }
 // 목록 탭에서 고른 농가를 입력 탭에도 반영 (입력 중인 소가 있으면 그대로 둠)
 function shareFarmToInput(id) {
-  if (id == null || st.farm?.id === id) return;
-  const f = FARMS.find((x) => x.id === id);
-  if (!f) return;
-  if (st.batch.length || (pendingDraft && pendingDraft.farmId !== id)) { toast('입력 중인 소가 있어 입력 탭 농가는 그대로 둡니다'); return; }
+  const source = farmById(id), f = inputFarm(source);
+  if (source && !f) return toast(HIDDEN_FARM_HINT);
+  if (!f || st.farm?.id === f.id) return;
+  if (st.batch.length || (pendingDraft && !sameGroup(pendingDraft.farmId, id))) { toast('입력 중인 소가 있어 입력 탭 농가는 그대로 둡니다'); return; }
   if (pendingDraft && restorePendingDraft()) return;
   selectFarm(f);
 }
@@ -2678,7 +3025,7 @@ function pickStatusFarm(tab, id) {
     return;
   }
   if (tab === 'preg-log') {
-    pregLogFarm = id;
+    pregLogFarm = groupPrimaryId(id);
     renderPregLog();
   } else {
     setSharedFarm(id);
@@ -2712,7 +3059,7 @@ function statusFarmPicker(tab, label) {
   };
   const renderSearch = () => {
     const q = input.value.trim().replace(/\s/g, '');
-    const matches = q ? farmMatches(q, items).slice(0, 8) : items.slice(0, 8);
+    const matches = q ? groupedFarmMatches(q, items).slice(0, 8) : items.slice(0, 8);
     list.classList.toggle('hide', !matches.length);
     if (!matches.length && !q) { list.textContent = ''; return; }
     list.innerHTML = matches.length ? matches.map((item) => `<button type="button" data-id="${esc(item.id)}"><span>${esc(fl(item.name, item.owner))}${item.s < 1.5 ? ' <small style="color:var(--warn)">비슷한 이름</small>' : ''}</span><small>${esc(count(item))}</small></button>`).join('')
@@ -2766,7 +3113,7 @@ function renderCowStatusTab(tab) {
   const pregnant = tab === 'pregnant';
   let rows = cowStatusRows(tab);
   const items = cowStatusGroups(rows).map(({ id, name, owner, rows: farmRows }) => ({ id, name, owner, n: farmRows.length }));
-  const id = cowStatusFarms[tab];
+  const id = groupPrimaryId(cowStatusFarms[tab]);
   let selected = null;
   if (id != null) {
     selected = items.find((f) => f.id === id);
@@ -2774,7 +3121,7 @@ function renderCowStatusTab(tab) {
       const farm = FARMS.find((f) => f.id === id) || farmCowInseminations().find(({ cow }) => cow.farm.id === id)?.cow.farm;
       selected = { name: farm?.name || id, owner: farm?.owner, n: 0 };
     }
-    rows = rows.filter((row) => row.farm.id === id);
+    rows = rows.filter((row) => sameGroup(row.farm.id, id));
   }
   statusFarmPickers[tab].update(items, selected);
   const confirmed = pregnant ? rows.filter((r) => r.confirmed).length : 0;
@@ -2849,7 +3196,7 @@ calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calving
 const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened && !laterJudged(r))) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS && !(validDay(CALV[r.tag]) && CALV[r.tag] > r.date); // 수정 뒤 분만 기록이 있으면 수정대기 쪽
 function pregQueueRows(rows, rounds) {
   return rows.map((r) => `<div class="cow-status-row">
-    <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
+    <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)}${farmOriginBadge(r.farmId, r.farm)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
       <div class="cow-status-meta">수정 ${esc(r.date)} ${esc(kpnName(r.kpn))}${r.dupKpn ? ' 외 ' + esc(r.dupKpn.map(kpnName).join(', ')) : ''} · 분만예정 ${esc(calvingDate(r.date))}</div></div>
     <strong class="cow-status-days">+${esc(daysAgo(r.date))}일</strong>
     <button type="button" class="pay status-action" data-preg="Y" data-id="${esc(r.id)}">임신</button>
@@ -2863,15 +3210,17 @@ function pregGroupLabel({ name, owner, n, resp }) {
   return `${label} <span class="badge due" title="${esc(billingNote)}">책임수정</span>`;
 }
 function renderPregTab() {
+  pregFarm = groupPrimaryId(pregFarm);
   const all = records(); refreshLater(all);
   const pending = new Map(), respFarms = new Set(respNames()), ext = extEffective();
   for (const r of all) {
     if (!isPregPending(r) || ext.has(r.tag)) continue;
-    if (!pending.has(r.farmId)) pending.set(r.farmId, []);
-    pending.get(r.farmId).push(r);
+    const id = groupPrimaryId(r.farmId);
+    if (!pending.has(id)) pending.set(id, []);
+    pending.get(id).push(r);
   }
   const groups = [...pending].map(([id, farmRecords]) => {
-    const rows = pregListOf(farmRecords), { farm: name, owner } = farmRecords[0];
+    const r0 = farmRecords[0], rows = pregListOf(farmRecords), { name, owner } = groupFarm(r0.farmId, r0.farm, r0.owner);
     const first = farmRecords.reduce((date, r) => r.date < date ? r.date : date, farmRecords[0].date);
     return { id, name, owner: ownerOf(id, owner), n: rows.length, rows, first,
       resp: respFarms.has(name) || farmRecords.some((r) => r.resp) };
@@ -2883,8 +3232,8 @@ function renderPregTab() {
     candidates.set(farm.id, item);
   }
   // 감정할 소가 없는 농가도 이름으로 찾을 수 있게 (0두로 표시)
-  for (const f of FARMS) if (!candidates.has(f.id)) candidates.set(f.id, { id: f.id, name: f.name, owner: f.owner, n: 0, presumed: 0 });
-  for (const e of Object.values(extPregMap())) if (validExt(e) && !candidates.has(e.farmId)) candidates.set(e.farmId, { id: e.farmId, name: e.farm || String(e.farmId), owner: e.owner, n: 0, presumed: 0 });
+  for (const f of FARMS) if (groupPrimaryId(f.id) === f.id && !candidates.has(f.id)) candidates.set(f.id, { id: f.id, name: f.name, owner: f.owner, n: 0, presumed: 0 });
+  for (const e of Object.values(extPregMap())) if (validExt(e) && groupPrimaryId(e.farmId) === e.farmId && !candidates.has(e.farmId)) candidates.set(e.farmId, { id: e.farmId, name: e.farm || String(e.farmId), owner: e.owner, n: 0, presumed: 0 });
   const items = [...candidates.values()];
   const selected = pregFarm != null;
   const group = selected ? groups.find(({ id }) => id === pregFarm) : null;
@@ -2895,8 +3244,8 @@ function renderPregTab() {
   $('pregSelected').classList.toggle('hide', !selected);
   const rounds = farmCowRounds();
   if (selected) {
-    const record = all.find((r) => r.farmId === pregFarm);
-    const name = record?.farm || FARMS.find((f) => f.id === pregFarm)?.name || candidates.get(pregFarm)?.name || pregFarm;
+    const record = all.find((r) => sameGroup(r.farmId, pregFarm));
+    const name = record && groupFarm(record.farmId, record.farm, record.owner).name || farmById(pregFarm)?.name || candidates.get(pregFarm)?.name || pregFarm;
     const farm = group || { name, owner: ownerOf(pregFarm, record?.owner), n: 0, resp: respFarms.has(name) || record?.resp };
     statusFarmPickers.preg.update(items, { ...farm, presumed: candidates.get(pregFarm)?.presumed });
     const disabled = rows.length ? '' : ' disabled';
@@ -2915,7 +3264,7 @@ function renderPregTab() {
 }
 $('pregFarms').addEventListener('click', (e) => {
   const button = e.target.closest('[data-pfarm]');
-  if (button) pickStatusFarm('preg', records().find((r) => String(r.farmId) === button.dataset.pfarm)?.farmId ?? null);
+  if (button) pickStatusFarm('preg', records().map((r) => groupPrimaryId(r.farmId)).find((id) => String(id) === button.dataset.pfarm) ?? null);
 });
 function presumedCows() {
   return cowStatusRows('pregnant').filter((row) => !row.confirmed && !row.lastRec?.preg);
@@ -2927,10 +3276,10 @@ function pregSearchPool(farmId) {
   const all = records(); refreshLater(all);
   const byFarm = new Map();
   const ext = extEffective();
-  for (const r of all) if (isPregPending(r) && !ext.has(r.tag) && (farmId == null || r.farmId === farmId)) { if (!byFarm.has(r.farmId)) byFarm.set(r.farmId, []); byFarm.get(r.farmId).push(r); }
+  for (const r of all) if (isPregPending(r) && !ext.has(r.tag) && (farmId == null || sameGroup(r.farmId, farmId))) { const id = groupPrimaryId(r.farmId); if (!byFarm.has(id)) byFarm.set(id, []); byFarm.get(id).push(r); }
   const pool = [];
   for (const rs of byFarm.values()) for (const r of pregListOf(rs)) pool.push({ kind: '감정대기', tag: r.tag, farmId: r.farmId, farm: r.farm, owner: ownerOf(r.farmId, r.owner), date: heatEnd(r), kpn: r.kpn, days: daysAgo(heatEnd(r)), id: r.id });
-  for (const row of presumedCows()) if (farmId == null || row.farm.id === farmId) pool.push({ kind: '추정임신', tag: row.tag, farmId: row.farm.id, farm: row.farm.name, owner: row.farm.owner, date: row.lastDate, kpn: row.lastRec?.kpn, days: row.days, id: row.lastRec?.id });
+  for (const row of presumedCows()) if (farmId == null || sameGroup(row.farm.id, farmId)) pool.push({ kind: '추정임신', tag: row.tag, farmId: row.sourceId ?? row.farm.id, farm: row.sourceName ?? row.farm.name, owner: row.farm.owner, date: row.lastDate, kpn: row.lastRec?.kpn, days: row.days, id: row.lastRec?.id });
   return pool;
 }
 // 감정한 소 (대표 요청 2026-12-11): 감정대기 검색에서 찾아 임신↔공태로 바꾸거나 감정대기로 되돌린다 (수금과 상관없이).
@@ -2938,7 +3287,7 @@ function pregSearchPool(farmId) {
 function judgedRows(farmId) {
   const all = records(); refreshLater(all);
   const ext = extEffective(), by = new Map();
-  for (const r of all) if ((r.preg === 'Y' || r.preg === 'N') && validDay(r.date) && (farmId == null || r.farmId === farmId)) { const b = by.get(r.tag); if (!b || compareCowRecords(b, r) < 0) by.set(r.tag, r); }
+  for (const r of all) if ((r.preg === 'Y' || r.preg === 'N') && validDay(r.date) && (farmId == null || sameGroup(r.farmId, farmId))) { const b = by.get(r.tag); if (!b || compareCowRecords(b, r) < 0) by.set(r.tag, r); }
   const out = [];
   for (const r of by.values()) {
     const end = heatEnd(r);
@@ -2971,25 +3320,27 @@ function cowEvents(tag, farmId, listDay, idx = cowEventIndex()) {
   return ev.sort((a, b) => b[0].localeCompare(a[0])).slice(0, 3).map(([d, t]) => `${ymd(d)} ${t}`).join(' · ');
 }
 function farmCowPool(farmId) {
-  const tags = new Map(), farm = FARMS.find((f) => f.id === farmId);
-  for (const c of farm?.cows || []) tags.set(cowTag(c), validDay(c.last) ? c.last : '');
-  for (const r of records()) if (r.farmId === farmId && /^\d{12}$/.test(r.tag || '') && !tags.has(r.tag)) tags.set(r.tag, '');
-  for (const e of Object.values(extPregMap())) if (validExt(e) && e.farmId === farmId && !tags.has(e.tag)) tags.set(e.tag, '');
-  for (const h of holdState().valid) if (h.farmId === farmId && !tags.has(h.tag)) tags.set(h.tag, '');
+  const tags = new Map(), farm = farmById(groupPrimaryId(farmId));
+  for (const c of farm ? groupCows(farm) : []) tags.set(cowTag(c), { farmId: cardFarmId(c, farm.id), listDay: validDay(c.last) ? c.last : '' });
+  const add = (r) => { if (sameGroup(r.farmId, farmId) && /^\d{12}$/.test(r.tag || '') && !tags.has(r.tag)) tags.set(r.tag, { farmId: r.farmId, farm: r.farm, owner: r.owner, listDay: '' }); };
+  for (const r of records().slice().sort((a, b) => compareCowRecords(b, a))) add(r);
+  for (const e of Object.values(extPregMap())) if (validExt(e)) add(e);
+  for (const h of holdState().valid) add(h);
   const pend = new Map(pregSearchPool(farmId).filter((x) => x.id).map((x) => [x.tag, x])), judged = new Map(judgedRows(farmId).map((x) => [x.tag, x]));
   const ext = extEffective(), preg = new Map(), wait = new Map();
-  for (const row of cowStatusRows('pregnant')) if (row.farm.id === farmId) preg.set(row.tag, row);
-  for (const row of cowStatusRows('breed-wait')) if (row.farm.id === farmId) wait.set(row.tag, row);
-  const name = farm?.name || '', owner = farm?.owner;
-  return [...tags].map(([tag, listDay]) => {
-    const base = { tag, farmId, farm: name, owner, pool: true, listDay }, p = pend.get(tag), e = ext.get(tag), pr = preg.get(tag), w = wait.get(tag);
-    if (p) return { ...p, ...base, info: `수정 ${p.date}${p.kpn ? ' ' + kpnName(p.kpn) : ''} · +${p.days}일 · 분만예정 ${monthDay(expectedCalvingDay(p.date))}` };
+  for (const row of cowStatusRows('pregnant')) if (sameGroup(row.farm.id, farmId)) preg.set(row.tag, row);
+  for (const row of cowStatusRows('breed-wait')) if (sameGroup(row.farm.id, farmId)) wait.set(row.tag, row);
+  return [...tags].map(([tag, source]) => {
+    const f = farmById(source.farmId), { listDay } = source;
+    const base = { ...source, tag, farm: f?.name || source.farm || '', owner: f?.owner ?? source.owner, pool: true }, p = pend.get(tag), e = ext.get(tag), pr = preg.get(tag), w = wait.get(tag);
+    if (p) return { ...base, ...p, info: `수정 ${p.date}${p.kpn ? ' ' + kpnName(p.kpn) : ''} · +${p.days}일 · 분만예정 ${monthDay(expectedCalvingDay(p.date))}` };
     const j = judged.get(tag);
-    if (j) return { ...j, ...base, info: judgedInfo(j) };
+    if (j) return { ...base, ...j, info: judgedInfo(j) };
     const guess = pr && !pr.ext ? pr.lastDate : listDay;
-    if (pr) return { ...base, kind: pr.ext ? '다른 수정사 임신' : pr.confirmed ? '임신 확인' : '추정임신', ext: e,
+    const extSource = e && sameGroup(e.farmId, farmId) ? { farmId: e.farmId, farm: e.farm, owner: e.owner } : {};
+    if (pr) return { ...base, ...extSource, kind: pr.ext ? '다른 수정사 임신' : pr.confirmed ? '임신 확인' : '추정임신', ext: e,
       info: pr.expected ? `${pr.ext ? '수정 ' + pr.ext.svc : '수정 ' + pr.lastDate} · 분만예정 ${monthDay(pr.expected)}` : '수정일자 없음 · 분만예정 모름', guess };
-    if (w) return { ...base, kind: w.ext && w.open ? '다른 수정사 공태' : w.open ? '공태' : '수정대기', ext: e,
+    if (w) return { ...base, ...extSource, kind: w.ext && w.open ? '다른 수정사 공태' : w.open ? '공태' : '수정대기', ext: e,
       info: w.base ? `${w.actual ? '분만' : '예상분만'} ${w.base}` : '분만일 모름', guess };
     return { ...base, kind: '기록 없음', info: '', guess };
   });
@@ -3008,20 +3359,21 @@ function renderPresumedSearch() {
   const digits = $('presumedSearch').value.replace(/\D/g, '');
   const matches = presumedMatches(pregFarm, digits), evIdx = matches.some((x) => x.pool) ? cowEventIndex() : null;
   $('presumedList').innerHTML = matches.map((row) => {
+    const group = groupFarm(row.farmId, row.farm, row.owner);
     const [mid, first, four, end] = fmtTag(row.tag.slice(0, 3), row.tag.slice(3)).split(' ');
     const kpn = kpnName(row.kpn);
     if (row.pool) { // 농가를 고른 검색: 상태·최근 일·분만예정
       const ours = !!row.id, wait = row.kind === '감정대기' || row.kind === '추정임신' || row.kind === '수정대기';
       return `<div class="cow-status-row"><div>
-        <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
+        <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${farmOriginBadge(row.farmId, row.farm)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
         ${row.info ? `<div class="cow-status-meta">${esc(row.info)}</div>` : ''}
         <div class="cow-status-meta">최근: ${esc(cowEvents(row.tag, row.farmId, row.listDay, evIdx) || '기록 없음')}</div>
         ${ours ? '' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
         ${row.judged ? judgedButtons(row) : ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
-          : `<button type="button" class="pay status-action" data-ext="Y" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-tag="${esc(row.tag)}">공태</button>`}</div>`;
+          : `<button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}">공태</button>`}</div>`;
     }
     return `<div class="cow-status-row"><div>
-      <div class="cow-status-meta">${esc(fl(row.farm, row.owner))}</div>
+      <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(row.farmId, row.farm)}</div>
       <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${row.kind === '감정대기' || row.kind === '임신 확인' ? '' : row.kind === '공태' ? ' due' : ' wait'}">${esc(row.kind)}</span></div>
       <div class="cow-status-meta">${row.judged ? esc(judgedInfo(row)) : `수정 ${esc(row.date)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}일`}</div></div>
       ${row.judged ? judgedButtons(row) : row.id
@@ -3033,7 +3385,7 @@ $('presumedSearch').addEventListener('input', renderPresumedSearch);
 $('presumedList').addEventListener('click', (e) => {
   const x = e.target.closest('[data-ext]'), del = e.target.closest('[data-extdel]');
   if (del) { deleteExtPreg(del.dataset.extdel); return; }
-  if (x) { if (saveExtPreg(pregFarm, x.dataset.tag, x.dataset.ext, x.dataset.guess)) renderPresumedSearch(); return; }
+  if (x) { if (saveExtPreg(x.dataset.farm ?? pregFarm, x.dataset.tag, x.dataset.ext, x.dataset.guess)) renderPresumedSearch(); return; }
   const b = e.target.closest('[data-presumed]');
   if (b && setPreg(b.dataset.id, b.dataset.presumed || null)) { // '' = 되돌리기(감정 취소 → 감정대기)
     $('presumedSearch').value = '';
@@ -3053,15 +3405,17 @@ function pregLogCounts(rows) {
   return `임신 ${yes} · 공태 ${rows.length - yes}`;
 }
 function renderPregLog() {
+  pregLogFarm = groupPrimaryId(pregLogFarm);
   const all = pregLogRows(records()), day = today();
   const start = pregLogDays ? shiftDay(day, 1 - pregLogDays) : null;
   const farms = new Map(), groups = new Map(), visible = [];
   for (const row of all) {
     const { r } = row;
-    if (!farms.has(r.farmId)) farms.set(r.farmId, { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), n: 0 });
+    const f = groupFarm(r.farmId, r.farm, ownerOf(r.farmId, r.owner));
+    if (!farms.has(f.id)) farms.set(f.id, { ...f, n: 0 });
     if (start && (!row.day || row.day < start || row.day > day)) continue;
-    farms.get(r.farmId).n++;
-    if (pregLogFarm != null && r.farmId !== pregLogFarm) continue;
+    farms.get(f.id).n++;
+    if (pregLogFarm != null && f.id !== pregLogFarm) continue;
     if (!groups.has(row.day)) groups.set(row.day, []);
     groups.get(row.day).push(row);
     visible.push(row);
@@ -3077,15 +3431,16 @@ function renderPregLog() {
       ${rows.map(({ r, at }) => {
         const [mid, first, four, end] = fmtTag(r.tag.slice(0, 3), r.tag.slice(3)).split(' ');
         const other = r.preg === 'Y' ? 'N' : 'Y';
+        const group = groupFarm(r.farmId, r.farm, ownerOf(r.farmId, r.owner));
         const time = Number.isFinite(at) ? new Date(at).toTimeString().slice(0, 5) : '';
         if (r.ext) return `<div class="cow-status-row"><div>
-          <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
+          <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
           <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
           <div class="cow-status-meta">${r.ext.svc ? `수정 ${esc(r.ext.svc)}` : '수정일 모름'}${time ? ' · ' + esc(time) : ''}</div></div>
           <button type="button" class="pay status-action" data-log-ext="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
           <button type="button" class="x status-action" data-log-ext="" data-id="${esc(r.id)}">감정 취소</button></div>`;
         return `<div class="cow-status-row"><div>
-          <div class="cow-status-meta">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
+          <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
           <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}${pregLocked(r) ? ' · 수금 있음' : ''}</div></div>
           <button type="button" class="x status-action" style="color:var(--mut);margin-right:10px" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button>
@@ -3182,6 +3537,7 @@ function conceptionYearServices(services, year, now) {
 // 한 농가의 올해 수태율 — 농가 이름 옆 표시용. 확정(감정으로 확인)만 센다 (대표 결정 2026-12-08: 추정임신은 성적에 넣지 않음)
 function farmRateLabel(farmId) {
   if (farmId == null) return '';
+  farmId = groupPrimaryId(farmId);
   const day = today(), now = Date.parse(day), year = day.slice(0, 4), cows = farmCowInseminations(), moved = supersededCows(cows), list = [];
   for (const entry of cows) {
     if (entry.cow.farm.id !== farmId || moved.has(entry) || !entry.services.some((x) => x.date.startsWith(year))) continue;
@@ -3216,7 +3572,7 @@ function farmTierMap() {
   try { const v = JSON.parse(localStorage.getItem('farmTier')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
 function farmTierOf(farmId, tiers = farmTierMap()) {
-  return tiers && tiers[farmId] === 'heavy' ? 'heavy' : 'light';
+  return tiers && tiers[groupPrimaryId(farmId)] === 'heavy' ? 'heavy' : 'light';
 }
 // 한 수정의 판정: P 임신 확인 · F 공태(결과 N 또는 재수정) · U 기한이 지났는데 결과 없음 · W 아직 기한 전(분모에서 뺌)
 function performanceOutcome(service, next, now, dueDays) {
@@ -3252,6 +3608,7 @@ function performanceStats(list, firstOnly = false) {
 }
 // 지금 상태 (연도와 무관): 마지막 수정이 300일 안인 소만. 임신·수정대기 탭과 같은 경계
 function performanceStatus(farmId, now, day, dueDays, recheckDays) {
+  farmId = groupPrimaryId(farmId);
   const calvings = LS.get('calvings', {}), cows = farmCowInseminations(), moved = supersededCows(cows);
   const s = { total: 0, pregnant: 0, wait: 0, open: 0, check: 0, presumed: 0, maxLate: 0, repeat: 0, calvingDue: 0, recheck: 0 };
   for (const entry of cows) {
@@ -3325,6 +3682,7 @@ function perfStatusHtml(s, tier, dueDays) {
     <div class="perf-go"><button type="button" class="chip" data-go="preg">감정 대기 목록 →</button><button type="button" class="chip" data-go="pregnant">임신 목록 →</button></div></div>`;
 }
 function renderConception() {
+  conceptionFarm = groupPrimaryId(conceptionFarm);
   const day = today(), now = Date.parse(day), currentYear = day.slice(0, 4), cows = farmCowInseminations();
   const years = new Set([currentYear]);
   for (const { services } of cows) for (const s of services) years.add(s.date.slice(0, 4));
@@ -3452,14 +3810,14 @@ function pregListOf(rs) {
 function pregText(farmId) {
   const all = records(); refreshLater(all);
   const ext = extEffective();
-  const fr = pregListOf(all.filter((r) => r.farmId === farmId && isPregPending(r) && !ext.has(r.tag)));
+  const fr = pregListOf(all.filter((r) => sameGroup(r.farmId, farmId) && isPregPending(r) && !ext.has(r.tag)));
   if (!fr.length) return '';
-  const rd = farmCowRounds(), t = today();
+  const rd = farmCowRounds(), t = today(), f = groupFarm(fr[0].farmId, fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner));
   const lines = fr.map((r, i) => {
     const n = r.tag.slice(3);
-    return `${i + 1}. ${n.slice(4, 8)} (${fmtTag(r.tag.slice(0, 3), n)})\n   ${rd.get(r.id) || 1}회차 · ${kpnName(r.kpn)}${r.dupKpn ? '+' + r.dupKpn.map(kpnName).join('+') : ''} · ${r.date} 수정 (${daysAgo(r.date)}일) · 분만예정 ${calvingDate(r.date)}`;
+    return `${i + 1}. ${n.slice(4, 8)} (${fmtTag(r.tag.slice(0, 3), n)})${farmOrigin(r.farmId, r.farm) ? ` · ${farmOrigin(r.farmId, r.farm)}` : ''}\n   ${rd.get(r.id) || 1}회차 · ${kpnName(r.kpn)}${r.dupKpn ? '+' + r.dupKpn.map(kpnName).join('+') : ''} · ${r.date} 수정 (${daysAgo(r.date)}일) · 분만예정 ${calvingDate(r.date)}`;
   });
-  return `[${fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner))}] 임신감정 리스트\n${t.slice(5).replace('-', '/')} 기준 · ${fr.length}두 · 오래된 수정일 순\n\n${lines.join('\n')}`;
+  return `[${fl(f.name, f.owner)}] 임신감정 리스트\n${t.slice(5).replace('-', '/')} 기준 · ${fr.length}두 · 오래된 수정일 순\n\n${lines.join('\n')}`;
 }
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* 아래 방법으로 */ }
@@ -3483,7 +3841,8 @@ function openPay(ids) {
   if (!rs.length) return;
   payTarget = rs.map((r) => r.id);
   const total = rs.reduce((a, r) => a + due(r), 0);
-  $('payTitle').textContent = rs.length === 1 ? `${fl(rs[0].farm, ownerOf(rs[0].farmId, rs[0].owner))} · ${fmtTag(rs[0].tag.slice(0, 3), rs[0].tag.slice(3))}` : `${fl(rs[0].farm, ownerOf(rs[0].farmId, rs[0].owner))} · ${rs.length}건 한꺼번에`;
+  const group = groupFarm(rs[0].farmId, rs[0].farm, ownerOf(rs[0].farmId, rs[0].owner));
+  $('payTitle').textContent = rs.length === 1 ? `${fl(rs[0].farm, ownerOf(rs[0].farmId, rs[0].owner))} · ${fmtTag(rs[0].tag.slice(0, 3), rs[0].tag.slice(3))}` : `${fl(group.name, group.owner)} · ${rs.length}건 한꺼번에`;
   $('payDesc').textContent = rs.length === 1 ? `${rs[0].date} · ${rs[0].kpn} · ${priceLabel(rs[0])}` : `정상 금액 합계 ${won(total)}원`;
   $('payDiscount').value = ''; $('payAmount').value = total; $('payAmount').dataset.total = total;
   payMode = null; updatePayChoice();
@@ -3583,9 +3942,23 @@ const depAutoOk = (d, alloc, farmCount, blocked, trusted) => !blocked && !!trust
 function depFarmIds(name) {
   const n = String(name || '').trim();
   if (!n || /^(미확인|확인필요)/.test(n)) return [];
-  return [...new Set(records().filter((r) => (r.farm || '').trim() === n).map((r) => r.farmId))];
+  const fromRecords = records().filter((r) => (r.farm || '').trim() === n || (r.owner || '').trim() === n).map((r) => r.farmId);
+  return [...new Set([...fromRecords, ...exactFarms(n).map((f) => f.id)].map(groupPrimaryId))];
 }
-const depUnpaid = (farmId, all = records()) => all.filter((r) => r.farmId === farmId && due(r) > 0).sort(depOrder);
+const depUnpaid = (farmId, all = records()) => all.filter((r) => sameGroup(r.farmId, farmId) && due(r) > 0).sort(depOrder);
+function depCandidateIds(d) {
+  return [...new Set([...depFarmIds(d.farm), ...depFarmIds(d.payer)])];
+}
+const depTrusted = (trustedId, id) => trustedId != null && sameGroup(trustedId, id);
+function mixedUnpaidNames(rows) {
+  const names = new Map();
+  for (const r of rows) {
+    const name = String(r.farm || '').trim();
+    if (names.has(r.farmId) && names.get(r.farmId) !== name) return true;
+    names.set(r.farmId, name);
+  }
+  return false;
+}
 const depApplied = (key, all = records()) => all.some((r) => Array.isArray(r.pays) && r.pays.some((p) => p.dep === key));
 let depList = [], depBusy = false, depFarmFor = null, depLast = 0;
 async function depCall(action, body = {}) {
@@ -3656,11 +4029,11 @@ async function depRefresh(manual) {
       d.key = depKeyOf(d);
       if (depApplied(d.key)) { depSettle(d.id, '수금확정', '앱 반영됨'); continue; } // 앱에는 반영됐는데 시트가 못 알았던 입금
       if (d.mine) await depSettle(d.id, '확인필요', '처리 중단 건을 다시 확인으로'); // 처리권만 잡고 끝나지 않은 입금
-      const s0 = depState(), ids = depFarmIds(d.farm);
-      const alloc = ids.length === 1 ? depAlloc(depUnpaid(ids[0]), d.amount) : { items: [], rest: d.amount };
-      const names = ids.length === 1 ? new Set(records().filter((r) => r.farmId === ids[0] && due(r) > 0).map((r) => (r.farm || '').trim())) : new Set();
-      const trusted = ids.length === 1 && s0.trusted[d.payer] === ids[0];
-      if (depAutoOk(d, alloc, names.size > 1 ? 2 : ids.length, !!s0.noauto[d.key], trusted)) {
+      const s0 = depState(), ids = depCandidateIds(d);
+      const recs = ids.length === 1 ? depUnpaid(ids[0]) : [];
+      const alloc = depAlloc(recs, d.amount);
+      const trusted = ids.length === 1 && depTrusted(s0.trusted[d.payer], ids[0]);
+      if (depAutoOk(d, alloc, mixedUnpaidNames(recs) ? 2 : ids.length, !!s0.noauto[d.key], trusted)) {
         const r = await depProcess(d, alloc.items, 'auto');
         if (r === 'ok') { autoN++; continue; }
         if (r === 'taken') continue; // 다른 폰이 처리 중
@@ -3677,7 +4050,7 @@ async function depRefresh(manual) {
 }
 // 입금 한 건의 현재 배정 (고른 농가·고른 건 반영)
 function depPlan(d) {
-  const ids = d.farmId ? [d.farmId] : depFarmIds(d.farm);
+  const ids = d.farmId ? [groupPrimaryId(d.farmId)] : depCandidateIds(d);
   const farmId = ids.length === 1 ? ids[0] : null;
   const recs = farmId ? depUnpaid(farmId) : [];
   const chosen = d.sel ? recs.filter((r) => d.sel.includes(r.id)) : recs;
@@ -3685,7 +4058,8 @@ function depPlan(d) {
 }
 function depCard(d) {
   const p = depPlan(d), fr = p.recs[0];
-  const farmLabel = p.farmId ? esc(fl(fr ? fr.farm : (d.farm || ''), fr ? ownerOf(fr.farmId, fr.owner) : '')) : (p.ids.length > 1 ? `${esc(d.farm)} · 같은 이름 농가 ${p.ids.length}곳` : '농가를 아직 모릅니다');
+  const group = groupFarm(fr?.farmId ?? p.farmId, fr?.farm || farmById(p.farmId)?.name || d.farm || '', fr ? ownerOf(fr.farmId, fr.owner) : '');
+  const farmLabel = p.farmId ? esc(fl(group.name, group.owner)) : (p.ids.length > 1 ? `${esc(d.farm)} · 같은 이름 농가 ${p.ids.length}곳` : '농가를 아직 모릅니다');
   const lines = p.alloc.items.map((i) => { const r = p.recs.find((x) => x.id === i.id); return `<div class="mut" style="font-size:14px">${esc(r.date)} · ${esc(r.kpn || '')} · ${esc(won(i.amt))}원${i.full ? '' : ' (일부)'}</div>`; }).join('');
   const rest = p.alloc.rest > 0 ? `<div style="color:var(--warn);font-weight:700;margin-top:4px">${p.farmId ? (p.recs.length ? '남는 돈' : '이 농가에 미수가 없습니다 ·') : '배정 못 한 돈'} ${esc(won(p.alloc.rest))}원</div>` : '';
   const pick = d.open && p.recs.length ? `<div style="margin-top:6px">${p.recs.map((r) => `<label style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="checkbox" data-dep-sel="${esc(r.id)}" ${!d.sel || d.sel.includes(r.id) ? 'checked' : ''}> <span>${esc(r.date)} · ${esc(r.kpn || '')} · ${esc(won(due(r)))}원</span></label>`).join('')}</div>` : '';
@@ -3725,12 +4099,21 @@ function depAssignFarm(id) {
   if (!d) return;
   d.farmId = id; d.sel = null; depRender();
 }
-function depPickItems() {
-  const m = new Map();
-  for (const r of records()) if (due(r) > 0) { const x = m.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, sum: 0 }; x.n++; x.sum += due(r); m.set(r.farmId, x); }
-  return [...m.values()].sort((a, b) => b.sum - a.sum).map((x) => ({ ...x, meta: `${x.n}건 ${won(x.sum)}` }));
+function unpaidGroups(rows, currentOwner = false) {
+  const groups = new Map();
+  for (const r of rows) {
+    const f = groupFarm(r.farmId, r.farm, currentOwner ? ownerOf(r.farmId, r.owner) : r.owner);
+    const x = groups.get(f.id) || { ...f, n: 0, sum: 0, first: r.date };
+    x.n++; x.sum += due(r);
+    if (r.date < x.first) x.first = r.date;
+    groups.set(f.id, x);
+  }
+  return [...groups.values()];
 }
-farmSearch('depFarmIn', 'depFarmList', depPickItems, depAssignFarm);
+function depPickItems() {
+  return unpaidGroups(records().filter((r) => due(r) > 0)).sort((a, b) => b.sum - a.sum).map((x) => ({ ...x, meta: `${x.n}건 ${won(x.sum)}` }));
+}
+farmSearch('depFarmIn', 'depFarmList', depPickItems, depAssignFarm, true);
 $('depBox').addEventListener('change', (e) => {
   const c = e.target.closest('[data-dep-sel]'); if (!c) return;
   const card = c.closest('[data-dep]'), d = depList.find((x) => x.key === card.dataset.dep); if (!d) return;
@@ -3783,11 +4166,11 @@ const unpaidView = {
   min: [100000, 300000, 500000].includes(savedUnpaidView.min) ? savedUnpaidView.min : 0,
 };
 function unpaidText(farmId) {
-  const fr = records().filter((r) => due(r) > 0 && r.farmId === farmId).sort((a, b) => a.date.localeCompare(b.date));
+  const fr = records().filter((r) => due(r) > 0 && sameGroup(r.farmId, farmId)).sort((a, b) => a.date.localeCompare(b.date));
   if (!fr.length) return '';
-  const lines = fr.map((r, i) => `${i + 1}. ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''}`);
-  const owner = String(ownerOf(fr[0].farmId, fr[0].owner) || '').trim();
-  const callName = owner || String(fr[0].farm || '').trim();
+  const lines = fr.map((r, i) => `${i + 1}. ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${farmOrigin(r.farmId, r.farm) ? ` · ${farmOrigin(r.farmId, r.farm)}` : ''}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''}`);
+  const f = groupFarm(fr[0].farmId, fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner));
+  const callName = String(f.owner || f.name || '').trim();
   return `${callName} 사장님\n${OWN_TECH_NAME} 수정사입니다.\n항상 거래해 주셔서 고맙습니다.\n\n아래는 아직 정리되지 않은 수정 내역입니다.\n(수정일 개체번호 정액번호)\n${lines.join('\n')}\n\n총 합계 ${fr.length}건 ${won(fr.reduce((a, r) => a + due(r), 0))}원\n\n편하실 때 아래 계좌로 입금 부탁드립니다.\n${LS.get('payAccount', '')}\n\n늘 감사합니다.`;
 }
 function renderUnpaid() {
@@ -3795,10 +4178,11 @@ function renderUnpaid() {
   const rs = all.filter((r) => due(r) > 0);
   $('unpaidControls').classList.toggle('hide', !!unpaidFarm);
   if (unpaidFarm) {
-    const fr = rs.filter((r) => r.farmId === unpaidFarm).sort((a, b) => a.date.localeCompare(b.date));
+    const fr = rs.filter((r) => sameGroup(r.farmId, unpaidFarm)).sort((a, b) => a.date.localeCompare(b.date));
     if (!fr.length) { unpaidFarm = null; return renderUnpaid(); }
+    const f = groupFarm(fr[0].farmId, fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner));
     $('unpaidFarms').classList.add('hide'); $('unpaidDetail').classList.remove('hide');
-    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fl(fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner)))}</div><div class="mut">미수 ${esc(fr.length)}건 · ${esc(won(fr.reduce((a, r) => a + due(r), 0)))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>
+    $('unpaidHead').innerHTML = `<div class="frow"><div class="m"><div class="t" style="font-weight:700;font-size:18px">${esc(fl(f.name, f.owner))}</div><div class="mut">미수 ${esc(fr.length)}건 · ${esc(won(fr.reduce((a, r) => a + due(r), 0)))}원</div></div><button class="pay" data-payall="1">전체 수금 확인</button></div>
       <div class="unpaid-send"><button class="btn2" data-ucopy="1">복사</button><button class="btn2" data-ushare="1">카톡으로 보내기</button><button class="btn1" data-usms="1">문자로 보내기</button></div>`;
     $('unpaidList').innerHTML = fr.map(recCard).join('');
     return;
@@ -3809,9 +4193,7 @@ function renderUnpaid() {
     b.classList.toggle('on', active);
     b.setAttribute('aria-pressed', String(active));
   }
-  const g = new Map();
-  for (const r of rs) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: ownerOf(r.farmId, r.owner), n: 0, sum: 0, first: r.date }; x.n++; x.sum += due(r); if (r.date < x.first) x.first = r.date; g.set(r.farmId, x); }
-  const list = [...g.values()].filter((x) => x.sum >= unpaidView.min)
+  const list = unpaidGroups(rs, true).filter((x) => x.sum >= unpaidView.min)
     .sort((a, b) => (unpaidView.sort === 'amount' ? b.sum - a.sum : 0) || a.first.localeCompare(b.first));
   const tot = list.reduce((a, x) => a + x.sum, 0);
   $('unpaidSummary').textContent = `농가 ${list.length}곳 · ${won(tot)}원`;
@@ -3832,18 +4214,13 @@ function pickUnpaidFarm(id) { setSharedFarm(id); shareFarmToInput(id); renderUnp
 $('unpaidFarms').addEventListener('click', (e) => { const c = e.target.closest('[data-farm]'); if (c) pickUnpaidFarm(c.dataset.farm); });
 $('unpaidBack').addEventListener('click', () => { setSharedFarm(null); renderUnpaid(); saveDraft(); });
 // 미수 농가 검색: 미수 있는 농가만
-farmSearch('unpaidSearch', 'unpaidSearchList', () => {
-  const g = new Map();
-  for (const r of records()) if (due(r) > 0) { const x = g.get(r.farmId) || { id: r.farmId, name: r.farm, owner: r.owner, n: 0, sum: 0 }; x.n++; x.sum += due(r); g.set(r.farmId, x); }
-  return [...g.values()].sort((a, b) => b.sum - a.sum).map((x) => ({ ...x, meta: `${x.n}건 ${won(x.sum)}` }));
-}, (id) => pickUnpaidFarm(id));
+farmSearch('unpaidSearch', 'unpaidSearchList', depPickItems, pickUnpaidFarm, true);
 $('unpaidHead').addEventListener('click', async (e) => {
-  if (e.target.closest('[data-payall]')) return openPay(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => r.id));
+  if (e.target.closest('[data-payall]')) return openPay(records().filter((r) => due(r) > 0 && sameGroup(r.farmId, unpaidFarm)).map((r) => r.id));
   const b = e.target.closest('[data-ucopy], [data-ushare], [data-usms]'); if (!b) return;
   if (!LS.get('payAccount', '').trim()) return toast('설정에서 입금 계좌를 넣어 주세요');
   // 같은 농가 번호에 다른 농가 이름이 섞여 있으면 남의 미수가 안내문에 들어갈 수 있으므로 보내지 않는다
-  const names = new Set(records().filter((r) => due(r) > 0 && r.farmId === unpaidFarm).map((r) => (r.farm || '').trim()));
-  if (names.size > 1) return toast('이 농가 미수에 다른 농가 이름이 섞여 있어 보내지 않았습니다. 기록을 확인해 주세요');
+  if (mixedUnpaidNames(depUnpaid(unpaidFarm))) return toast('이 농가 미수에 다른 농가 이름이 섞여 있어 보내지 않았습니다. 기록을 확인해 주세요');
   const text = unpaidText(unpaidFarm); if (!text) return;
   if (b.hasAttribute('data-ushare') && navigator.share) {
     try { await navigator.share({ text }); } catch (err) { if (err.name !== 'AbortError') toast('보내지 못했습니다. 다시 눌러 주세요'); }
@@ -4124,10 +4501,18 @@ function setScheduleForm(open, focus = true) {
     if (focus) $('scheduleText').focus({ preventScroll: true });
   }
 }
+function scheduleInputFarm(value) {
+  const name = value.trim();
+  const matches = FARMS.flatMap((f) => [f.name, f.owner].filter((n) => n && (name === n || (name.startsWith(n) && /^\s/.test(name.slice(n.length))))).map((n) => ({ f, n })));
+  matches.sort((a, b) => b.n.length - a.n.length);
+  return matches.find(({ f, n }) => n.length === matches[0].n.length && inputFarm(f))?.f || matches[0]?.f;
+}
 function renderScheduleSuggestions() {
   const q = $('scheduleText').value.trimStart().split(/\s+/)[0];
-  const list = q && !FARMS.some((f) => f.name === q) ? farmMatches(q).slice(0, 5) : [];
-  $('scheduleSuggestions').innerHTML = list.map((f) => `<button type="button" class="chip" data-farm="${esc(f.name)}">${esc(fl(f.name, f.owner))}</button>`).join('');
+  const exact = exactFarms(q);
+  const hidden = exact.some((f) => !inputFarm(f));
+  const list = q && !exact.some((f) => f.name === q && inputFarm(f)?.id === f.id) ? inputFarmMatches(q).slice(0, 5) : [];
+  $('scheduleSuggestions').innerHTML = list.map((f) => `<button type="button" class="chip" data-farm="${esc(f.name)}">${esc(fl(f.name, f.owner))}${groupSize(f) ? `<small>${esc(groupSize(f))}</small>` : ''}</button>`).join('') + (hidden ? `<span class="mut">${esc(HIDDEN_FARM_HINT)}</span>` : '');
 }
 $('scheduleSuggestions').addEventListener('click', (e) => {
   const b = e.target.closest('[data-farm]');
@@ -4203,7 +4588,7 @@ $('scheduleList').onclick = (e) => {
   if (!r) return;
   if (b.dataset.action === 'assign') { openScheduleCalendar(r.id); return; }
   if (b.dataset.action === 'input') {
-    const f = FARMS.find((x) => x.name === r.text.trim().split(/\s+/)[0]);
+    const f = scheduleInputFarm(r.text);
     if (f && !pickFarm(f)) return;
     showTab('input'); if (f) $('farmHint').textContent = '일정에서 선택';
     return;
@@ -4319,11 +4704,11 @@ function saveDraft() {
 }
 function restoreDraftFarm(d, f) {
   st.kpn = d.kpn || null;
-  selectFarm(f); // 복구한 농가는 GPS가 바꾸지 않음
+  selectFarm(farmById(groupPrimaryId(f.id)) || f); // 복구한 농가는 GPS가 바꾸지 않음
   $('farmHint').textContent = '입력 중이던 내용';
   const batch = d.batch || (d.cow ? [{ ...d.cow, sireIn: d.cowSire || '' }] : []);
   st.batch = batch.map((c) => ({
-    ...c, kpn: Object.hasOwn(c, 'kpn') ? c.kpn : st.kpn,
+    ...farmIdentity(f), ...c, kpn: Object.hasOwn(c, 'kpn') ? c.kpn : st.kpn,
     semenBy: (c.semenBy ?? d.semenBy) === 'farm' ? 'farm' : 'tech', cid: c.cid || newCid(),
   }));
   { // 옛 초안의 공용 메모를 먼저 카드로 옮긴 뒤, 이미 저장된 카드(저장은 됐는데 초안 비우기가 안 된 경우)를 가려냄
@@ -4434,7 +4819,7 @@ function addRecentCow(c) {
   if (restoring || !st.farm) return;
   const tag = c.mid + c.nine;
   const list = LS.get('recentCows', []).filter((x) => x.tag !== tag);
-  list.unshift({ tag, mid: c.mid, nine: c.nine, manual: !!c.manual, farmId: st.farm.id, farm: st.farm.name, at: new Date().toISOString() });
+  list.unshift({ tag, mid: c.mid, nine: c.nine, manual: !!c.manual, chooseFarm: !!c.chooseFarm, farmId: cardFarmId(c, st.farm.id), farm: c._farmName ?? st.farm.name, at: new Date().toISOString() });
   LS.set('recentCows', list.slice(0, 5));
 }
 function renderRecent() {
@@ -4462,11 +4847,12 @@ $('recentList').addEventListener('click', (e) => {
   if (!x) return;
   const f = FARMS.find((y) => y.id === x.farmId);
   if (!f) { setSheetOpen('recentBg', false); return toast('농가 목록에 없는 농가입니다'); }
-  if (st.batch.length && st.farm.id !== f.id) return toast('현재 농가의 개체를 먼저 저장하거나 제거하세요');
-  if ((!st.farm || st.farm.id !== f.id) && !pickFarm(f)) return;
+  if (st.batch.length && !sameGroup(st.farm.id, f.id)) return toast('현재 농가의 개체를 먼저 저장하거나 제거하세요');
+  if (!inputFarm(f)) return toast(HIDDEN_FARM_HINT);
+  if ((!st.farm || !sameGroup(st.farm.id, f.id)) && !pickFarm(f)) return;
   setSheetOpen('recentBg', false);
   const c = f.cows.find((y) => y.mid + y.nine === x.tag) || { mid: x.mid, nine: x.nine, manual: true };
-  pickCow(c);
+  pickCow({ ...c, ...farmIdentity(f), chooseFarm: x.chooseFarm });
 });
 $('saveBtn').addEventListener('click', () => {
   // 화면을 켜 둔 채 자정을 넘긴 경우: 어제 날짜로 몰래 저장하지 않고, 오늘로 맞춘 뒤 다시 누르게 함
@@ -4531,7 +4917,7 @@ $('saveBtn').addEventListener('click', () => {
   const haveIds = new Set(all.map((x) => x.id));
   const memoUpdates = planMemoUpdates(st.batch, all, st.farm.id, d);
   const holdRows = st.batch.filter((c) => cardAct(c) === 'hold').map((c) => ({
-    id: `h-${c.cid}`, created: atIso, date: d, farmId: st.farm.id, farm: st.farm.name, owner: st.farm.owner || '',
+    id: `h-${c.cid}`, created: atIso, date: d, ...cardFarmFields(c, st.farm),
     tag: cowTag(c), note: String(c.note || '').trim(),
   }));
   const saved = ins.filter((c) => !haveIds.has(`r-${c.cid}`)).map((c) => {
@@ -4541,11 +4927,11 @@ $('saveBtn').addEventListener('click', () => {
       created: now.toISOString(), date: d, time: now.toTimeString().slice(0, 5),
       ampm: inputAmpm, // 한우AI용 오전(01)/오후(02)
       lat: pos ? +pos.lat.toFixed(6) : null, lng: pos ? +pos.lng.toFixed(6) : null, acc: pos ? pos.acc : null,
-      farmId: st.farm.id, farm: st.farm.name, owner: st.farm.owner || '',
+      ...cardFarmFields(c, st.farm),
       tag: cowTag(c), newCow: !!c.manual,
       kpn: c.kpn, kpnGb: '1', // 한우AI에는 항상 수정사용으로 등록
       inb: inb?.v ?? null, inbGens: inb?.gens || 0, sireIn: c.a?.[0] ? null : c.sireIn?.trim() || null, // 현장 근친 추정값
-      resp, ...(newR ? { respMode: 'new' } : {}), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
+      resp, ...cardRespMode(newR, resp, c, st.farm), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
       semenBy: c.semenBy,
       memo: memoOf(c),
       over3: daysAgo(d) > 3, synced: false,
@@ -4569,12 +4955,7 @@ $('saveBtn').addEventListener('click', () => {
   const fk = LS.get('farmKpn', {}), counts = fk[farmId] ||= {};
   for (const r of saved) counts[r.kpn] = (counts[r.kpn] || 0) + 1;
   LS.set('farmKpn', fk);
-  const newCows = st.batch.filter((c) => c.manual && !st.farm.cows.some((known) => cowTag(known) === cowTag(c)));
-  if (newCows.length) { // 수정일(last)은 수정 카드로 저장한 소만. 보류·임신·공태로 올린 소는 수정일 없이 목록에만
-    const insTags = new Set(ins.map(cowTag));
-    st.farm.cows.unshift(...newCowRows(newCows, insTags, d));
-    saveMyFarm(st.farm);
-  }
+  addNewFarmCows(st.batch, ins, st.farm, d);
   const n = sum.counts;
   showSaveNotice(st.batch.length, st.batch.length > 1 ? `저장되었습니다 · ${[['수정', n.ins], ['임신', n.preg], ['공태', n.open], ['보류', n.hold]].filter((x) => x[1]).map((x) => `${x[0]} ${x[1]}`).join(' · ')}` : '');
   if (ins.length) st.kpn = ins.at(-1).kpn;
@@ -4783,7 +5164,7 @@ $('recordEditForm').addEventListener('submit', (e) => {
 
 // 옛 앱으로 이미 입력된 책임수정 기록(단가 0)을 대표가 눌러서만 '첫 수정 청구'로 바꿈
 // 전환 자격: 시작일 이후 기록, price 0, 단가 설정 전에 입력된 것(created < 설정 시각), 받은 돈·할인·수금 이력이 전혀 없음
-const canFirst = (r) => { const at = (LS.get('respSetAt', {}) || {})[r.farm]; const st0 = respStartOf(r.farm); return !!at && !!r.resp && !!st0 && r.date >= st0 && respFee(r.farm) > 0 && r.respMode !== 'new' && r.preg !== 'Y' && !!r.created && (Number(r.price) || 0) === 0 && !r.paid && !(Number(r.received) > 0) && !(Number(r.discount) > 0) && !(Array.isArray(r.pays) && r.pays.length) && String(r.created || '') < at; };
+const canFirst = (r) => { const at = (LS.get('respSetAt', {}) || {})[r.farm]; const st0 = respStartOf(r.farm); return !!at && !!r.resp && !!st0 && r.date >= st0 && respFee(r.farm) > 0 && r.respMode !== 'new' && r.respMode !== 'old' && r.preg !== 'Y' && !!r.created && (Number(r.price) || 0) === 0 && !r.paid && !(Number(r.received) > 0) && !(Number(r.discount) > 0) && !(Array.isArray(r.pays) && r.pays.length) && String(r.created || '') < at; };
 function setFirst(id) {
   const r = records().find((x) => x.id === id), fee = r ? respFee(r.farm) : 0;
   if (!r || !fee || !canFirst(r) || !confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}\n책임 첫 수정 ${won(fee)}원으로 바꿀까요?`)) return;
@@ -4963,6 +5344,61 @@ async function autoPull() {
   if (n >= 0 && lastPullFresh && !allRecs().some((r) => !r.synced)) LS.set('pullVer', PULL_VER);
   if (n >= 0 && curTab === 'preg') renderPregTab();
 }
+// 임시 농가의 모든 기존 기록이 같은 정식 번호로 바뀌고 이름도 일치할 때만 설정을 옮긴다.
+function temporaryFarmPairs(local, before, after, farms) {
+  const pairs = new Map(), targets = new Map(), fresh = new Map(after.map((r) => [r.id, r]));
+  for (const f of local) {
+    if (!f.isNew || f.replacedBy || !String(f.id).startsWith('n')) continue;
+    const name = farmNameKey(f.name);
+    const candidates = farms.filter((x) => !x.isNew && farmNameKey(x.name) === name && name);
+    if (candidates.length !== 1) continue;
+    const target = candidates[0], rows = before.filter((r) => r.farmId === f.id);
+    if (!rows.length || !rows.every((r) => r.synced && farmNameKey(r.farm) === name && fresh.get(r.id)?.farmId === target.id && farmNameKey(fresh.get(r.id).farm) === name)) continue;
+    pairs.set(f.id, target.id);
+    targets.set(target.id, (targets.get(target.id) || 0) + 1);
+  }
+  return [...pairs].filter(([, id]) => targets.get(id) === 1);
+}
+function remapFarmSettings(groups, excluded, pairs) {
+  let next = { ...groups };
+  const hidden = new Set(excluded), moved = new Map();
+  for (const [oldId, id] of pairs) {
+    const keys = Object.keys(next), values = Object.values(next);
+    const grouped = keys.includes(oldId) || values.includes(oldId);
+    if (grouped && (keys.includes(id) || values.includes(id))) continue;
+    next = Object.fromEntries(Object.entries(next).map(([child, parent]) => [child === oldId ? id : child, parent === oldId ? id : parent]));
+    if (hidden.delete(oldId)) hidden.add(id);
+    moved.set(oldId, id);
+  }
+  return { groups: next, excluded: [...hidden], moved };
+}
+function markReplacedFarms(pairs) {
+  if (!pairs.size) return;
+  const local = LS.get('myFarms', []).map((f) => pairs.has(f.id) ? { ...f, replacedBy: pairs.get(f.id) } : f);
+  if (!LS.set('myFarms', local)) return toast('임시 농가 목록을 정리하지 못했습니다');
+  for (const [oldId, id] of pairs) {
+    const old = farmById(oldId), target = farmById(id);
+    if (!old || !target) continue;
+    old.replacedBy = id;
+    copyLocalFarmCows(old, target);
+    for (const c of st.batch) if (cardFarmId(c, st.farm?.id) === oldId) Object.assign(c, farmIdentity(target));
+    if (pendingDraft?.farmId === oldId) {
+      const cards = pendingDraft.batch || (pendingDraft.cow ? [pendingDraft.cow] : []);
+      for (const c of cards) if (cardFarmId(c, oldId) === oldId) Object.assign(c, farmIdentity(target));
+      pendingDraft.farmId = id; pendingDraft.farmName = target.name;
+    }
+  }
+}
+function migrateFarmSettings(pairs) {
+  if (!pairs.length) return;
+  const groups = farmGroups(), excluded = excludedFarmIds(), next = remapFarmSettings(groups, excluded, pairs);
+  const groupOk = JSON.stringify(next.groups) === JSON.stringify(groups) || LS.set('farmGroups', next.groups);
+  const excludeOk = JSON.stringify(next.excluded) === JSON.stringify(excluded) || LS.set('excludedFarms', next.excluded);
+  if (!groupOk || !excludeOk) return toast('일부 임시 농가 설정을 옮기지 못했습니다. 설정을 확인하세요');
+  if (next.moved.size !== pairs.length) toast('임시 농가와 정식 농가의 묶음 설정이 충돌합니다. 설정을 확인하세요');
+  markReplacedFarms(next.moved);
+  farmSettingsChanged();
+}
 // 시트에 있는데 휴대폰에 없는 기록을 받아 옴 (휴대폰을 바꿨을 때)
 // 받기는 한 번에 하나만 (늦게 온 옛 응답이 새 응답을 덮지 않게)
 let pullP = null;
@@ -5012,6 +5448,7 @@ async function pullRecordsOnce() {
     // 개체번호가 숫자로 온 새 기록은 12자리 글자로 (앞 0 살림)
     const addOk = add.map((r) => (typeof r.tag === 'number' ? { ...r, tag: String(r.tag).padStart(12, '0') } : r));
     if (!saveAll([...addOk, ...merged])) throw new Error('저장 안 됨');
+    if (fresh && fix) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS));
     LS.set('histVer', HIST_VER);
     $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo(); renderList(); renderUnpaid();
@@ -5040,12 +5477,13 @@ function backupSnapshot() {
   const calvings = bkRead('calvings', 'obj', null), absenceRaw = bkRead('absence', 'obj', null);
   const absence = normalizeAbsence(absenceRaw);
   const farmTierRaw = bkRead('farmTier', 'obj', {}), extRaw = bkRead('extPreg', 'obj', {});
-  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw].includes(undefined) || (absenceRaw !== null && !absence) || brokenKeys.size) return null;
+  const groupsRaw = bkRead('farmGroups', 'obj', null), excludedRaw = bkRead('excludedFarms', 'array', null);
+  if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw, groupsRaw, excludedRaw].includes(undefined) || (absenceRaw !== null && !absence) || brokenKeys.size) return null;
   const farmTier = Object.fromEntries(Object.entries(farmTierRaw).filter(([, t]) => t === 'heavy' || t === 'light')); // 깨진 값 하나가 있어도 정상 값만 백업
   const extPreg = Object.fromEntries(Object.entries(extRaw).filter(([, e]) => validExt(e) || e?.deleted === true)); // 다른 수정사 감정 (지운 표시 포함)
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
-  const respModes = {}; recs.forEach((r) => { if (r && r.respMode === 'new') respModes[r.id] = 'new'; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
+  const respModes = {}; recs.forEach((r) => { if (r && ['new', 'old'].includes(r.respMode)) respModes[r.id] = r.respMode; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
   const semen = {};
   for (const r of recs) {
     if (r && (r.semenCost > 0 || r.semenBy === 'tech' || r.semenBy === 'farm')) {
@@ -5053,8 +5491,8 @@ function backupSnapshot() {
     }
   }
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length && !Object.keys(extPreg).length;
-  if (empty && calvings === null && !absence) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 목록은 삭제 결과)
-  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(calvings === null ? {} : { calvings }), ...(absence ? { absence } : {}) };
+  if (empty && calvings === null && !absence && groupsRaw === null && excludedRaw === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 목록은 삭제 결과)
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(calvings === null ? {} : { calvings }), ...(absence ? { absence } : {}), ...(groupsRaw === null ? {} : { farmGroups: normalizeFarmGroups(groupsRaw) }), ...(excludedRaw === null ? {} : { excludedFarms: normalizeExcludedFarms(excludedRaw) }) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -5082,8 +5520,24 @@ let bkLastHash = '';
 setTimeout(() => { if (bkHold) bkMsg('자동 백업이 멈춰 있습니다 (지난 되살리기가 일부만 저장됨). [백업에서 되살리기]를 다시 하면 풀립니다'); }, 0);
 addEventListener('online', backupSoon); setInterval(backupNow, 60000); setTimeout(backupSoon, 0); // 연결 복귀·주기·앱 열 때
 // 백업 → 이 폰에 없는 것만 채움. 돈 합계(received·discount·paid)는 절대 바꾸지 않음
+function restoreFarmSettings(b) {
+  const { farmGroups: groups, excludedFarms: excluded } = b;
+  const validGroups = groups && typeof groups === 'object' && !Array.isArray(groups)
+    && Object.keys(normalizeFarmGroups(groups)).length === Object.keys(groups).length;
+  const validExcluded = Array.isArray(excluded) && excluded.every(farmIdOk);
+  const restoreGroups = validGroups && !st.batch.length && !pendingDraft && bkRead('farmGroups', 'obj', null) === null;
+  if (restoreGroups) {
+    if (!LS.set('farmGroups', groups)) throw new Error('농가 묶음 저장 안 됨');
+    invalidateCowHistory();
+  }
+  if (validExcluded && bkRead('excludedFarms', 'array', null) === null && !LS.set('excludedFarms', normalizeExcludedFarms(excluded))) {
+    throw new Error('입력 제외 농가 저장 안 됨');
+  }
+  return { restoredGroups: !!restoreGroups, groupsInUse: !!(validGroups && (st.batch.length || pendingDraft)) };
+}
 function applyBackup(b) {
   const out = { sch: 0, farm: 0, pays: 0, calvings: 0 };
+  if (Object.hasOwn(b, 'farmGroups') || Object.hasOwn(b, 'excludedFarms')) Object.assign(out, restoreFarmSettings(b));
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   if (Array.isArray(b.schedule)) {
     const cur = LS.get('schedule', []), ids = new Set(cur.map((x) => x.id));
@@ -5132,7 +5586,7 @@ function applyBackup(b) {
   if (Array.isArray(b.respFarms) && !Array.isArray(LS.get('respFarms', null)) && !LS.set('respFarms', b.respFarms)) throw new Error('저장 안 됨');
   for (const k of ['respFees', 'respStart', 'respSetAt']) if (isObj(b[k]) && Object.keys(b[k]).length && !Object.keys(LS.get(k, {}) || {}).length && !LS.set(k, b[k])) throw new Error('저장 안 됨');
   if (isObj(b.respModes)) { // 새 폰이 시트에서 받은 기록에 새 규칙 표시만 되살림 (price 등 돈 칸은 그대로)
-    let n = 0; const next = allRecs().map((r) => (b.respModes[r.id] === 'new' && r.resp && r.respMode !== 'new' ? (n++, { ...r, respMode: 'new' }) : r));
+    let n = 0; const next = allRecs().map((r) => (['new', 'old'].includes(b.respModes[r.id]) && r.resp && r.respMode !== b.respModes[r.id] ? (n++, { ...r, respMode: b.respModes[r.id] }) : r));
     if (n && !saveAll(next)) throw new Error('저장 안 됨');
   }
   if (isObj(b.semen)) {
@@ -5176,12 +5630,12 @@ $('bkRestore').addEventListener('click', async () => {
       showRespFarms();
       if (st.farm) { defaultPrice({ background: true }); checkDup(); }
       validate();
-      if (curTab === 'settings' && !document.hidden) renderRevenue();
+      if (curTab === 'settings' && !document.hidden) { renderFarmSettings(); renderRevenue(); }
       if (curTab === 'absence') renderAbsence();
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
     backupSoon();
-    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건, 분만 ${o.calvings}건 추가${o.absence ? ` · 부재 기간 ${o.absence}건 추가` : ''}${o.extSkipped ? ' · 다른 수정사 감정은 이 폰 자료가 깨져 있어 건너뜀' : ''}`);
+    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건, 분만 ${o.calvings}건 추가${o.absence ? ` · 부재 기간 ${o.absence}건 추가` : ''}${o.extSkipped ? ' · 다른 수정사 감정은 이 폰 자료가 깨져 있어 건너뜀' : ''}${o.groupsInUse ? ' · 입력 중인 소가 있어 묶음 복구를 건너뜀' : ''}`);
     renderSchedule(); renderUnpaid();
   } catch (e) { bkMsg(bkNoScript(e) || '되살리기 실패: ' + e.message); }
 });
@@ -5356,7 +5810,7 @@ function renderTab(t) {
     renderFarms(); renderFarmSelection();
     renderCows(!$('cowManual').classList.contains('hide')); checkDup();
   }
-  if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderRevenue(); }
+  if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderFarmSettings(); renderRevenue(); }
   if (t === 'absence') { $('absenceError').textContent = ''; renderAbsence(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();

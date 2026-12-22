@@ -23,13 +23,15 @@ function line(name) {
 const PRESUMED = 120;
 function make({ records = [], calvings = {}, farms = [] } = {}) {
   const ctx = {
+    localStorage: { getItem: () => null },
     LS: { get: (k, d) => (k === 'calvings' ? calvings : d) },
     records: () => records, FARMS: farms, PRESUMED_PREG_DAYS: PRESUMED, BREED_WAIT_DAY: 300,
     validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
     cowTag: (c) => c.mid + c.nine,
   };
   vm.createContext(ctx);
-  const src = ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving', 'shiftDay', 'expectedCalvingDay'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
+  const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
+  const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving', 'shiftDay', 'expectedCalvingDay'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
     + ['lastStintRows', 'calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats', 'performanceOutcome', 'performanceYear', 'performanceStats', 'performanceStatus'].map(fn).join('\n')
     + '\nthis.api = { lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats, performanceOutcome, performanceYear, performanceStats, performanceStatus };';
   vm.runInContext(src, ctx);

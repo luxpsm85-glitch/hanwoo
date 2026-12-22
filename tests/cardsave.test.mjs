@@ -13,8 +13,10 @@ function between(start, end) {
   return html.slice(a, b);
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
-const src = ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
+const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
+const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
+  FARMS: [], localStorage: { getItem: () => null },
   BYTAG: new Map(), st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
   brokenKeys: new Set(), LS: { get: (k, d) => (ctx.__holds !== undefined ? ctx.__holds : d) }, records: () => ctx.__recs || [], $: () => ({ value: ctx.__day || '2026-12-05' }), today: () => '2026-12-05',

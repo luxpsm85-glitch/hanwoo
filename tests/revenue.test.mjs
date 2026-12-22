@@ -23,8 +23,10 @@ const source = [
 const record = (data = {}) => ({ farmId: 'a', farm: 'A', date: '2026-12-03', price: 50000, ...data });
 function calculate(records, date = '2026-12-10', settings = {}) {
   const store = { ...settings, records };
-  const ctx = { LS: { get: (key, fallback) => store[key] ?? fallback }, date };
-  const stats = vm.runInNewContext(source + '\nrevenueStats(records().map(revenueEntry), date);', ctx);
+  const ctx = { FARMS: [], localStorage: { getItem: () => null }, LS: { get: (key, fallback) => store[key] ?? fallback }, date };
+  const html = lines.join('\n');
+  const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
+  const stats = vm.runInNewContext(groupSrc + '\n' + source + '\nrevenueStats(records().map(revenueEntry), date);', ctx);
   return JSON.parse(JSON.stringify(stats));
 }
 
