@@ -11,7 +11,7 @@
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,"Malgun Gothic","Noto Sans KR",sans-serif; color:var(--tx); background:#f6f7f5; font-size:17px; }
   header { position:sticky; top:0; z-index:5; background:var(--g); color:#fff; padding:4px 8px; display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:6px; }
-  header h1 { font-size:16px; margin:0; white-space:nowrap; }
+  header h1 { font-size:16px; margin:0; white-space:nowrap; user-select:none; -webkit-user-select:none; }
   #headerDate { min-height:40px; padding:0 6px; border:1px solid rgba(255,255,255,.5); border-radius:8px; background:none; font-size:14px; color:#fff; white-space:nowrap; }
   .header-tools { position:relative; display:flex; align-items:center; justify-content:flex-end; gap:4px; }
   #net { min-width:0; text-align:right; overflow-wrap:anywhere; font-size:12px; line-height:1.15; padding:3px 4px; border-radius:10px; background:rgba(255,255,255,.18); }
@@ -197,10 +197,8 @@
   .todo-badge { display:inline-block; min-width:18px; padding:0 5px; margin-left:3px; border-radius:9px; background:var(--warn); color:#fff; font-size:12px; font-weight:700; line-height:1.4; vertical-align:middle; }
   .schedule-nav button[aria-pressed="true"] .todo-badge { background:#fff; color:var(--g); }
   .schedule-todo-banner { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; margin:6px 0 2px; padding:8px 10px; border:1px solid #d9a066; border-radius:10px; background:var(--warnbg); color:#7d380e; font-size:14px; font-weight:700; text-align:left; }
-  .schedule-todo-drop { margin-top:8px; padding:10px 8px; text-align:center; border-style:dashed; border-color:#c8925a; background:#fdf8f3; color:#7d380e; font-size:13px; }
-  .schedule-todo-drop.over { border-color:var(--warn); background:var(--warnbg); font-weight:700; }
   .schedule-quick-tags { margin-top:6px; gap:5px; }
-  .schedule-quick-tags .chip { min-height:32px; padding:4px 10px; font-size:13px; }
+  #scheduleForm .schedule-quick-tags .chip { min-height:32px; padding:4px 10px; font-size:13px; }
   .schedule-todo-clear { width:100%; margin-top:8px; min-height:40px; font-size:14px; }
   #calendarMoveBar { margin-bottom:8px; padding:8px; border-radius:10px; background:var(--g2); }
   #calendarMoveText { margin:0 0 6px; font-size:14px; font-weight:700; color:var(--g); overflow-wrap:anywhere; }
@@ -248,6 +246,8 @@
   .schedule-sec { display:inline-block; margin:6px 2px 2px; padding:2px 8px; border-radius:12px; background:var(--g); color:#fff; font-size:13px; font-weight:700; }
   .schedule-zone { min-height:40px; padding:1px; border:1px dashed var(--line); border-radius:8px; }
   .schedule-zone.over { border-color:var(--g); background:var(--g2); }
+  .schedule-zone.schedule-todo-drop { margin-top:8px; padding:10px 8px; text-align:center; border-color:#c8925a; background:#fdf8f3; color:#7d380e; font-size:13px; }
+  .schedule-zone.schedule-todo-drop.over { border-color:var(--warn); background:var(--warnbg); font-weight:700; }
   .schedule-item { display:flex; gap:9px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:8px; padding:0 2px 0 6px; margin:1px 0; min-height:36px; }
   .schedule-text { flex:1; min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:15px; font-weight:600; color:#1d211e; line-height:1.2; }
   .schedule-item.done { background:var(--g2); }
@@ -255,7 +255,8 @@
   .schedule-actions button { min-height:36px; min-width:34px; padding:2px 5px; font-size:12.5px; border-radius:8px; white-space:nowrap; }
   .schedule-actions [data-action="done"] { width:27px; height:26px; min-width:0; min-height:0; padding:0; font-size:10px; }
   .schedule-actions [data-action="assign"] { border-color:var(--g); color:var(--g); font-weight:700; }
-  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; width:46px; min-height:36px; padding:0; font-size:22px; cursor:grab; flex-shrink:0; align-self:stretch; }
+  .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; width:56px; min-height:36px; padding:0; font-size:22px; cursor:grab; flex-shrink:0; align-self:stretch; }
+  .schedule-item.is-todo .schedule-handle { width:46px; }
   .schedule-item.dragging { opacity:.35; }
   .schedule-drop { height:8px; background:var(--g); border-radius:4px; margin:4px 0; pointer-events:none; }
   body.schedule-drag { user-select:none; -webkit-user-select:none; cursor:grabbing; }
@@ -368,10 +369,9 @@
   dialog[open] { opacity:1; transform:translateY(0); transition:opacity 180ms ease, transform 220ms var(--ease-spring); }
   @starting-style { dialog[open] { opacity:0; transform:translateY(18px); } }
   /* UI 2차 개선: 스티키 검색·필터 바, 은은한 카드 순차 등장, 현장 진단 팝업 */
-  .sticky-bar { position:sticky; top:var(--hdr-h, 48px); z-index:4; background:#f6f7f5; margin:0 -12px 6px; padding:6px 12px 4px; border-bottom:1px solid transparent; }
-  .sticky-bar.is-stuck { border-bottom-color:var(--line); }
+  .sticky-bar { position:sticky; top:var(--hdr-h, 48px); z-index:4; background:#f6f7f5; margin:0 -12px 6px; padding:6px 12px 4px; border-bottom:1px solid rgba(0,0,0,.06); }
   .sticky-bar .status-farm, .sticky-bar #presumedSearch, .sticky-bar #unpaidSearchBox { margin-bottom:4px !important; }
-  body.kb .sticky-bar { position:static; margin:0 0 6px; padding:0; border-bottom-color:transparent; }
+  body.kb .sticky-bar:not(:focus-within) { position:static; margin:0 0 6px; padding:0; border-bottom-color:transparent; }
   @keyframes staggerIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
   .stagger-in { animation:staggerIn 180ms cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i, 0) * 30ms); }
   #diagDialog { width:min(380px, 92vw); padding:16px; border:1px solid var(--g); border-radius:14px; }
@@ -542,19 +542,19 @@
       <input id="unpaidSearch" placeholder="농가 검색 (예: 태호, ㅅㅇㅁ)" autocomplete="off">
       <div class="ddlist hide" id="unpaidSearchList"></div>
     </div>
-    <div id="unpaidControls">
-      <div class="seg" role="group" aria-label="미수 농가 정렬">
-        <button type="button" data-sort="oldest" class="on" aria-pressed="true">오래된 순</button>
-        <button type="button" data-sort="amount" aria-pressed="false">금액 큰 순</button>
-      </div>
-      <div class="chips" role="group" aria-label="미수 금액 필터">
-        <button type="button" class="chip on" data-min="0" aria-pressed="true">전체</button>
-        <button type="button" class="chip" data-min="100000" aria-pressed="false">10만↑</button>
-        <button type="button" class="chip" data-min="300000" aria-pressed="false">30만↑</button>
-        <button type="button" class="chip" data-min="500000" aria-pressed="false">50만↑</button>
-      </div>
-      <p class="mut" id="unpaidSummary" aria-live="polite"></p>
+  </div>
+  <div id="unpaidControls">
+    <div class="seg" role="group" aria-label="미수 농가 정렬">
+      <button type="button" data-sort="oldest" class="on" aria-pressed="true">오래된 순</button>
+      <button type="button" data-sort="amount" aria-pressed="false">금액 큰 순</button>
     </div>
+    <div class="chips" role="group" aria-label="미수 금액 필터">
+      <button type="button" class="chip on" data-min="0" aria-pressed="true">전체</button>
+      <button type="button" class="chip" data-min="100000" aria-pressed="false">10만↑</button>
+      <button type="button" class="chip" data-min="300000" aria-pressed="false">30만↑</button>
+      <button type="button" class="chip" data-min="500000" aria-pressed="false">50만↑</button>
+    </div>
+    <p class="mut" id="unpaidSummary" aria-live="polite"></p>
   </div>
   <div id="unpaidFarms"></div>
   <div id="unpaidDetail" class="hide">
@@ -1051,9 +1051,13 @@ function updateHeaderDate(date = today()) {
   const previousDay = $('headerDay').dateTime;
   if (previousDay !== date) {
     const selected = $('scheduleDate').value;
-    const move = scheduleMode !== 'todo' && !$('scheduleText').value && (!selected || selected === previousDay);
-    if (move && scheduleDrag) finishScheduleDrag(false);
-    if (scheduleMode !== 'todo' && (move || selected)) setScheduleDate(move ? date : selected);
+    const move = !$('scheduleText').value && (!selected || selected === previousDay);
+    if (scheduleMode === 'todo') {
+      if (move) setScheduleDate(date);
+    } else {
+      if (move && scheduleDrag) finishScheduleDrag(false);
+      if (move || selected) setScheduleDate(move ? date : selected);
+    }
   }
   $('headerDay').dateTime = date;
   $('headerDay').textContent = `${date.replace(/-/g, '.')} ${weekday(date, 'long')}`;
@@ -3793,6 +3797,9 @@ function setScheduleDate(date) {
     const day = weekday(curDate, 'long');
     $('scheduleTitle').textContent = `${curDate} ${day}`;
   }
+  if (!$('scheduleFormWrap').classList.contains('is-open')) {
+    $('scheduleToggle').textContent = isTodo ? '+ 할 일 추가' : '+ 일정추가';
+  }
   updateScheduleFormHint();
 }
 function renderSchedule(date = $('scheduleDate').value || today()) {
@@ -3809,7 +3816,7 @@ function renderSchedule(date = $('scheduleDate').value || today()) {
     banner.classList.add('hide');
     $('scheduleTitle').textContent = `날짜 미정 할 일 (${tc.open}건 남음 · 전체 ${tc.total}건)`;
     const rows = scheduleSorted(all, SCHEDULE_TODO, 'todo');
-    const itemsHtml = rows.map((r) => `<div class="schedule-item${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
+    const itemsHtml = rows.map((r) => `<div class="schedule-item is-todo${r.done ? ' done' : ''}" data-id="${esc(r.id)}">
       <div class="schedule-text" title="${esc(r.text)}">${esc(r.text)}</div><div class="schedule-actions">
         <button class="chip" data-action="done" aria-pressed="${!!r.done}">완료</button>
         <button class="chip" data-action="assign">날짜</button>
@@ -3950,8 +3957,6 @@ function setScheduleForm(open, focus = true) {
   $('scheduleToggle').setAttribute('aria-expanded', String(open));
   $('scheduleToggle').textContent = open ? '− 접기' : (scheduleMode === 'todo' ? '+ 할 일 추가' : '+ 일정추가');
   if (open) {
-    if (scheduleMode === 'todo') setScheduleHalf('todo');
-    else if (scheduleHalf === 'todo') setScheduleHalf('am');
     renderScheduleSuggestions();
     if (focus) $('scheduleText').focus({ preventScroll: true });
   }
@@ -4097,8 +4102,8 @@ function finishScheduleDrag(commit) {
     const wasDate = scheduleMode !== 'todo';
     const r = moveScheduleItem(all, d.row.dataset.id, targetDate, targetHalf, d.before);
     if (r) {
-      movedToTodo = wasDate && targetHalf === 'todo';
       if (!LS.set('schedule', all)) toast('저장 안 됨');
+      else movedToTodo = wasDate && targetHalf === 'todo';
     }
   }
   renderSchedule(); saveDraft();
@@ -5243,8 +5248,8 @@ syncHeaderHeight();
 {
   let diagTimer = null;
   const openDiag = async () => {
-    const all = allRecs();
-    const unsynced = all.filter((r) => r && !r.synced).length;
+    const active = records();
+    const unsynced = allRecs().filter((r) => r && !r.synced).length;
     const tc = todoCounts(schedules());
     let cacheNames = '미확인';
     try {
@@ -5255,7 +5260,7 @@ syncHeaderHeight();
     } catch {}
     $('diagBody').textContent = [
       `• 캐시 버전: ${cacheNames}`,
-      `• 저장된 수정 기록: ${all.length.toLocaleString()}건 (미동기화 ${unsynced}건)`,
+      `• 저장된 수정 기록: ${active.length.toLocaleString()}건 (미동기화 ${unsynced}건)`,
       `• 날짜 미정 할 일: ${tc.open}건 남음 (전체 ${tc.total}건)`,
       `• 네트워크: ${navigator.onLine ? '온라인' : '오프라인'} (${$('net').textContent})`,
       `• 저장소 상태: ${brokenKeys.size ? `주의 (${[...brokenKeys].join(', ')})` : '정상'}`,
