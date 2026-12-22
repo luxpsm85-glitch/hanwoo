@@ -603,6 +603,7 @@
   </div>
   <div class="card">
     <h2>거래중단(입력 제외)</h2>
+    <p class="mut">대표를 제외하면 묶음 전체가, 하위를 제외하면 그 하위의 소와 소속 선택지만 입력에서 숨겨집니다.</p>
     <div id="excludedFarmRows"></div>
     <div class="dd"><input id="excludeFarm" type="search" placeholder="제외할 농가 검색" aria-label="제외할 농가 검색"><div class="ddlist hide" id="excludeFarmList"></div></div>
   </div>
@@ -953,13 +954,15 @@ function groupMemberIds(id) {
 const sameGroup = (a, b) => groupPrimaryId(a) === groupPrimaryId(b);
 const isExcludedFarm = (id) => excludedFarmIds().includes(id);
 const farmIdentity = (f) => ({ _farmId: f.id, _farmName: f.name, _owner: f.owner || '' });
-const cardFarmId = (c, id) => c._farmId ?? id;
+const cardFarmId = (c, id) => currentFarmId(c._farmId ?? id);
 function cardFarmFields(c, f) {
-  return { farmId: cardFarmId(c, f.id), farm: c._farmName ?? f.name, owner: c._owner ?? f.owner ?? '' };
+  const farmId = cardFarmId(c, f.id), source = farmById(farmId);
+  if (source && farmId !== (c._farmId ?? f.id)) return { farmId, farm: source.name, owner: source.owner || '' };
+  return { farmId, farm: c._farmName ?? source?.name ?? f.name, owner: c._owner ?? source?.owner ?? f.owner ?? '' };
 }
-function groupCows(farm) {
-  const ids = groupMemberIds(farm.id);
-  if (ids.length === 1) return farm.cows;
+const inputFarmIds = (id) => isExcludedFarm(groupPrimaryId(id)) ? [] : groupMemberIds(id).filter((member) => !isExcludedFarm(member));
+function groupCows(farm, ids = groupMemberIds(farm.id)) {
+  if (ids.length === 1 && ids[0] === farm.id && groupMemberIds(farm.id).length === 1) return farm.cows || [];
   const cows = new Map();
   for (const id of ids) {
     const f = id === farm.id ? farm : farmById(id);
@@ -1315,10 +1318,9 @@ const respNames = () => {
 // 책임수정 단가(설정 칸 '농가이름:120000'). 단가를 적은 농가만 '새 규칙': 수정 이력으로 첫 수정·재수정을 정하고 저장한 금액을 청구
 const respFee = (name) => { const f = (LS.get('respFees', {}) || {})[name]; return Number(f) > 0 ? Number(f) : 0; };
 const respStartOf = (name) => (LS.get('respStart', {}) || {})[name] || '';
-// 새 규칙 기록 = 입력 화면에서 새 단추로 저장한 기록(respMode) 또는 (그 농가에 단가가 있고 수정일 >= 그 농가 시작일). 시작일 전 기록은 무조건 옛 규칙
 // 새 규칙 기록 = 새 단추로 저장(respMode) 또는 (단가 있는 농가 + 수정일 >= 시작일). 새 규칙 기록은 저장된 price만 청구, 감정 입력이 금액을 바꾸지 않음.
 // 그래서 시트만 받은 새 폰에서도 금액이 그대로이고, 옛 앱으로 시작일 이후에 넣은 기록(price 0)은 대표가 [첫 수정으로]를 누르기 전까지 청구 없음(더 받는 일은 없음).
-const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (r.respMode !== 'old' && respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
+const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
 // 새 규칙 농가의 기본 선택 제안: 같은 소·같은 농가에 앞선 책임수정 기록이 있고 (임신 확인으로 끊기지 않았으면; 200일 넘게 비어도 유산 추정이라 재수정, 대표 결정 2026-12-05)
 function respSuggest() {
   if (!st.farm || !st.cow) return { v: 'RF', why: '' };
@@ -1695,7 +1697,7 @@ function renderCows(manualOpen = false, fromSearch = false) {
     $('cowChips').innerHTML = '';
     if (!restoring && pickCow({ mid: $('cowMid').value, nine: q, manual: true })) return;
   }
-  const cows = groupCows(st.farm);
+  const cows = groupCows(st.farm, inputFarmIds(st.farm.id));
   const m = cows.filter((c) => c.nine.slice(4).startsWith(q) || (q.length > 5 && c.nine.startsWith(q)));
   if (!m.length && q.length >= 4) {
     $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide');
@@ -1714,7 +1716,7 @@ $('cowQ').addEventListener('input', () => renderCows(false, true));
 $('cowChips').addEventListener('click', (e) => {
   if (e.target.closest('[data-manual]')) return showManualCow();
   const b = e.target.closest('[data-i]');
-  if (b) pickCow(groupCows(st.farm)[+b.dataset.i]);
+  if (b && st.farm) pickCow(groupCows(st.farm, inputFarmIds(st.farm.id))[+b.dataset.i]);
 });
 function manualCow() {
   const n = $('cowNine').value.replace(/\D/g, '');
@@ -1723,10 +1725,6 @@ function manualCow() {
 }
 $('cowNine').addEventListener('input', manualCow);
 $('cowMid').addEventListener('change', manualCow);
-function cardRespMode(newR, resp, c, farm) {
-  if (newR) return { respMode: 'new' };
-  return resp && cardFarmId(c, farm.id) !== farm.id ? { respMode: 'old' } : {};
-}
 function addNewFarmCows(batch, ins, farm, day) {
   const insTags = new Set(ins.map(cowTag)), added = new Set();
   for (const c of batch) {
@@ -1739,10 +1737,11 @@ function addNewFarmCows(batch, ins, farm, day) {
   for (const f of added) saveMyFarm(f);
 }
 function inputCow(c, farm) {
-  const ids = groupMemberIds(farm.id);
-  const known = ids.length > 1 && c.manual && !c._farmId && groupCows(farm).find((x) => cowTag(x) === cowTag(c));
+  const ids = inputFarmIds(farm.id);
+  const known = groupMemberIds(farm.id).length > 1 && c.manual && !c._farmId && groupCows(farm, ids).find((x) => cowTag(x) === cowTag(c));
   if (known) return known._farmId ? known : { ...known, ...farmIdentity(farm) };
-  return { ...farmIdentity(farm), ...c, chooseFarm: !!c.manual && (c.chooseFarm || !c._farmId) && ids.length > 1 };
+  const fields = cardFarmFields(c, farm);
+  return { ...c, _farmId: fields.farmId, _farmName: fields.farm, _owner: fields.owner, chooseFarm: !!c.manual && (c.chooseFarm || !c._farmId) && ids.length > 1 };
 }
 function pickCow(c) {
   if (!st.farm || !c) return false;
@@ -1983,8 +1982,11 @@ const cardPriceLabel = (c, recs) => {
 const openBatchSires = new WeakSet();
 let batchRenderPending = false;
 function cowFarmSelect(c, i) {
-  const options = groupMemberIds(st.farm.id).map(farmById).filter(Boolean);
-  return `<select data-cow-farm="${esc(i)}" aria-label="소속 농가">${options.map((f) => `<option value="${esc(f.id)}"${f.id === c._farmId ? ' selected' : ''}>${esc(fl(f.name, f.owner))}</option>`).join('')}</select>`;
+  const options = inputFarmIds(st.farm.id).map(farmById).filter(Boolean);
+  if (options.length < 2 && options.some((f) => f.id === cardFarmId(c, st.farm.id))) return '';
+  if (!options.length) return '';
+  const hidden = !options.some((f) => f.id === cardFarmId(c, st.farm.id));
+  return `<select data-cow-farm="${esc(i)}" aria-label="소속 농가">${hidden ? '<option value="" selected disabled>소속 농가 선택</option>' : ''}${options.map((f) => `<option value="${esc(f.id)}"${f.id === cardFarmId(c, st.farm.id) ? ' selected' : ''}>${esc(fl(f.name, f.owner))}</option>`).join('')}</select>`;
 }
 function checkDup() {
   if (kpnCow || document.activeElement?.matches('[data-sire-row], [data-note-row], [data-memo-row]')) { batchRenderPending = true; return; }
@@ -2062,7 +2064,7 @@ $('batchList').addEventListener('input', (e) => {
 $('batchList').addEventListener('change', (e) => {
   const sel = e.target.closest('[data-cow-farm]');
   const c = sel && st.batch[+sel.dataset.cowFarm], f = sel && farmById(sel.value);
-  if (!c?.chooseFarm || !f || !sameGroup(f.id, st.farm.id)) return;
+  if (!c?.chooseFarm || !f || !inputFarmIds(st.farm.id).includes(f.id)) return;
   Object.assign(c, farmIdentity(f));
   checkDup(); validate(); saveDraft();
 });
@@ -2510,7 +2512,7 @@ function parseFarmRoster(value, farms = FARMS.filter((f) => currentFarmId(f.id) 
   return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
     const exclude = /^제외\s*[:：]/.test(line);
     const names = line.replace(/^제외\s*[:：]\s*/, '').split(',').map((s) => s.trim());
-    return { exclude, names: names.map((name) => ({ name, candidates: exactFarms(name, farms).map((f) => ({ f, on: true })) })) };
+    return { line, exclude, names: names.map((name) => ({ name, candidates: exactFarms(name, farms).map((f) => ({ f, on: true })) })) };
   });
 }
 function planFarmRoster(rows, current, excluded) {
@@ -2521,51 +2523,111 @@ function planFarmRoster(rows, current, excluded) {
     if (row.exclude) { for (const f of picked.flat()) hidden.add(f.id); return; }
     const parent = picked[0]?.slice().sort((a, b) => b.cows.length - a.cows.length)[0]?.id;
     if (parent) representatives.set(i, parent);
-    if (parent && Object.hasOwn(groups, parent)) conflicts.push({ i, child: parent });
-    for (const child of new Set(picked.flat().map((f) => f.id))) {
-      if (child === parent) continue;
-      if (!parent || farmGroupConflict(groups, parent, child)) { conflicts.push({ i, child }); continue; }
-      groups[child] = parent;
-    }
+    const children = [...new Set(picked.flat().map((f) => f.id))].filter((id) => id !== parent);
+    const blocked = children.filter((child) => !parent || farmGroupConflict(groups, parent, child));
+    for (const child of blocked) conflicts.push({ i, child });
+    if (!blocked.length) for (const child of children) groups[child] = parent;
   });
   return { groups, excluded: [...hidden], conflicts, representatives };
 }
-function differentRespFarms(groups, current) {
-  const warnings = [], names = respNames();
-  const values = (name) => [names.includes(name), respFee(name)].join('/');
+function planFarmGroupResp(groups, current) {
+  const names = respNames(), plans = new Map(), day = today();
+  const setAt = LS.get('respSetAt', {}) || {};
+  let history;
   for (const [child, parent] of Object.entries(groups)) {
+    if (current[child] === parent) continue;
+    if (!plans.has(parent)) plans.set(parent, { additions: new Map(), problems: [] });
+    const { additions, problems } = plans.get(parent);
     const a = farmById(child), b = farmById(parent);
-    if (current[child] !== parent && a && b && values(a.name) !== values(b.name)) warnings.push(`${a.name} / ${b.name}`);
+    if (!a || !b) continue;
+    const member = names.includes(a.name), primary = names.includes(b.name);
+    const fee = respFee(a.name), primaryFee = respFee(b.name);
+    if (member === primary && fee === primaryFee) continue;
+    if (primary && !member && !fee && !respStartOf(a.name) && !setAt[a.name]) {
+      const start = primaryFee ? [day, respStartOf(b.name)].sort().at(-1) : '';
+      // 시작일과 같은 날의 옛 기록도 새 규칙으로 해석되므로 그 경우 설정을 복사할 수 없다.
+      if (start) history ??= allRecs();
+      if (start && brokenKeys.has('records')) {
+        problems.push(`${a.name} · 기존 책임수정 기록을 확인할 수 없어 설정을 추가할 수 없습니다`);
+      } else if (start && history.some((r) => r?.farm === a.name && r.resp && r.date >= start && !isNewR(r))) {
+        problems.push(`${a.name} · ${start} 이후 기존 책임수정 기록의 청구가 바뀝니다. 책임수정 설정을 같게 맞춘 뒤 묶으세요`);
+      } else if (FARMS.some((f) => f.id !== child && f.name === a.name && currentFarmId(f.id) === f.id && groups[f.id] !== parent)) {
+        problems.push(`${a.name} · 같은 이름의 다른 농가가 있습니다. 책임수정 설정을 같게 맞춘 뒤 묶으세요`);
+      } else additions.set(a.name, { fee: primaryFee, start });
+    } else {
+      problems.push(`${a.name} / ${b.name} · 책임수정 설정을 같게 맞춘 뒤 묶으세요`);
+    }
   }
-  return warnings;
+  return plans;
 }
 function farmSettingsChanged() {
   invalidateCowHistory();
-  if (st.farm && currentFarmId(st.farm.id) !== st.farm.id) {
-    st.farm = farmById(groupPrimaryId(st.farm.id));
-    defaultPrice({ background: true });
+  if (st.farm) {
+    const f = st.batch.length ? inputFarm(farmById(groupPrimaryId(st.farm.id)) || st.farm) : inputFarm(st.farm);
+    if (!f) {
+      if (!pendingDraft && (st.batch.length || $('cowQ').value || $('cowNine').value)) {
+        pendingDraft = { ...activeDraftFarmFields(), date: $('date').value };
+      }
+      st.farm = null; st.farmAuto = false; st.batch = []; st.cow = null;
+      $('cowQ').value = ''; $('cowNine').value = '';
+    } else if (st.farm.id !== f.id) {
+      st.farm = f;
+      defaultPrice({ background: true });
+    }
+    if (!st.batch.length) resetFarmPrice();
   }
-  if (st.farm && !st.batch.length && !pendingDraft) {
-    const f = farmById(groupPrimaryId(st.farm.id));
-    if (f && f.id !== st.farm.id) st.farm = f;
-    if (!inputFarm(st.farm) && !$('cowQ').value && !$('cowNine').value) { st.farm = null; st.farmAuto = false; }
-    resetFarmPrice();
-  }
+  if (!st.farm && pendingDraft) restorePendingDraft();
   if (curTab === 'unpaid') renderUnpaid();
   else renderTab(curTab);
   saveDraft();
 }
-function saveFarmSettings(groups, excluded = excludedFarmIds()) {
+function writeFarmConfig(values) {
+  const keys = Object.keys(values);
+  let old;
+  try { old = keys.map((k) => localStorage.getItem(k)); } catch { return false; }
+  const written = [];
+  for (const [i, key] of keys.entries()) {
+    if (LS.set(key, values[key])) { written.push(i); continue; }
+    for (const j of written.reverse()) {
+      try {
+        if (old[j] === null) localStorage.removeItem(keys[j]);
+        else localStorage.setItem(keys[j], old[j]);
+      } catch { /* 원본 복구도 저장 공간을 사용할 수 있음 */ }
+    }
+    return false;
+  }
+  return true;
+}
+function saveFarmSettings(groups, excluded = excludedFarmIds(), rejected = null) {
   const current = farmGroups(), oldExcluded = excludedFarmIds();
   const changed = JSON.stringify(groups) !== JSON.stringify(current);
   if (changed && (st.batch.length || pendingDraft)) { toast('입력 중인 소를 저장하거나 제거한 뒤 농가 묶음을 바꾸세요'); return false; }
-  const warnings = differentRespFarms(groups, current);
-  if (warnings.length && !confirm(`책임수정 여부나 단가가 다른 농가가 있습니다. 새 입력에는 대표 농가의 설정을 씁니다. 적용할까요?\n${warnings.join('\n')}`)) return false;
-  if (changed && !LS.set('farmGroups', groups)) { toast('농가 묶음이 저장되지 않았습니다'); return false; }
-  if (JSON.stringify(excluded) !== JSON.stringify(oldExcluded) && !LS.set('excludedFarms', excluded)) {
-    if (changed && !LS.set('farmGroups', current)) farmSettingsChanged();
-    toast('입력 제외가 저장되지 않았습니다'); return false;
+  const plans = planFarmGroupResp(groups, current), values = {}, next = { ...groups };
+  const additions = new Map();
+  for (const [parent, plan] of plans) {
+    const lines = [...plan.additions].map(([name, { fee, start }]) => fee ? `${name} · ${won(fee)}원 · ${start}부터` : name);
+    const reason = plan.problems.join('\n') || (lines.length && !confirm(`대표의 책임수정 설정을 아래 하위 농가에도 추가할까요?\n${lines.join('\n')}`) ? '책임수정 설정 추가에 동의하지 않았습니다' : '');
+    if (!reason) {
+      for (const [name, setting] of plan.additions) additions.set(name, setting);
+      continue;
+    }
+    if (!rejected) { toast(reason); return false; }
+    rejected.set(parent, reason);
+    for (const child of Object.keys(next)) if (next[child] === parent && current[child] !== parent) delete next[child];
   }
+  if (additions.size) {
+    const names = respNames(), now = new Date().toISOString(), fees = LS.get('respFees', {}) || {};
+    const starts = LS.get('respStart', {}) || {}, setAt = LS.get('respSetAt', {}) || {};
+    for (const [name, { fee, start }] of additions) {
+      if (!fee) continue;
+      fees[name] = fee; starts[name] = start; setAt[name] = now;
+    }
+    if ([...additions.values()].some(({ fee }) => fee > 0)) Object.assign(values, { respFees: fees, respStart: starts, respSetAt: setAt });
+    values.respFarms = [...new Set([...names, ...additions.keys()])];
+  }
+  if (JSON.stringify(next) !== JSON.stringify(current)) values.farmGroups = next;
+  if (JSON.stringify(excluded) !== JSON.stringify(oldExcluded)) values.excludedFarms = excluded;
+  if (!writeFarmConfig(values)) { toast('농가 설정이 저장되지 않았습니다'); return false; }
   farmSettingsChanged();
   return true;
 }
@@ -2622,6 +2684,7 @@ function renderFarmRoster() {
   const rows = farmRosterPreview || [];
   const { representatives, conflicts } = planFarmRoster(rows, farmGroups(), excludedFarmIds());
   $('farmRosterPreview').innerHTML = rows.map((row, i) => `<div class="card"><strong>${row.exclude ? '입력 제외' : '농가 묶기'}</strong>
+    ${row.error ? `<p class="mut">${esc(row.error)}</p>` : ''}
     ${row.names.map(({ name, candidates }, j) => `<div><span>${esc(name || '빈 이름')}</span>
       ${candidates.length ? candidates.map(({ f, on }, k) => {
         const conflict = conflicts.some((c) => c.i === i && c.child === f.id);
@@ -2638,14 +2701,25 @@ $('farmRosterPreview').addEventListener('change', (e) => {
   if (!b) return;
   const [i, j, k] = b.dataset.roster.split('/').map(Number);
   farmRosterPreview[i].names[j].candidates[k].on = b.checked;
+  delete farmRosterPreview[i].error;
   renderFarmRoster();
 });
 $('farmRosterApply').addEventListener('click', () => {
   if (!farmRosterPreview) return;
-  const { groups, excluded } = planFarmRoster(farmRosterPreview, farmGroups(), excludedFarmIds());
-  if (!saveFarmSettings(groups, excluded)) return;
-  $('farmRoster').value = ''; farmRosterPreview = null; renderFarmRoster();
-  toast('명단을 적용했습니다');
+  const { groups, excluded, conflicts, representatives } = planFarmRoster(farmRosterPreview, farmGroups(), excludedFarmIds());
+  const rejected = new Map();
+  if (!saveFarmSettings(groups, excluded, rejected)) return;
+  farmRosterPreview = farmRosterPreview.filter((row, i) => {
+    const blocked = conflicts.filter((c) => c.i === i);
+    const missing = row.names.filter(({ candidates }) => !candidates.length).map(({ name }) => name || '빈 이름');
+    row.error = rejected.get(representatives.get(i))
+      || (blocked.length ? `기존 묶음과 충돌하거나 대표가 선택되지 않았습니다 · ${blocked.map(({ child }) => namedFarm(child)).join(', ')}` : '')
+      || (missing.length ? `목록에 없는 농가 · ${missing.join(', ')}` : '');
+    return !!row.error;
+  });
+  $('farmRoster').value = farmRosterPreview.map((row) => row.line).join('\n');
+  renderFarmRoster();
+  toast(farmRosterPreview.length ? '적용하지 못한 항목을 명단에 남겼습니다' : '명단을 적용했습니다');
 });
 
 // ---------- 임신감정 ----------
@@ -2768,11 +2842,11 @@ function inseminationsBeforeCalving(cow, day) {
   return { last, confirmed };
 }
 function calvingInseminationDay(row) {
-  if (!row.actual) return row.calvingFrom;
+  if (!row?.actual) return row?.calvingFrom;
   if (row.lastRec?.preg !== 'N') return row.lastDate;
   const { last, confirmed } = inseminationsBeforeCalving(row, row.base);
   if (confirmed) return confirmed.date;
-  const herdDate = row.farm.cows?.find((c) => cowTag(c) === row.tag)?.last;
+  const herdDate = groupCows(row.farm).find((c) => cowTag(c) === row.tag)?.last;
   return validDay(herdDate) && herdDate < row.base && (!last || herdDate > last.date) ? herdDate : last?.date;
 }
 // ---------- 다른 수정사 감정 (대표 요청 2026-12-09) ----------
@@ -3939,14 +4013,18 @@ function depAlloc(recs, amount) {
 // 자동 수금 조건: 중복 의심 아님 · 농가 하나로 확정 · 한 건 이상 · 전부 전액 · 남는 돈 없음 · 사람이 되돌린 입금 아님 · 이 입금자는 이미 확인된 적 있음
 const depAutoOk = (d, alloc, farmCount, blocked, trusted) => !blocked && !!trusted && !d.dup && farmCount === 1 && d.amount > 0 && alloc.items.length > 0 && alloc.rest === 0 && alloc.items.every((i) => i.full);
 // 시트의 농가 이름 → 앱 농가 번호들 (이름이 같은 농가가 여럿이면 여러 개)
-function depFarmIds(name) {
+function depFarmIds(name, farmOnly = false) {
   const n = String(name || '').trim();
   if (!n || /^(미확인|확인필요)/.test(n)) return [];
-  const fromRecords = records().filter((r) => (r.farm || '').trim() === n || (r.owner || '').trim() === n).map((r) => r.farmId);
-  return [...new Set([...fromRecords, ...exactFarms(n).map((f) => f.id)].map(groupPrimaryId))];
+  const fromRecords = records().filter((r) => (r.farm || '').trim() === n || (!farmOnly && (r.owner || '').trim() === n)).map((r) => r.farmId);
+  if (farmOnly && fromRecords.length) return [...new Set(fromRecords.map(groupPrimaryId))];
+  const fromFarms = exactFarms(n).filter((f) => !farmOnly || farmNameKey(f.name) === farmNameKey(n)).map((f) => f.id);
+  return [...new Set([...fromRecords, ...fromFarms].map(groupPrimaryId))];
 }
 const depUnpaid = (farmId, all = records()) => all.filter((r) => sameGroup(r.farmId, farmId) && due(r) > 0).sort(depOrder);
 function depCandidateIds(d) {
+  const named = depFarmIds(d.farm, true);
+  if (named.length === 1) return named;
   return [...new Set([...depFarmIds(d.farm), ...depFarmIds(d.payer)])];
 }
 const depTrusted = (trustedId, id) => trustedId != null && sameGroup(trustedId, id);
@@ -4136,14 +4214,15 @@ $('depBox').addEventListener('click', async (e) => {
   }
   if (act === 'apply') {
     const p = depPlan(d); if (!p.alloc.items.length || !p.farmId) return;
-    const fr = p.recs[0], over = p.alloc.rest > 0 ? `\n남는 ${won(p.alloc.rest)}원은 수금으로 넣지 않습니다.` : '';
-    if (!confirm(`${d.payer} ${won(d.amount)}원 → ${fl(fr.farm, ownerOf(fr.farmId, fr.owner))}\n${p.alloc.items.length}건 ${won(d.amount - p.alloc.rest)}원 수금 처리${over}`)) return;
+    const fr = p.recs[0], group = groupFarm(fr.farmId, fr.farm, ownerOf(fr.farmId, fr.owner));
+    const over = p.alloc.rest > 0 ? `\n남는 ${won(p.alloc.rest)}원은 수금으로 넣지 않습니다.` : '';
+    if (!confirm(`${d.payer} ${won(d.amount)}원 → ${fl(group.name, group.owner)}\n${p.alloc.items.length}건 ${won(d.amount - p.alloc.rest)}원 수금 처리${over}`)) return;
     b.disabled = true;
     const r = await depProcess(d, p.alloc.items, 'manual');
     if (r !== 'ok') { toast(r === 'taken' ? '다른 폰에서 이미 처리했거나 처리 중입니다' : '처리하지 못했습니다. 다시 시도하세요'); depRefresh(true); return; }
     // 이 입금자는 이 농가로 확인됨 → 다음부터 딱 맞는 입금은 자동. 이름을 몰랐던 입금자는 시트 대조표에도 기억시킴
     const s = depState(); s.trusted[d.payer] = p.farmId; LS.set('depState', s);
-    if (/^(미확인|확인필요|)$/.test(String(d.farm || '').trim().replace(/\(.*$/, ''))) depCall('learn', { payer: d.payer, farm: fr.farm }).catch(() => {});
+    if (/^(미확인|확인필요|)$/.test(String(d.farm || '').trim().replace(/\(.*$/, ''))) depCall('learn', { payer: d.payer, farm: group.name }).catch(() => {});
     depList = depList.filter((x) => x.key !== d.key);
     toast('수금 처리했습니다'); renderList(); sync(); renderUnpaid();
   }
@@ -4503,9 +4582,11 @@ function setScheduleForm(open, focus = true) {
 }
 function scheduleInputFarm(value) {
   const name = value.trim();
-  const matches = FARMS.flatMap((f) => [f.name, f.owner].filter((n) => n && (name === n || (name.startsWith(n) && /^\s/.test(name.slice(n.length))))).map((n) => ({ f, n })));
-  matches.sort((a, b) => b.n.length - a.n.length);
-  return matches.find(({ f, n }) => n.length === matches[0].n.length && inputFarm(f))?.f || matches[0]?.f;
+  const matches = (n) => n && (name === n || (name.startsWith(n) && /^\s/.test(name.slice(n.length))));
+  const named = FARMS.filter((f) => matches(f.name)).sort((a, b) => b.name.length - a.name.length);
+  if (named.length) return named.find((f) => f.name.length === named[0].name.length && inputFarm(f)) || named[0];
+  const owners = FARMS.filter((f) => matches(f.owner));
+  return new Set(owners.map((f) => groupPrimaryId(f.id))).size === 1 ? owners.find(inputFarm) || owners[0] : undefined;
 }
 function renderScheduleSuggestions() {
   const q = $('scheduleText').value.trimStart().split(/\s+/)[0];
@@ -4685,15 +4766,18 @@ const DRAFT_MS = 2 * 60 * 60 * 1000;
 let restoring = true; // 시작해서 복구가 끝날 때까지는 저장하지 않음
 let pendingDraft = null;
 const draftFarmKeys = ['farmId', 'farmName', 'cowQ', 'cowMid', 'cowNine', 'cowManualOpen', 'cow', 'cowSire', 'batch', 'kpn', 'priceType', 'priceFee', 'priceConfirm', 'semenBy', 'memo'];
+function activeDraftFarmFields() {
+  return {
+    farmId: st.farm?.id ?? null, farmName: st.farm?.name, cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value,
+    cowManualOpen: !$('cowManual').classList.contains('hide'), batch: st.batch,
+    kpn: st.kpn, priceType: st.priceType, priceFee: st.priceFee, priceConfirm: st.priceConfirm,
+  };
+}
 function saveDraft() {
   if (restoring || curTab === 'conception') return true;
   const farmFields = pendingDraft
     ? Object.fromEntries(draftFarmKeys.filter((k) => Object.hasOwn(pendingDraft, k)).map((k) => [k, pendingDraft[k]]))
-    : {
-      farmId: st.farm?.id ?? null, farmName: st.farm?.name, cowQ: $('cowQ').value, cowMid: $('cowMid').value, cowNine: $('cowNine').value,
-      cowManualOpen: !$('cowManual').classList.contains('hide'), batch: st.batch,
-      kpn: st.kpn, priceType: st.priceType, priceFee: st.priceFee, priceConfirm: st.priceConfirm,
-    };
+    : activeDraftFarmFields();
   return LS.set('draft', {
     t: Date.now(), day: dateDay, ampm: inputAmpm, ampmManual, date: $('date').value, ...farmFields,
     // 화면이 꺼질 때 보고 있던 자리(탭·고른 농가·목록 날짜·스크롤)도 함께 저장
@@ -4707,10 +4791,13 @@ function restoreDraftFarm(d, f) {
   selectFarm(farmById(groupPrimaryId(f.id)) || f); // 복구한 농가는 GPS가 바꾸지 않음
   $('farmHint').textContent = '입력 중이던 내용';
   const batch = d.batch || (d.cow ? [{ ...d.cow, sireIn: d.cowSire || '' }] : []);
-  st.batch = batch.map((c) => ({
-    ...farmIdentity(f), ...c, kpn: Object.hasOwn(c, 'kpn') ? c.kpn : st.kpn,
-    semenBy: (c.semenBy ?? d.semenBy) === 'farm' ? 'farm' : 'tech', cid: c.cid || newCid(),
-  }));
+  st.batch = batch.map((c) => {
+    const { farmId, farm, owner } = cardFarmFields(c, f);
+    return {
+      ...c, _farmId: farmId, _farmName: farm, _owner: owner, kpn: Object.hasOwn(c, 'kpn') ? c.kpn : st.kpn,
+      semenBy: (c.semenBy ?? d.semenBy) === 'farm' ? 'farm' : 'tech', cid: c.cid || newCid(),
+    };
+  });
   { // 옛 초안의 공용 메모를 먼저 카드로 옮긴 뒤, 이미 저장된 카드(저장은 됐는데 초안 비우기가 안 된 경우)를 가려냄
     applyLegacyMemo(st.batch, d.memo);
     st.batch = restorableCards(st.batch, { recs: allRecs(), holds: holdState().list, farmId: f.id, day: d.date });
@@ -4736,8 +4823,8 @@ function restoreDraftPrice(d) {
 }
 function restorePendingDraft() {
   if (!pendingDraft || st.farm) return false;
-  const d = pendingDraft, f = FARMS.find((x) => x.id === d.farmId);
-  if (!f) return false;
+  const d = pendingDraft, f = farmById(d.farmId);
+  if (!f || !inputFarm(farmById(groupPrimaryId(f.id)))) return false;
   restoring = true;
   try {
     restoreDraftFarm(d, f);
@@ -4760,8 +4847,8 @@ function restoreDraft() {
   if (d && Date.now() - d.t < DRAFT_MS) {
     const date = d.scheduleText?.trim() && validDay(d.scheduleAddDate) ? d.scheduleAddDate : d.scheduleDate;
     if (validDay(date) && (sameDay || d.scheduleText || date !== draftDay)) setScheduleDate(date);
-    const f = d.farmId && FARMS.find((x) => x.id === d.farmId);
-    if (f) restoreDraftFarm(d, f);
+    const f = d.farmId && farmById(d.farmId);
+    if (f && inputFarm(farmById(groupPrimaryId(f.id)))) restoreDraftFarm(d, f);
     else {
       if (d.farmId) pendingDraft = d;
       if (!pendingDraft) st.kpn = d.kpn || null;
@@ -4824,15 +4911,16 @@ function addRecentCow(c) {
 }
 function renderRecent() {
   const all = records(); refreshLater(all);
-  const list = LS.get('recentCows', []);
-  $('recentList').innerHTML = list.length ? list.map((x, i) => {
+  const list = LS.get('recentCows', []).map((x, i) => ({ x, i, f: farmById(currentFarmId(x.farmId)) }))
+    .filter(({ f }) => !f || inputFarm(f));
+  $('recentList').innerHTML = list.length ? list.map(({ x, i, f }) => {
     const hist = all.filter((r) => r.tag === x.tag).sort((a, b) => b.date.localeCompare(a.date));
     const saved = hist.some((r) => r.created >= x.at);
     const rows = hist.slice(0, 4).map((r) => {
       const p = pstate(r);
       return `<div class="mut">${esc(r.date)} · ${esc(r.kpn)} · ${p === null ? '감정 대기' : esc(PLABEL[p] || '과거')}${r.resp ? ' · 책임수정' : ''}</div>`;
     }).join('') || '<div class="mut">수정 이력 없음</div>';
-    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(x.farm, ownerOf(x.farmId)))} · ${esc(fmtTag(x.mid, x.nine))}</div>
+    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(f?.name ?? x.farm, ownerOf(f?.id ?? x.farmId)))} · ${esc(fmtTag(x.mid, x.nine))}</div>
       <div class="mut">${esc(new Date(x.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 선택 ${saved ? '<span class="badge">저장됨</span>' : '<span class="badge wait">미저장</span>'}</div></div>
       <button class="pay" data-ri="${esc(i)}">선택</button></div>
       <div style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px">${rows}</div></div>`;
@@ -4845,7 +4933,7 @@ $('recentList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-ri]'); if (!b) return;
   const x = LS.get('recentCows', [])[+b.dataset.ri];
   if (!x) return;
-  const f = FARMS.find((y) => y.id === x.farmId);
+  const f = farmById(currentFarmId(x.farmId));
   if (!f) { setSheetOpen('recentBg', false); return toast('농가 목록에 없는 농가입니다'); }
   if (st.batch.length && !sameGroup(st.farm.id, f.id)) return toast('현재 농가의 개체를 먼저 저장하거나 제거하세요');
   if (!inputFarm(f)) return toast(HIDDEN_FARM_HINT);
@@ -4854,12 +4942,43 @@ $('recentList').addEventListener('click', (e) => {
   const c = f.cows.find((y) => y.mid + y.nine === x.tag) || { mid: x.mid, nine: x.nine, manual: true };
   pickCow({ ...c, ...farmIdentity(f), chooseFarm: x.chooseFarm });
 });
+function cardSaveProblem(batch, farm, day, resp, newR, fee) {
+  if (!inputFarm(farm)) return HIDDEN_FARM_HINT;
+  if (groupPrimaryId(farm.id) !== currentFarmId(farm.id)) return '대표 농가가 바뀌었습니다. 농가를 확인하세요';
+  const allowed = inputFarmIds(farm.id);
+  const grouped = groupMemberIds(farm.id).length > 1;
+  const names = grouped ? respNames() : [];
+  for (const c of batch) {
+    const act = cardAct(c);
+    if (act !== 'ins' && act !== 'hold') continue;
+    const fields = cardFarmFields(c, farm);
+    if (!allowed.includes(fields.farmId)) return `${fields.farm} · 입력 제외 또는 묶음 변경으로 이 소속에 저장할 수 없습니다`;
+    if (!grouped || act !== 'ins') continue;
+    const ownResp = names.includes(fields.farm);
+    if (ownResp !== resp || isNewR({ ...fields, resp: ownResp, date: day }) !== newR || (newR && respFee(fields.farm) !== fee)) {
+      return `${fields.farm} · ${day} 책임수정 설정·단가·시작일이 대표와 달라 저장할 수 없습니다. 설정과 수정일을 확인하세요`;
+    }
+  }
+  return '';
+}
+function learnFarmGeo(batch, farm) {
+  if (!pos || !(pos.acc < 200)) return;
+  const ids = new Set(batch.map((c) => cardFarmId(c, farm.id)));
+  if (ids.size !== 1) return;
+  const [id] = ids, source = farmById(id) || (id === farm.id ? farm : null);
+  if (!source) return;
+  const geo = LS.get('farmGeo', {}), g = geo[id] || { lat: pos.lat, lng: pos.lng, n: 0 };
+  g.lat = (g.lat * g.n + pos.lat) / (g.n + 1); g.lng = (g.lng * g.n + pos.lng) / (g.n + 1); g.n = Math.min(g.n + 1, 20);
+  geo[id] = g; LS.set('farmGeo', geo); Object.assign(source, g);
+}
 $('saveBtn').addEventListener('click', () => {
   // 화면을 켜 둔 채 자정을 넘긴 경우: 어제 날짜로 몰래 저장하지 않고, 오늘로 맞춘 뒤 다시 누르게 함
   if (initDate()) { saveDraft(); return toast('날짜가 바뀌어 수정일을 오늘로 맞췄습니다. 확인 후 다시 저장하세요'); }
-  if (batchFeeLimit()) return toast('책임수정 단가 농가는 한 마리씩 입력하세요');
   const d = $('date').value;
   if (!d || !st.farm || !st.batch.length) return;
+  const currentId = currentFarmId(st.farm.id);
+  if (currentId !== st.farm.id) st.farm = farmById(currentId);
+  if (batchFeeLimit()) return toast('책임수정 단가 농가는 한 마리씩 입력하세요');
   if (daysAgo(d) < 0) return toast('미래 날짜는 저장할 수 없습니다.');
   const recs0 = records();
   const plan0 = planPregCards(st.batch, st.farm.id, d, recs0);
@@ -4880,6 +4999,8 @@ $('saveBtn').addEventListener('click', () => {
   if (ins.length && st.priceType === 'RF' && !fee) return toast('책임수정 단가가 설정에 없습니다');
   const resp = st.priceType === 'R' || newR;
   const price = st.priceType === 'RF' ? fee : resp ? 0 : Number(st.priceType);
+  const problem = cardSaveProblem(st.batch, st.farm, d, resp, newR, fee);
+  if (problem) return toast(problem);
   if (!prepareSave(st.batch, newCid, saveDraft, allRecs())) return toast('초안을 저장하지 못해 저장을 중단합니다. 휴대폰 저장 공간을 확인하세요');
   if (cardConflict(st.batch, recs0, st.farm.id, d)) return toast('같은 카드가 이미 다른 내용으로 저장돼 있습니다. 그 카드를 지우고 다시 입력하세요');
   const usedPrice = { v: st.priceType, fee: st.priceFee };
@@ -4911,6 +5032,8 @@ $('saveBtn').addEventListener('click', () => {
     checkDup(); validate();
     return toast('그사이 기록이 바뀌었습니다. 다시 확인하세요');
   }
+  const changed = cardSaveProblem(st.batch, st.farm, d, resp, newR, fee);
+  if (changed) return toast(changed);
   const atIso = now.toISOString();
   const pregChanges = new Map(); // 기록 id → 감정 반영한 기록 (결과가 같으면 건드리지 않음: 감정일 보존)
   for (const x of plan.items) if (!x.same) pregChanges.set(x.rec.id, pregUpdate(x.rec, x.want, atIso));
@@ -4931,7 +5054,7 @@ $('saveBtn').addEventListener('click', () => {
       tag: cowTag(c), newCow: !!c.manual,
       kpn: c.kpn, kpnGb: '1', // 한우AI에는 항상 수정사용으로 등록
       inb: inb?.v ?? null, inbGens: inb?.gens || 0, sireIn: c.a?.[0] ? null : c.sireIn?.trim() || null, // 현장 근친 추정값
-      resp, ...cardRespMode(newR, resp, c, st.farm), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
+      resp, ...(newR ? { respMode: 'new' } : {}), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
       semenBy: c.semenBy,
       memo: memoOf(c),
       over3: daysAgo(d) > 3, synced: false,
@@ -4946,11 +5069,7 @@ $('saveBtn').addEventListener('click', () => {
   if (!res.ok) { invalidateCowHistory(); checkDup(); return toast(res.why); }
   const farmId = st.farm.id;
   // 학습: 농가 위치·최근 농가·정액 사용
-  if (pos && pos.acc < 200) {
-    const geo = LS.get('farmGeo', {}); const g = geo[farmId] || { lat: pos.lat, lng: pos.lng, n: 0 };
-    g.lat = (g.lat * g.n + pos.lat) / (g.n + 1); g.lng = (g.lng * g.n + pos.lng) / (g.n + 1); g.n = Math.min(g.n + 1, 20);
-    geo[farmId] = g; LS.set('farmGeo', geo); Object.assign(st.farm, g);
-  }
+  learnFarmGeo(st.batch, st.farm);
   LS.set('recentFarms', [farmId, ...LS.get('recentFarms', []).filter((x) => x !== farmId)].slice(0, 10));
   const fk = LS.get('farmKpn', {}), counts = fk[farmId] ||= {};
   for (const r of saved) counts[r.kpn] = (counts[r.kpn] || 0) + 1;
@@ -5164,7 +5283,7 @@ $('recordEditForm').addEventListener('submit', (e) => {
 
 // 옛 앱으로 이미 입력된 책임수정 기록(단가 0)을 대표가 눌러서만 '첫 수정 청구'로 바꿈
 // 전환 자격: 시작일 이후 기록, price 0, 단가 설정 전에 입력된 것(created < 설정 시각), 받은 돈·할인·수금 이력이 전혀 없음
-const canFirst = (r) => { const at = (LS.get('respSetAt', {}) || {})[r.farm]; const st0 = respStartOf(r.farm); return !!at && !!r.resp && !!st0 && r.date >= st0 && respFee(r.farm) > 0 && r.respMode !== 'new' && r.respMode !== 'old' && r.preg !== 'Y' && !!r.created && (Number(r.price) || 0) === 0 && !r.paid && !(Number(r.received) > 0) && !(Number(r.discount) > 0) && !(Array.isArray(r.pays) && r.pays.length) && String(r.created || '') < at; };
+const canFirst = (r) => { const at = (LS.get('respSetAt', {}) || {})[r.farm]; const st0 = respStartOf(r.farm); return !!at && !!r.resp && !!st0 && r.date >= st0 && respFee(r.farm) > 0 && r.respMode !== 'new' && r.preg !== 'Y' && !!r.created && (Number(r.price) || 0) === 0 && !r.paid && !(Number(r.received) > 0) && !(Number(r.discount) > 0) && !(Array.isArray(r.pays) && r.pays.length) && String(r.created || '') < at; };
 function setFirst(id) {
   const r = records().find((x) => x.id === id), fee = r ? respFee(r.farm) : 0;
   if (!r || !fee || !canFirst(r) || !confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}\n책임 첫 수정 ${won(fee)}원으로 바꿀까요?`)) return;
@@ -5317,7 +5436,7 @@ $('respFarms').addEventListener('change', () => {
   const res = parseRespFarms($('respFarms').value, old.respStart || {}, old.respSetAt || {}, new Date().toISOString());
   if (res.err) { toast(res.err); showRespFarms(); return; }
   const neu = { respFees: res.fees, respStart: res.starts, respSetAt: res.setAt, respFarms: res.list };
-  if (!keys.every((k) => LS.set(k, neu[k]))) { for (const k of keys) { if (old[k] !== null) LS.set(k, old[k]); else { try { localStorage.removeItem(k); } catch { /* 없음 */ } } } toast('책임수정 농가가 저장되지 않았습니다'); showRespFarms(); return; }
+  if (!writeFarmConfig(neu)) { toast('책임수정 농가가 저장되지 않았습니다'); showRespFarms(); return; }
   showRespFarms();
   if (st.farm) { defaultPrice({ background: true }); checkDup(); }
   validate(); renderList(); renderUnpaid();
@@ -5381,11 +5500,13 @@ function markReplacedFarms(pairs) {
     if (!old || !target) continue;
     old.replacedBy = id;
     copyLocalFarmCows(old, target);
-    for (const c of st.batch) if (cardFarmId(c, st.farm?.id) === oldId) Object.assign(c, farmIdentity(target));
-    if (pendingDraft?.farmId === oldId) {
+    for (const c of st.batch) if ((c._farmId ?? st.farm?.id) === oldId) Object.assign(c, farmIdentity(target));
+    if (pendingDraft) {
       const cards = pendingDraft.batch || (pendingDraft.cow ? [pendingDraft.cow] : []);
-      for (const c of cards) if (cardFarmId(c, oldId) === oldId) Object.assign(c, farmIdentity(target));
-      pendingDraft.farmId = id; pendingDraft.farmName = target.name;
+      for (const c of cards) if ((c._farmId ?? pendingDraft.farmId) === oldId) Object.assign(c, farmIdentity(target));
+      if (pendingDraft.farmId === oldId) {
+        pendingDraft.farmId = id; pendingDraft.farmName = target.name;
+      }
     }
   }
 }
@@ -5470,6 +5591,11 @@ function bkRead(k, type, dflt) {
   if (type === 'array' ? !Array.isArray(v) : (typeof v !== 'object' || Array.isArray(v))) return undefined;
   return v;
 }
+function validFarmGroups(groups) {
+  return groups && typeof groups === 'object' && !Array.isArray(groups)
+    && Object.keys(normalizeFarmGroups(groups)).length === Object.keys(groups).length;
+}
+const validExcludedFarms = (excluded) => Array.isArray(excluded) && excluded.every(farmIdOk);
 function backupSnapshot() {
   if (brokenKeys.size) return null; // 깨진 자료가 있으면 백업하지 않음 (정상 백업을 덮지 않게)
   const schedule = bkRead('schedule', 'array', []), farmGeo = bkRead('farmGeo', 'obj', {}), farmPrice = bkRead('farmPrice', 'obj', {}), farmSemen = bkRead('farmSemen', 'obj', {}), farmKpn = bkRead('farmKpn', 'obj', {});
@@ -5479,11 +5605,12 @@ function backupSnapshot() {
   const farmTierRaw = bkRead('farmTier', 'obj', {}), extRaw = bkRead('extPreg', 'obj', {});
   const groupsRaw = bkRead('farmGroups', 'obj', null), excludedRaw = bkRead('excludedFarms', 'array', null);
   if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw, groupsRaw, excludedRaw].includes(undefined) || (absenceRaw !== null && !absence) || brokenKeys.size) return null;
+  if ((groupsRaw !== null && !validFarmGroups(groupsRaw)) || (excludedRaw !== null && !validExcludedFarms(excludedRaw))) return null;
   const farmTier = Object.fromEntries(Object.entries(farmTierRaw).filter(([, t]) => t === 'heavy' || t === 'light')); // 깨진 값 하나가 있어도 정상 값만 백업
   const extPreg = Object.fromEntries(Object.entries(extRaw).filter(([, e]) => validExt(e) || e?.deleted === true)); // 다른 수정사 감정 (지운 표시 포함)
   const pays = {};
   recs.forEach((r) => { if (r && Array.isArray(r.pays) && r.pays.length) pays[r.id] = r.pays; });
-  const respModes = {}; recs.forEach((r) => { if (r && ['new', 'old'].includes(r.respMode)) respModes[r.id] = r.respMode; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
+  const respModes = {}; recs.forEach((r) => { if (r?.respMode === 'new') respModes[r.id] = r.respMode; }); // 시트에는 이 표시 칸이 없어서 백업에 담음
   const semen = {};
   for (const r of recs) {
     if (r && (r.semenCost > 0 || r.semenBy === 'tech' || r.semenBy === 'farm')) {
@@ -5522,18 +5649,23 @@ addEventListener('online', backupSoon); setInterval(backupNow, 60000); setTimeou
 // 백업 → 이 폰에 없는 것만 채움. 돈 합계(received·discount·paid)는 절대 바꾸지 않음
 function restoreFarmSettings(b) {
   const { farmGroups: groups, excludedFarms: excluded } = b;
-  const validGroups = groups && typeof groups === 'object' && !Array.isArray(groups)
-    && Object.keys(normalizeFarmGroups(groups)).length === Object.keys(groups).length;
-  const validExcluded = Array.isArray(excluded) && excluded.every(farmIdOk);
-  const restoreGroups = validGroups && !st.batch.length && !pendingDraft && bkRead('farmGroups', 'obj', null) === null;
-  if (restoreGroups) {
-    if (!LS.set('farmGroups', groups)) throw new Error('농가 묶음 저장 안 됨');
-    invalidateCowHistory();
+  const missingGroups = validFarmGroups(groups) && bkRead('farmGroups', 'obj', null) === null;
+  const groupsInUse = !!(missingGroups && (st.batch.length || pendingDraft));
+  const restoreGroups = missingGroups && !groupsInUse;
+  let changed = false;
+  try {
+    if (restoreGroups) {
+      if (!LS.set('farmGroups', groups)) throw new Error('농가 묶음 저장 안 됨');
+      changed = true;
+    }
+    if (validExcludedFarms(excluded) && bkRead('excludedFarms', 'array', null) === null) {
+      if (!LS.set('excludedFarms', normalizeExcludedFarms(excluded))) throw new Error('입력 제외 농가 저장 안 됨');
+      changed = true;
+    }
+  } finally {
+    if (changed) farmSettingsChanged();
   }
-  if (validExcluded && bkRead('excludedFarms', 'array', null) === null && !LS.set('excludedFarms', normalizeExcludedFarms(excluded))) {
-    throw new Error('입력 제외 농가 저장 안 됨');
-  }
-  return { restoredGroups: !!restoreGroups, groupsInUse: !!(validGroups && (st.batch.length || pendingDraft)) };
+  return { restoredGroups: !!restoreGroups, groupsInUse };
 }
 function applyBackup(b) {
   const out = { sch: 0, farm: 0, pays: 0, calvings: 0 };
@@ -5586,7 +5718,7 @@ function applyBackup(b) {
   if (Array.isArray(b.respFarms) && !Array.isArray(LS.get('respFarms', null)) && !LS.set('respFarms', b.respFarms)) throw new Error('저장 안 됨');
   for (const k of ['respFees', 'respStart', 'respSetAt']) if (isObj(b[k]) && Object.keys(b[k]).length && !Object.keys(LS.get(k, {}) || {}).length && !LS.set(k, b[k])) throw new Error('저장 안 됨');
   if (isObj(b.respModes)) { // 새 폰이 시트에서 받은 기록에 새 규칙 표시만 되살림 (price 등 돈 칸은 그대로)
-    let n = 0; const next = allRecs().map((r) => (['new', 'old'].includes(b.respModes[r.id]) && r.resp && r.respMode !== b.respModes[r.id] ? (n++, { ...r, respMode: b.respModes[r.id] }) : r));
+    let n = 0; const next = allRecs().map((r) => (b.respModes[r.id] === 'new' && r.resp && r.respMode !== 'new' ? (n++, { ...r, respMode: 'new' }) : r));
     if (n && !saveAll(next)) throw new Error('저장 안 됨');
   }
   if (isObj(b.semen)) {

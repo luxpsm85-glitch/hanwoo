@@ -26,16 +26,18 @@ const source = [
   between('const validExt =', 'const extDay ='),
   ...['cowTag', 'esc', 'fl', 'dayGap', 'compareCowRecords', 'crossesCalving', 'shiftDay',
     'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder',
-    'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf'].map(decl),
-  ...['cardRespMode', 'addNewFarmCows', 'respSuggest', 'priceOptions', 'holdState', 'refreshBatchCows',
-    'restoreDraftFarm', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'nextCowRound',
+    'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'canFirst'].map(decl),
+  ...['cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'priceOptions', 'holdState', 'refreshBatchCows',
+    'activeDraftFarmFields', 'restoreDraftFarm', 'restoreDraftPrice', 'restorePendingDraft', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'nextCowRound',
     'supersededCows', 'farmTierOf', 'pregListOf', 'pregText', 'pregSearchPool', 'cowStatusGroups',
     'farmCowPool', 'saveExtPreg', 'extLabel', 'markReplacedFarms', 'copyLocalFarmCows',
     'depAlloc', 'depFarmIds', 'depCandidateIds', 'depPlan', 'unpaidGroups', 'unpaidText',
-    'parseFarmRoster', 'planFarmRoster', 'farmGroupConflict', 'bkRead', 'backupSnapshot',
-    'restoreFarmSettings', 'applyBackup', 'temporaryFarmPairs', 'remapFarmSettings',
+    'parseFarmRoster', 'planFarmRoster', 'farmGroupConflict', 'namedFarm', 'planFarmGroupResp', 'writeFarmConfig', 'saveFarmSettings',
+    'farmSettingsChanged', 'renderFarmRoster', 'cowFarmSelect', 'calvingInseminationDay', 'bkRead', 'backupSnapshot',
+    'validFarmGroups', 'restoreFarmSettings', 'applyBackup', 'temporaryFarmPairs', 'remapFarmSettings',
     'scheduleInputFarm', 'farmScore', 'rankFarms', 'farmMatches', 'groupedFarmMatches', 'inputFarmMatches', 'lev'].map(fn),
-  between("$('saveBtn').addEventListener('click'", '// ---------- 목록 ----------'),
+  between("$('farmRosterApply').addEventListener('click'", '// ---------- 임신감정 ----------'),
+  between("$('recentList').addEventListener('click'", '// ---------- 목록 ----------'),
 ].join('\n');
 
 const day = '2026-12-10';
@@ -53,16 +55,17 @@ function setup(data = {}, farms = [
 ]) {
   const raw = new Map(Object.entries({ farmGroups: { x: 'a' }, ...data }).map(([k, v]) => [k, JSON.stringify(v)]));
   const dom = new Map(), handlers = new Map(), messages = [];
-  const ls = { getItem: (k) => raw.get(k) ?? null };
+  const ls = { getItem: (k) => raw.get(k) ?? null, setItem: (k, v) => raw.set(k, v), removeItem: (k) => raw.delete(k) };
   const LS = { get: (k, d) => raw.has(k) ? JSON.parse(raw.get(k)) : d, set: (k, v) => (raw.set(k, JSON.stringify(v)), true) };
   const noop = () => {};
   const ctx = vm.createContext({
     st: { farm: farms[0], batch: [], priceType: '50000' }, FARMS: farms,
-    localStorage: ls, LS, brokenKeys: new Set(), pendingDraft: null,
+    localStorage: ls, LS, brokenKeys: new Set(), pendingDraft: null, restoring: false, farmRosterPreview: null, curTab: 'input',
+    AUTO_FARM_KM: 0.3, setSheetOpen: noop, renderTab: noop,
     day, inputAmpm: '01', pos: null, RESP_FEE: 100000, OWN_TECH_NAME: '수정사 A',
     farmCowInseminationsCache: undefined,
     $: (id) => {
-      if (!dom.has(id)) dom.set(id, { value: id === 'date' ? day : '', addEventListener: (_, cb) => handlers.set(id, cb), focus: noop });
+      if (!dom.has(id)) dom.set(id, { value: id === 'date' ? day : '', addEventListener: (_, cb) => handlers.set(id, cb), focus: noop, classList: { contains: () => false, toggle: noop } });
       return dom.get(id);
     },
     today: () => day, daysAgo: (d) => (Date.parse(day) - Date.parse(d)) / 864e5,
@@ -79,11 +82,15 @@ function setup(data = {}, farms = [
     saveRecords: (rs) => LS.set('records', rs), saveMyFarm: noop,
     invalidateCowHistory: () => { ctx.farmCowInseminationsCache = undefined; },
     selectFarm: (f) => { ctx.st.farm = f; },
+    pickFarm: (f) => { ctx.st.farm = ctx.runInputFarm(f); return true; },
+    pickCow: (c) => { ctx.st.batch.push(c); },
+    defaultPrice: ({ current } = {}) => { Object.assign(ctx.st, { priceType: current?.v, priceFee: current?.fee }); },
     resetFarmPrice: noop, selectLastBatchCow: noop, checkDate: noop, checkDup: noop, validate: noop,
     renderFarmSelection: noop, renderCows: noop, renderList: noop, refreshLater: noop,
     renderPregTab: noop, renderUnpaid: noop, sync: noop, showSaveNotice: noop,
   });
   vm.runInContext(source, ctx);
+  ctx.runInputFarm = vm.runInContext('inputFarm', ctx);
   const run = (code) => vm.runInContext(code, ctx);
   const json = (code) => JSON.parse(JSON.stringify(run(code)));
   return { ctx, run, json, LS, raw, handlers, messages };
@@ -175,7 +182,8 @@ test('대표·하위 어디서 조회해도 감정·미수가 합쳐지고 일�
   assert.match(e.run("unpaidText('x')"), /A농장[\s\S]*A-1[\s\S]*2건 100000원/);
   assert.deepEqual(e.json("depUnpaid('x').map(r=>r.id)"), ['earlier', 'later']);
   assert.deepEqual(e.json("depFarmIds('A-1 농장주')"), ['a']);
-  assert.deepEqual(e.json("depCandidateIds({farm:'B농장',payer:'A-1 농장주'})"), ['b', 'a']);
+  assert.deepEqual(e.json("depCandidateIds({farm:'B농장',payer:'A-1 농장주'})"), ['b']);
+  assert.deepEqual(e.json("depCandidateIds({farm:'미확인',payer:'A-1 농장주'})"), ['a']);
   assert.equal(e.run("depTrusted('x','a')"), true);
   assert.deepEqual(e.json("depPlan({farmId:'x',sel:['later'],amount:50000}).alloc.items.map(x=>x.id)"), ['later']);
   e.LS.set('farmGroups', {});
@@ -207,7 +215,12 @@ test('같은 묶음의 명의 변경은 성적에서 이동이 아니며 대표 
 });
 
 test('하위 명의의 책임수정 금액과 청구 규칙은 대표 단가 및 묶음 해제와 독립적으로 보존된다', () => {
-  const e = setup({ respFarms: ['A농장'], respFees: { A농장: 120000 }, respStart: { A농장: '2026-01-01' } });
+  const e = setup({ farmGroups: {}, respFarms: ['A농장'], respFees: { A농장: 120000 }, respStart: { A농장: '2026-01-01' } });
+  assert.equal(e.run("saveFarmSettings({x:'a'})"), true);
+  assert.deepEqual(e.LS.get('respFarms'), ['A농장', 'A-1']);
+  assert.equal(e.LS.get('respFees')['A-1'], 120000);
+  assert.equal(e.LS.get('respStart')['A-1'], day);
+  assert.ok(e.LS.get('respSetAt')['A-1']);
   e.ctx.st.priceType = 'RF'; e.ctx.st.priceFee = 120000;
   e.ctx.st.batch = [cow(2, { cid: 'i', kpn: 'KPN1', _farmId: 'x', _farmName: 'A-1' })];
   e.ctx.st.cow = e.ctx.st.batch[0];
@@ -216,12 +229,26 @@ test('하위 명의의 책임수정 금액과 청구 규칙은 대표 단가 및
   assert.equal(e.run('due(records()[0])'), 120000);
   e.LS.set('farmGroups', {});
   assert.equal(e.run("due(pregUpdate(records()[0],'N','t'))"), 120000);
+  assert.deepEqual(e.json(`[records()[0], {...records()[0], respMode: undefined}].map(r => [
+    due(r), isNewR(r), ...['Y','N'].map(v => { const p = pregUpdate(r,v,'t'); return [p.price,due(p)]; }),
+  ])`), [[120000, true, [120000, 120000], [120000, 120000]], [120000, true, [120000, 120000], [120000, 120000]]]);
+  assert.deepEqual(e.json(`['new', undefined].map(respMode => {
+    const r = { ...records()[0], price: 0, respMode };
+    return [due(r), isNewR(r), pregUpdate(r,'Y','t').price, pregUpdate(r,'N','t').price];
+  })`), [[0, true, 0, 0], [0, true, 0, 0]]);
+  assert.equal(e.run('canFirst(records()[0])'), false);
   e.LS.set('respFees', { 'A-1': 150000 }); e.LS.set('respStart', { 'A-1': '2026-01-01' });
   e.run("st.batch=[{mid:'002',nine:'000000009',cid:'old',kpn:'KPN1',_farmId:'x',_farmName:'A-1'}]; st.priceType='R';");
   e.LS.set('farmGroups', { x: 'a' });
   e.handlers.get('saveBtn')();
-  assert.equal(e.run("records().find(r=>r.id==='r-old').respMode"), 'old');
+  assert.match(e.messages.at(-1), /A-1.*책임수정/);
+  assert.equal(e.run("records().some(r=>r.id==='r-old')"), false);
+  e.LS.set('respFees', {});
+  e.handlers.get('saveBtn')();
+  assert.equal(e.run("records().find(r=>r.id==='r-old').respMode"), undefined);
+  assert.equal(e.run("isNewR(records().find(r=>r.id==='r-old'))"), false);
   assert.equal(e.run("due(pregUpdate(records().find(r=>r.id==='r-old'),'Y','t'))"), 100000);
+  assert.equal(e.run("due(pregUpdate(records().find(r=>r.id==='r-old'),'N','t'))"), 0);
 });
 
 test('입력 제외와 명단 미리보기는 과거 미수, 중복 이름 및 기존 묶음을 보존한다', () => {
@@ -260,4 +287,195 @@ test('임시 농가 ID는 새 이름 목록과 이전·이후 기록이 일치�
   assert.equal(e.run("inputFarm(farmById('n1'))"), null);
   assert.equal(e.run("farmById('x').cows.at(-1).nine"), cow(8).nine);
   assert.equal(e.LS.get('myFarms')[0].replacedBy, 'x');
+});
+
+test('설정 복사 동의 전후에 과거 청구가 유지되고 시작일은 대표와 오늘 중 늦은 날이다', () => {
+  const previous = row('old', 'x', 2, '2026-12-09', { resp: true, preg: 'Y', price: 100000, received: 20000 });
+  const e = setup({ farmGroups: {}, respFarms: ['A농장'], respFees: { A농장: 120000 },
+    respStart: { A농장: '2026-12-15' }, respSetAt: { A농장: '2026-12-01T00:00:00.000Z' }, records: [previous] });
+  const before = e.json("records().map(r=>[r,due(r),isNewR(r),canFirst(r),pregUpdate(r,'N','t')])");
+  e.ctx.confirm = () => false;
+  assert.equal(e.run("saveFarmSettings({x:'a'})"), false);
+  assert.deepEqual(e.LS.get('respFarms'), ['A농장']);
+  assert.deepEqual(e.LS.get('farmGroups'), {});
+  e.ctx.confirm = () => true;
+  assert.equal(e.run("saveFarmSettings({x:'a'})"), true);
+  assert.equal(e.LS.get('respStart')['A-1'], '2026-12-15');
+  assert.equal(e.LS.get('respSetAt').A농장, '2026-12-01T00:00:00.000Z');
+  assert.deepEqual(e.json("records().map(r=>[r,due(r),isNewR(r),canFirst(r),pregUpdate(r,'N','t')])"), before);
+});
+
+test('옛 규칙 대표는 명단만 복사하며 차이가 있는 대표 변경과 묶음을 막는다', () => {
+  const e = setup({ farmGroups: {}, respFarms: ['A농장'] });
+  assert.equal(e.run("saveFarmSettings({x:'a'})"), true);
+  assert.deepEqual(e.LS.get('respFarms'), ['A농장', 'A-1']);
+  for (const key of ['respFees', 'respStart', 'respSetAt']) assert.equal(e.raw.has(key), false);
+  e.LS.set('respFarms', ['A-1']);
+  assert.equal(e.run("saveFarmSettings({a:'x',b:'x'})"), true);
+  assert.deepEqual(e.LS.get('respFarms'), ['A-1', 'A농장', 'B농장']);
+  e.LS.set('respFees', { A농장: 120000, 'A-1': 150000 });
+  assert.equal(e.run("saveFarmSettings({x:'a',b:'a'})"), false);
+  assert.match(e.messages.at(-1), /A-1.*책임수정 설정을 같게 맞춘 뒤 묶으세요/);
+  assert.deepEqual(e.LS.get('farmGroups'), { a: 'x', b: 'x' });
+  e.LS.set('respFarms', ['A농장']);
+  assert.equal(e.run("saveFarmSettings({a:'b'})"), false);
+  assert.match(e.messages.at(-1), /A농장.*책임수정 설정을 같게 맞춘 뒤 묶으세요/);
+});
+
+test('시작일 당일의 기존 옛 책임수정이 재분류되는 묶음을 막는다', () => {
+  const e = setup({ farmGroups: {}, respFarms: ['A농장'], respFees: { A농장: 120000 },
+    records: [row('old', 'x', 2, day, { resp: true, preg: 'Y', price: 100000 })] });
+  assert.equal(e.run("saveFarmSettings({x:'a'})"), false);
+  assert.match(e.messages.at(-1), /A-1.*기존 책임수정 기록의 청구/);
+  assert.deepEqual(e.json('records().map(r=>[isNewR(r),due(r)])'), [[false, 100000]]);
+});
+
+test('설정 쓰기 실패 시 묶음과 책임수정 설정을 함께 되돌린다', () => {
+  const e = setup({ farmGroups: {}, respFarms: ['A농장'], respFees: { A농장: 120000 } });
+  const set = e.LS.set;
+  e.LS.set = (key, value) => key !== 'farmGroups' && set(key, value);
+  assert.equal(e.run("saveFarmSettings({x:'a'})"), false);
+  assert.deepEqual(e.LS.get('farmGroups'), {});
+  assert.deepEqual(e.LS.get('respFarms'), ['A농장']);
+  assert.deepEqual(e.LS.get('respFees'), { A농장: 120000 });
+  assert.equal(e.raw.has('respStart'), false);
+  assert.equal(e.raw.has('respSetAt'), false);
+});
+
+test('명단 적용에서 설정이 다른 묶음 전체는 이유와 함께 남기고 다른 묶음은 적용한다', () => {
+  const e = setup({ farmGroups: {}, respFarms: ['A-1'] });
+  e.ctx.FARMS.push(farm('y', 'A-2'), farm('z', 'B-1'));
+  e.ctx.roster = 'A농장, A-1, A-2\nB농장, B-1';
+  e.run('farmRosterPreview = parseFarmRoster(roster)');
+  e.handlers.get('farmRosterApply')();
+  assert.deepEqual(e.LS.get('farmGroups'), { z: 'b' });
+  assert.equal(e.run("$('farmRoster').value"), 'A농장, A-1, A-2');
+  assert.match(e.run("$('farmRosterPreview').innerHTML"), /A-1.*책임수정 설정을 같게 맞춘 뒤 묶으세요/);
+});
+
+test('카드 저장은 소속 시작일 전이거나 확인 중 설정이 달라지면 중단한다', () => {
+  const e = setup({ respFarms: ['A농장', 'A-1'], respFees: { A농장: 120000, 'A-1': 120000 },
+    respStart: { A농장: '2026-12-01', 'A-1': '2026-12-15' } });
+  const c = cow(2, { cid: 'i', kpn: 'KPN1', _farmId: 'x', _farmName: 'A-1' });
+  Object.assign(e.ctx.st, { batch: [c], cow: c, priceType: 'RF', priceFee: 120000 });
+  e.handlers.get('saveBtn')();
+  assert.match(e.messages.at(-1), /A-1.*시작일/);
+  assert.equal(e.raw.has('records'), false);
+  e.LS.set('respStart', { A농장: '2026-12-01', 'A-1': day });
+  e.ctx.confirm = () => { e.LS.set('respFarms', ['A농장']); return true; };
+  e.handlers.get('saveBtn')();
+  assert.match(e.messages.at(-1), /A-1.*책임수정/);
+  assert.equal(e.raw.has('records'), false);
+  // 시작일이 없는 옛 단가 설정의 묶음 없는 농가는 기존 방식으로 저장한다.
+  e.LS.set('farmGroups', {});
+  e.LS.set('respStart', {});
+  e.ctx.confirm = () => true;
+  e.ctx.st.batch = [{ ...c, _farmId: 'a', _farmName: 'A농장' }];
+  e.handlers.get('saveBtn')();
+  assert.equal(e.LS.get('records')[0].price, 120000);
+});
+
+test('일정은 농가명과 농장주가 겹치면 농가명을 우선하고 농장주는 한 묶음일 때만 고른다', () => {
+  const e = setup({}, [farm('b', 'B농장', [], 'A농장'), farm('a', 'A농장', [], '농장주 A'), farm('x', 'A-1', [], '농장주 A')]);
+  assert.equal(e.run("scheduleInputFarm('A농장 방문').id"), 'a');
+  assert.equal(e.run("inputFarm(scheduleInputFarm('농장주 A 방문')).id"), 'a');
+  e.LS.set('farmGroups', {});
+  assert.equal(e.run("scheduleInputFarm('A농장 방문').id"), 'a');
+  assert.equal(e.run("scheduleInputFarm('농장주 A 방문')"), undefined);
+});
+
+test('GPS는 저장 카드의 원래 소속을 배우고 여러 소속이면 건너뛰며 하위 위치에서 대표를 고른다', () => {
+  const root = { lat: 0, lng: 0, n: 1 };
+  const e = setup({ farmGeo: { a: root } });
+  const make = (i, id) => cow(i, { cid: String(i), kpn: 'KPN1', _farmId: id });
+  e.ctx.pos = { lat: 0.02, lng: 0, acc: 5 };
+  e.ctx.st.batch = [make(2, 'x')];
+  e.handlers.get('saveBtn')();
+  const geo = e.LS.get('farmGeo');
+  assert.deepEqual(geo, { a: root, x: { lat: 0.02, lng: 0, n: 1 } });
+  e.ctx.st.batch = [make(3, 'x'), make(4, 'a')];
+  e.handlers.get('saveBtn')();
+  assert.deepEqual(e.LS.get('farmGeo'), geo);
+  e.ctx.st.farm = null;
+  e.run('autoFarm()');
+  assert.equal(e.ctx.st.farm.id, 'a');
+  assert.match(e.run("$('farmHint').textContent"), /GPS 자동 선택/);
+});
+
+test('최근 개체와 대표 초안에 남은 임시 하위 번호를 정식 명의로 변환해 저장한다', () => {
+  const e = setup({ recentCows: [{ farmId: 'n1', farm: 'A-임시', tag: tag(2), ...cow(2) }] });
+  e.ctx.FARMS.push({ ...farm('n1', 'A-임시', [], '농장주 A'), isNew: true, replacedBy: 'x' });
+  e.handlers.get('recentList')({ target: { closest: () => ({ dataset: { ri: '0' } }) } });
+  assert.deepEqual(e.json('st.batch.map(c=>[c._farmId,c._farmName,c._owner])'), [['x', 'A-1', 'A-1 농장주']]);
+  e.ctx.pendingDraft = { farmId: 'a', date: day, batch: [
+    cow(8, { cid: 'i', kpn: 'KPN1', manual: true, _farmId: 'n1', _farmName: 'A-임시', _owner: '농장주 A' }),
+    cow(9, { cid: 'h', act: 'hold', note: '보류', manual: true, _farmId: 'n1', _farmName: 'A-임시', _owner: '농장주 A' }),
+  ] };
+  e.ctx.st.farm = null;
+  assert.equal(e.run('restorePendingDraft()'), true);
+  assert.deepEqual(e.json('st.batch.map(c=>c._farmId)'), ['x', 'x']);
+  e.ctx.st.priceType = '50000';
+  e.handlers.get('saveBtn')();
+  for (const k of ['records', 'holds']) {
+    const [r] = e.LS.get(k);
+    assert.deepEqual([r.farmId, r.farm, r.owner], ['x', 'A-1', 'A-1 농장주']);
+  }
+  assert.deepEqual(e.json("farmById('x').cows.slice(0,2).map(c=>c.nine)"), [cow(9).nine, cow(8).nine]);
+  assert.deepEqual(e.json("farmById('n1').cows"), []);
+});
+
+test('대표 pendingDraft에 있는 임시 하위와 치환 후 저장 직전에 남은 ID를 고친다', () => {
+  const e = setup({ myFarms: [{ id: 'n1', name: 'A-임시', isNew: true }] });
+  e.ctx.FARMS.push({ ...farm('n1', 'A-임시'), isNew: true });
+  e.ctx.pendingDraft = { farmId: 'a', batch: [cow(1, { _farmId: 'n1', _farmName: 'A-임시' })] };
+  e.run("markReplacedFarms(new Map([['n1','x']]))");
+  assert.deepEqual(e.json('pendingDraft.batch.map(c=>[c._farmId,c._farmName,c._owner])'), [['x', 'A-1', 'A-1 농장주']]);
+  e.ctx.pendingDraft = null;
+  e.ctx.st.batch = [cow(9, { cid: 'i', kpn: 'KPN1', manual: true, _farmId: 'n1', _farmName: 'A-임시' })];
+  e.handlers.get('saveBtn')();
+  assert.deepEqual(e.json('records().map(r=>[r.farmId,r.farm,r.owner])'), [['x', 'A-1', 'A-1 농장주']]);
+});
+
+test('백업 복구는 선택 농가를 정리하고 제외로 숨긴 초안을 보존한다', () => {
+  const e = setup();
+  e.raw.delete('farmGroups');
+  e.ctx.st.farm = e.ctx.FARMS[1];
+  assert.equal(e.run("applyBackup({farmGroups:{x:'a'}}).restoredGroups"), true);
+  assert.equal(e.ctx.st.farm.id, 'a');
+  e.ctx.st.batch = [cow(1, { kpn: 'KPN1' })];
+  assert.equal(e.run("applyBackup({farmGroups:{x:'a'},excludedFarms:['a']}).groupsInUse"), false);
+  assert.equal(e.ctx.st.farm, null);
+  assert.equal(e.ctx.pendingDraft.batch.length, 1);
+  assert.deepEqual(e.LS.get('excludedFarms'), ['a']);
+  assert.equal(e.run("saveFarmSettings(farmGroups(),[])"), true);
+  assert.equal(e.ctx.st.farm.id, 'a');
+  assert.equal(e.ctx.st.batch.length, 1);
+  e.raw.delete('farmGroups');
+  assert.equal(e.run("applyBackup({farmGroups:{x:'a'}}).groupsInUse"), true);
+  assert.equal(e.raw.has('farmGroups'), false);
+});
+
+test('깨진 농가 설정은 백업을 막고 제외 목록은 입력에만 적용한다', () => {
+  const e = setup({ excludedFarms: ['x'] });
+  assert.deepEqual(e.json("groupCows(FARMS[0],inputFarmIds('a')).map(c=>[c.nine,c._farmId])"), [[cow(1).nine, 'a']]);
+  assert.deepEqual(e.json("groupCows(FARMS[0]).map(c=>[c.nine,c._farmId])"), [[cow(1).nine, 'x'], [cow(2).nine, 'x']]);
+  assert.doesNotMatch(e.run("cowFarmSelect({_farmId:'x'},0)"), /A-1|value="x"/);
+  e.LS.set('excludedFarms', ['a']);
+  assert.equal(e.run("groupCows(FARMS[0],inputFarmIds('a')).length"), 0);
+  for (const [key, value] of [['farmGroups', { a: 'x', x: 'a' }], ['farmGroups', { x: 1 }], ['excludedFarms', [1]]]) {
+    const old = e.LS.get(key);
+    e.LS.set(key, value);
+    assert.equal(e.run('backupSnapshot()'), null);
+    e.LS.set(key, old);
+  }
+  e.ctx.inseminationsBeforeCalving = () => ({});
+  e.ctx.FARMS[1].cows[1].last = '2026-11-10';
+  assert.equal(e.run("calvingInseminationDay({actual:true,lastRec:{preg:'N'},farm:FARMS[0],tag:cowTag(FARMS[1].cows[1]),base:day})"), '2026-11-10');
+});
+
+test('묶음 없는 농가의 입금에서 시트 농가명이 겹치는 농장주·입금자보다 우선한다', () => {
+  const e = setup({ farmGroups: {}, records: [row('a', 'a', 1, day), row('b', 'b', 2, day, { owner: 'A농장' })] });
+  e.ctx.FARMS[2].owner = 'A농장';
+  assert.deepEqual(e.json("depCandidateIds({farm:'A농장',payer:'B농장'})"), ['a']);
+  assert.deepEqual(e.json("depPlan({farm:'A농장',payer:'B농장',amount:50000}).alloc.items.map(x=>x.id)"), ['a']);
 });
