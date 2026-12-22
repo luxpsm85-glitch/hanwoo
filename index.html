@@ -107,6 +107,12 @@
   .farm-selected { width:100%; display:flex; align-items:center; gap:7px; padding:5px 10px; text-align:left; border:1px solid var(--g); border-radius:10px; background:var(--g2); color:var(--tx); }
   .farm-selected strong { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px; }
   .farm-selected small { flex-shrink:0; color:#565f58; font-size:12px; }
+  .farm-grade, .farm-rate-est { font-size:12px; font-weight:700; white-space:nowrap; }
+  .farm-rate-est.good { color:var(--g); }
+  .farm-rate-est.low { color:#a44714; }
+  #farmSel:has(.farm-rate-est) { flex-wrap:wrap; row-gap:2px; }
+  #farmSel .farm-rate-est { flex-basis:100%; }
+  .farm-grade-reason { margin-top:3px; color:#565f58; font-size:13px; }
   .status-farm { margin-bottom:8px; }
   .status-farm input { min-height:44px; padding:8px 10px; font-size:17px; }
   .status-farm .farm-selected { padding-right:46px; }
@@ -132,6 +138,7 @@
   #cowChips:empty { display:none; }
   .cow-match { width:100%; min-height:44px; padding:5px 9px; text-align:left; color:var(--tx); background:#fff; border:1px solid var(--line); border-radius:8px; font-size:15px; }
   .cow-history { display:block; font-size:13px; color:#565f58; }
+  .cow-last-insem { overflow-wrap:anywhere; }
   #cowBatch { margin-top:8px; }
   .batch-item { position:relative; margin-top:4px; padding:4px 6px; border:1px solid var(--g); border-radius:8px; background:var(--g2); }
   .batch-main { display:grid; grid-template-columns:minmax(0,1fr) 126px; gap:6px; align-items:start; }
@@ -411,6 +418,7 @@
     <div class="lbl"><span>농가</span><span class="mut" id="farmHint"></span></div>
     <input id="farmQ" placeholder="농가명·농장주 검색 (GPS로 자동 선택)" autocomplete="off">
     <button id="farmSel" class="farm-selected hide" type="button" aria-label="선택한 농가 변경"></button>
+    <div id="farmGradeReason" class="farm-grade-reason hide"></div>
     <div class="chips" id="farmChips"></div>
   </div>
 
@@ -1184,7 +1192,7 @@ function renderFarms() {
   const raw = $('farmQ').value.trim().replace(/\s+/g, ' ');
   // 목록에 같은 이름이 없으면 "새 농가로 입력" 칩을 함께 보여 줌
   const same = FARMS.some((f) => f.name.replace(/\s/g, '') === q);
-  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}</button>`).join('')
+  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${rateBadgeHtml(f)}</button>`).join('')
     + (q && !isCho(q) && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 새 농가로 입력</button>` : '');
 }
 // 목록에 없는 농가를 폰에 만들어 둠 (시트 기록에는 농가 이름이 그대로 올라감)
@@ -1201,7 +1209,43 @@ function saveMyFarm(f) {
   const my = LS.get('myFarms', []), i = my.findIndex((x) => x.id === f.id);
   if (i >= 0) { my[i] = { id: f.id, name: f.name, owner: f.owner || '', cows: f.cows, kpns: [], isNew: true }; LS.set('myFarms', my); }
 }
+const OWN_TECH_NAME = "박상민";
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function gradeBadgeHtml(farm) {
+  const grade = farm?.grade;
+  const labels = { green: '🟢 안정', yellow: '🟡 주의', red: '🔴 위험', black: '⚫ 이탈', sub: '🔵 서브' };
+  if (grade?.g === 'gray') {
+    return `<span class="farm-grade">우리 ${esc(grade.our)}·다른 ${esc(grade.oth)}</span> `;
+  }
+  return Object.hasOwn(labels, grade?.g) ? `<span class="farm-grade">${esc(labels[grade.g])}</span> ` : '';
+}
+function gradeReason(farm) {
+  const grade = farm?.grade;
+  if (!grade) return '';
+  const counts = [
+    grade.our == null ? '' : `우리 ${grade.our}`,
+    grade.oth == null ? '' : `다른 ${grade.oth}${grade.othMonths == null ? '' : `(${grade.othMonths}개월)`}`,
+    grade.sub == null ? '' : `대신 ${grade.sub}`,
+  ].filter(Boolean).join(' · ');
+  return esc([
+    counts && `12개월 ${counts}`,
+    Number.isFinite(grade.ourPct) ? `우리 ${Math.round(grade.ourPct)}%` : '',
+    grade.asOf ? `기준 ${grade.asOf}` : '',
+  ].filter(Boolean).join(' · '));
+}
+function rateBadgeHtml(farm) {
+  const rate = farm?.grade?.rate;
+  if (!Number.isFinite(rate)) return '';
+  if (rate >= 65) return ` <span class="farm-rate-est good">👍수태 좋음 ${esc(rate)}%</span>`;
+  if (rate < 50) return ` <span class="farm-rate-est low">⚠수태 낮음 ${esc(rate)}%</span>`;
+  return '';
+}
+function cowLastInsemText(farm, cow) {
+  if (!cow?.ld) return '';
+  const techs = farm?.techs;
+  const tech = Array.isArray(techs) && Number.isInteger(cow.lt) && cow.lt >= 0 ? techs[cow.lt] : '';
+  return `최근 수정 ${esc(cow.ld)}${tech ? ` · 수정사 ${esc(tech)}${tech === OWN_TECH_NAME ? '' : ' <small>다른 수정사</small>'}` : ''}`;
+}
 // 농가명 (농장주) — 같으면 한 번만
 const fl = (name, owner) => (owner && owner !== name ? `${name} (${owner})` : name);
 const ownerOf = (farmId, fallback) => (FARMS.find((f) => f.id === farmId) || {}).owner || fallback || '';
@@ -1267,10 +1311,15 @@ function renderFarmSelection() {
   const f = st.farm;
   $('farmQ').classList.toggle('hide', !!f && !st.farmSearch);
   $('farmSel').classList.toggle('hide', !f || st.farmSearch);
+  const reason = gradeReason(f);
+  $('farmGradeReason').classList.toggle('hide', !reason || st.farmSearch);
+  $('farmGradeReason').innerHTML = reason;
   if (!f) return;
   const name = fl(f.name, f.owner);
-  $('farmSel').setAttribute('aria-label', `${name} · 농가 변경`);
-  $('farmSel').innerHTML = `<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>소 ${esc(f.cows.length)}두${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}`;
+  const grade = gradeBadgeHtml(f), rate = rateBadgeHtml(f);
+  const sel = $('farmSel');
+  sel.innerHTML = `${grade}<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>소 ${esc(f.cows.length)}두${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}${rate}`;
+  sel.setAttribute('aria-label', `${grade || rate ? sel.textContent.trim() : name} · 농가 변경`);
 }
 
 // ---------- 개체 ----------
@@ -1285,6 +1334,8 @@ function refreshBatchCows(f) {
     const updated = cows.get(cowTag(c));
     c.missing = !updated;
     if (updated) { c.a = updated.a || c.a; c.last = updated.last || c.last; }
+    c.ld = updated?.ld;
+    c.lt = updated?.lt;
   }
 }
 function cowHistoryIndex() {
@@ -1398,9 +1449,11 @@ function renderCows(manualOpen = false, fromSearch = false) {
     $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide');
   } else {
     const index = m.length ? cowHistoryIndex() : null;
-    $('cowChips').innerHTML = (m.length ? m.slice(0, 5).map((c) =>
-      `<button class="cow-match" data-i="${esc(st.farm.cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}
-        <span class="cow-history">${esc(cowHistory(c, index.get(cowTag(c))))}</span></button>`).join('') : '<span class="mut">이 농가에 해당하는 소가 없습니다</span>')
+    $('cowChips').innerHTML = (m.length ? m.slice(0, 5).map((c) => {
+      const lastInsem = cowLastInsemText(st.farm, c);
+      return `<button class="cow-match" data-i="${esc(st.farm.cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}
+        <span class="cow-history">${esc(cowHistory(c, index.get(cowTag(c))))}</span>${lastInsem ? `<span class="cow-history cow-last-insem">${lastInsem}</span>` : ''}</button>`;
+    }).join('') : '<span class="mut">이 농가에 해당하는 소가 없습니다</span>')
       + (m.length > 5 ? `<span class="mut">외 ${esc(m.length - 5)}마리</span>` : '') + MANUAL_CHIP;
   }
   validate();
@@ -1669,6 +1722,7 @@ function checkDup() {
     const tag = `KOR ${fmtTag(c.mid, c.nine)}`, history = index.get(cowTag(c));
     const act = cardAct(c), isIns = act === 'ins';
     const summary = batchSummary(c, history), summaryFull = batchSummary(c, history, true), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
+    const lastInsem = cowLastInsemText(st.farm, c);
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
@@ -1698,6 +1752,7 @@ function checkDup() {
           <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
         </div>
       </div>
+      ${lastInsem ? `<div class="cow-history cow-last-insem">${lastInsem}</div>` : ''}
       ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
@@ -3625,7 +3680,7 @@ function unpaidText(farmId) {
   const lines = fr.map((r, i) => `${i + 1}. ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''}`);
   const owner = String(ownerOf(fr[0].farmId, fr[0].owner) || '').trim();
   const callName = owner || String(fr[0].farm || '').trim();
-  return `${callName} 사장님\n박상민 수정사입니다.\n항상 거래해 주셔서 고맙습니다.\n\n아래는 아직 정리되지 않은 수정 내역입니다.\n(수정일 개체번호 정액번호)\n${lines.join('\n')}\n\n총 합계 ${fr.length}건 ${won(fr.reduce((a, r) => a + due(r), 0))}원\n\n편하실 때 아래 계좌로 입금 부탁드립니다.\n${LS.get('payAccount', '')}\n\n늘 감사합니다.`;
+  return `${callName} 사장님\n${OWN_TECH_NAME} 수정사입니다.\n항상 거래해 주셔서 고맙습니다.\n\n아래는 아직 정리되지 않은 수정 내역입니다.\n(수정일 개체번호 정액번호)\n${lines.join('\n')}\n\n총 합계 ${fr.length}건 ${won(fr.reduce((a, r) => a + due(r), 0))}원\n\n편하실 때 아래 계좌로 입금 부탁드립니다.\n${LS.get('payAccount', '')}\n\n늘 감사합니다.`;
 }
 function renderUnpaid() {
   const all = records(); refreshLater(all); depRender();
