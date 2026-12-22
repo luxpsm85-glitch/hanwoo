@@ -1259,13 +1259,15 @@ function gradeReason(farm) {
     grade.asOf ? `기준 ${grade.asOf}` : '',
   ].filter(Boolean).join(' · '));
 }
+// 추정수태 표시 기준 (대표 확정 2026-12-22: 좋음 70% 이상, 낮음 55% 미만)
+const RATE_GOOD = 70, RATE_LOW = 55;
 function rateBadgeHtml(farm, appRates = farmAppEstimatedRates()) {
   const grade = farm?.grade;
   const rate = appRates.get(farm?.id) ?? (grade?.rateN < 10 ? null : grade?.rate);
   if (!Number.isFinite(rate)) return '';
   const shown = Number(rate.toFixed(1));
-  if (rate >= 65) return ` <span class="farm-rate-est good">👍수태 좋음 ${esc(shown)}%</span>`;
-  if (rate < 50) return ` <span class="farm-rate-est low">⚠수태 낮음 ${esc(shown)}%</span>`;
+  if (rate >= RATE_GOOD) return ` <span class="farm-rate-est good">👍수태 좋음 ${esc(shown)}%</span>`;
+  if (rate < RATE_LOW) return ` <span class="farm-rate-est low">⚠수태 낮음 ${esc(shown)}%</span>`;
   return '';
 }
 function cowLastInsemText(farm, cow) {

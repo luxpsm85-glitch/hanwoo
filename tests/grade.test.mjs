@@ -6,7 +6,7 @@ import fs from 'node:fs';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const names = ['useLists', 'gradeBadgeHtml', 'gradeReason', 'rateBadgeHtml', 'cowLastInsemText',
   'groupCowRecords', 'calvingOf', 'estimateAppFarmRates', 'farmAppEstimatedRates'];
-const declarations = ['esc', 'dayGap', 'shiftDay', 'compareCowRecords', 'crossesCalving', 'validDay', 'validExt'].map((name) => {
+const declarations = ['esc', 'RATE_GOOD', 'dayGap', 'shiftDay', 'compareCowRecords', 'crossesCalving', 'validDay', 'validExt'].map((name) => {
   const start = html.indexOf(`const ${name} = `);
   assert.ok(start >= 0, name);
   const end = html.indexOf(name === 'validDay' ? '\n};\n' : ';\n', start);
@@ -51,11 +51,11 @@ test('농가 등급 이유는 0건을 보존하고 없는 값은 생략한다', 
   assert.equal(gradeReason({ grade: { ourPct: 90, asOf: '<기준>' } }), '우리 90.0% · 기준 &lt;기준&gt;');
 });
 
-test('추정수태율의 65% 이상과 50% 미만에만 표시한다', () => {
+test('추정수태율의 70% 이상과 55% 미만에만 표시한다', () => {
   const badge = (rate) => rateBadgeHtml({ grade: { rate } });
-  assert.match(badge(65), /good">👍수태 좋음 65%/);
-  assert.match(badge(49.9), /low">⚠수태 낮음 49\.9%/);
-  for (const rate of [64.9, 50, null, undefined]) assert.equal(badge(rate), '');
+  assert.match(badge(70), /good">👍수태 좋음 70%/);
+  assert.match(badge(54.9), /low">⚠수태 낮음 54\.9%/);
+  for (const rate of [69.9, 55, 65, null, undefined]) assert.equal(badge(rate), '');
   assert.match(badge(0), /low">⚠수태 낮음 0%/);
 });
 
