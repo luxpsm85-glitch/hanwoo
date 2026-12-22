@@ -807,7 +807,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v46'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg'], APP_VER = 'insem-v47'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -948,8 +948,15 @@ async function loadData() {
 }
 // 받은 목록을 앱에 넣음 (처음 열 때, 뒤에서 새로 받았을 때 공통)
 function useLists(f, s) {
-  // 시트에서 받은 소 목록은 짧은 형태 [개체번호12, 마지막수정일, '아비|외조부|…'] → 풀어서 씀
-  for (const x of f) x.cows = (x.cows || []).map((c) => (Array.isArray(c) ? { mid: c[0].slice(0, 3), nine: c[0].slice(3), last: c[1] || '', a: c[2] ? c[2].split('|') : undefined } : c));
+  // 시트에서 받은 소 목록은 [개체번호12, 마지막수정일, '아비|외조부|…', 최근수정일?, 수정사인덱스?] 형태
+  for (const x of f) x.cows = (x.cows || []).map((c) => {
+    if (!Array.isArray(c)) return c;
+    const [tag, last, ancestry, ld, lt] = c;
+    const cow = { mid: tag.slice(0, 3), nine: tag.slice(3), last: last || '', a: ancestry ? ancestry.split('|') : undefined };
+    if (ld) cow.ld = ld;
+    if (Number.isInteger(lt)) cow.lt = lt;
+    return cow;
+  });
   const geo = LS.get('farmGeo', {});
   for (const x of f) if (geo[x.id]) Object.assign(x, geo[x.id]);
   // 폰에서 직접 만든 새 농가(시트 목록에 아직 없음)를 목록 뒤에 붙임
@@ -1006,8 +1013,7 @@ function recordsChanged({ keepDraft = false } = {}) {
   if (keepDraft) return;
   if (st.farm) defaultPrice({ background: true });
   if (curTab === 'input' && !document.hidden) {
-    renderCows(!$('cowManual').classList.contains('hide'));
-    checkDup();
+    renderTab('input');
   }
   if (isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if (curTab === 'preg-log' && !document.hidden) renderPregLog();
@@ -1192,7 +1198,8 @@ function renderFarms() {
   const raw = $('farmQ').value.trim().replace(/\s+/g, ' ');
   // 목록에 같은 이름이 없으면 "새 농가로 입력" 칩을 함께 보여 줌
   const same = FARMS.some((f) => f.name.replace(/\s/g, '') === q);
-  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${rateBadgeHtml(f)}</button>`).join('')
+  const appRates = list.length ? farmAppEstimatedRates() : null;
+  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${rateBadgeHtml(f, appRates)}</button>`).join('')
     + (q && !isCho(q) && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 새 농가로 입력</button>` : '');
 }
 // 목록에 없는 농가를 폰에 만들어 둠 (시트 기록에는 농가 이름이 그대로 올라감)
@@ -1229,21 +1236,24 @@ function gradeReason(farm) {
   ].filter(Boolean).join(' · ');
   return esc([
     counts && `12개월 ${counts}`,
-    Number.isFinite(grade.ourPct) ? `우리 ${Math.round(grade.ourPct)}%` : '',
+    Number.isFinite(grade.ourPct) ? `우리 ${grade.ourPct.toFixed(1)}%` : '',
     grade.asOf ? `기준 ${grade.asOf}` : '',
   ].filter(Boolean).join(' · '));
 }
-function rateBadgeHtml(farm) {
-  const rate = farm?.grade?.rate;
+function rateBadgeHtml(farm, appRates = farmAppEstimatedRates()) {
+  const grade = farm?.grade;
+  const rate = appRates.get(farm?.id) ?? (grade?.rateN < 10 ? null : grade?.rate);
   if (!Number.isFinite(rate)) return '';
-  if (rate >= 65) return ` <span class="farm-rate-est good">👍수태 좋음 ${esc(rate)}%</span>`;
-  if (rate < 50) return ` <span class="farm-rate-est low">⚠수태 낮음 ${esc(rate)}%</span>`;
+  const shown = Number(rate.toFixed(1));
+  if (rate >= 65) return ` <span class="farm-rate-est good">👍수태 좋음 ${esc(shown)}%</span>`;
+  if (rate < 50) return ` <span class="farm-rate-est low">⚠수태 낮음 ${esc(shown)}%</span>`;
   return '';
 }
 function cowLastInsemText(farm, cow) {
   if (!cow?.ld) return '';
   const techs = farm?.techs;
   const tech = Array.isArray(techs) && Number.isInteger(cow.lt) && cow.lt >= 0 ? techs[cow.lt] : '';
+  if (tech === '미등록') return `최근 수정 ${esc(cow.ld)} · 수정사 미등록(농협 경로)`;
   return `최근 수정 ${esc(cow.ld)}${tech ? ` · 수정사 ${esc(tech)}${tech === OWN_TECH_NAME ? '' : ' <small>다른 수정사</small>'}` : ''}`;
 }
 // 농가명 (농장주) — 같으면 한 번만
@@ -1415,6 +1425,33 @@ function groupCowRecords(all, keyOf = (r) => r.tag) {
     if (compareCowRecords(history.last, r) <= 0) history.last = r;
   }
   return index;
+}
+// 앱 수정 이력의 다음 수정일을 비교한다. 다른 수정사의 알려진 수정일도 재수정 판정에 쓴다.
+function estimateAppFarmRates(ownRows, external, calvings, day) {
+  const start = new Date(day), month = start.getUTCMonth();
+  start.setUTCFullYear(start.getUTCFullYear() - 2);
+  if (start.getUTCMonth() !== month) start.setUTCDate(0); // 2월 29일이면 평년의 2월 말
+  const from = start.toISOString().slice(0, 10), through = shiftDay(day, -80);
+  const rows = [...ownRows, ...external.filter((e) => validExt(e) && e.svc).map((e) => ({ tag: e.tag, date: e.svc }))]
+    .filter((r) => typeof r.tag === 'string' && r.tag && validDay(r.date) && r.date >= from && r.date <= day);
+  const counts = new Map();
+  for (const [tag, history] of groupCowRecords(rows)) {
+    const calving = calvingOf(tag, calvings);
+    let currentDate, nextDate;
+    for (const { date, farmId } of history.rows.sort((a, b) => compareCowRecords(b, a))) {
+      if (date !== currentDate) { nextDate = currentDate; currentDate = date; }
+      if (farmId == null || date > through) continue;
+      if (!counts.has(farmId)) counts.set(farmId, { total: 0, successes: 0 });
+      const count = counts.get(farmId);
+      count.total++;
+      if (!nextDate || dayGap(nextDate, date) > 80 || crossesCalving(date, nextDate, calving)) count.successes++;
+    }
+  }
+  return new Map([...counts].filter(([, count]) => count.total >= 10)
+    .map(([farmId, { total, successes }]) => [farmId, successes * 100 / total]));
+}
+function farmAppEstimatedRates() {
+  return estimateAppFarmRates(records(), Object.values(extPregMap()), LS.get('calvings', {}), today());
 }
 // 카드 전회차 줄: 26.11.9 · KPN1741 · 3회차 (최근 수정일 yy.m.d · 정액 · 회차)
 const ymd = (date) => (validDay(date) ? `${date.slice(2, 4)}.${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}` : '');
@@ -4474,7 +4511,7 @@ $('saveBtn').addEventListener('click', () => {
   $('cowQ').value = ''; $('cowNine').value = '';
   st.batch = []; st.cow = null;
   resetFarmPrice(); selectLastBatchCow(); checkDate();
-  renderCows(); renderList(); sync();
+  renderFarmSelection(); renderCows(); renderList(); sync();
   if (pregChanges.size) { renderPregTab(); renderUnpaid(); }
   $('cowQ').focus();
 });
@@ -5190,7 +5227,10 @@ function setActiveTab(t, { instantIndicator = false } = {}) {
   return true;
 }
 function renderTab(t) {
-  if (t === 'input') { renderCows(!$('cowManual').classList.contains('hide')); checkDup(); }
+  if (t === 'input') {
+    renderFarms(); renderFarmSelection();
+    renderCows(!$('cowManual').classList.contains('hide')); checkDup();
+  }
   if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderRevenue(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
