@@ -341,6 +341,11 @@
   .calf-sum strong { display:block; font-size:26px; }
   .calf-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .calf-row > :last-child { margin-left:auto; text-align:right; }
+  .calf-why { margin:10px 0; }
+  .calf-bar { position:relative; height:10px; margin-top:4px; border-radius:5px; background:linear-gradient(#9aa5a0,#9aa5a0) 50% 0/1px 100% no-repeat, #eef2ef; }
+  .calf-bar i { position:absolute; top:0; height:10px; border-radius:3px; background:#b8c0bc; }
+  .calf-bar i.up { background:var(--g); }
+  .calf-bar i.down { background:var(--warn); }
   .calf-price { font-size:20px; font-weight:700; white-space:nowrap; }
   .calf-up { color:var(--g); font-weight:700; }
   .calf-down { color:var(--warn); font-weight:700; }
@@ -1083,7 +1088,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v58'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v59'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -5709,7 +5714,8 @@ function normalizeAbsence(value) {
 }
 // ---------- 송아지 판매 ----------
 // 시트 보관함 자료 {v, at, last, sales·cust:[[경매일, 시장, 농장(cust는 농가 번호), 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]],
-// market:{from, to, rows:[[시장(''는 두 시장 합계), 정액('*'는 전체), 성별, 두수, 비교두수, 낙찰가 합, 시세 차이 합, 차이 제곱합]]}}. 금액은 만 원.
+// market:{from, to, rows:[[시장(''는 두 시장 합계), 정액('*'는 전체), 성별, 두수, 비교두수, 낙찰가 합, 시세 차이 합, 차이 제곱합]],
+// factors:[{sex, n, gaps:[[항목, 두수, 값 차이, 오차]], months:[[월령, 두수, 중앙값, 같은 장날 같은 성별 대비]]}]}}. 금액은 만 원.
 let calfMode = 'own', calfCustId = '', calfScope = 'all', calfMarket = '', calfFarm = '', calfBusy = false, calfFail = '';
 function calfData(o) {
   if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.sales) || !Array.isArray(o.stats)) return null;
@@ -5725,7 +5731,9 @@ function calfMarketData(m, day) {
   if (!m || !Array.isArray(m.rows) || !m.rows.length || !day(m.from) || !day(m.to)) return null;
   const rows = m.rows.map((r) => ({ market: r?.[0], kpn: r?.[1], sex: r?.[2], n: r?.[3], gapN: r?.[4], sum: r?.[5], gapSum: r?.[6], gapSq: r?.[7] }));
   if (rows.some((r) => typeof r.market !== 'string' || !r.kpn || ![r.n, r.gapN, r.sum, r.gapSum, r.gapSq].every(Number.isFinite) || !(r.n > 0))) return null;
-  return { from: day(m.from), to: day(m.to), rows };
+  const list = (v, n) => Array.isArray(v) && v.every((x) => Array.isArray(x) && x.length === n && x.slice(1).every(Number.isFinite));
+  const ok = Array.isArray(m.factors) && m.factors.every((x) => x && typeof x.sex === 'string' && Number.isFinite(x.n) && list(x.gaps, 4) && x.gaps.every((g) => typeof g[0] === 'string') && list(x.months, 4) && x.months.every((g) => Number.isFinite(g[0])));
+  return { from: day(m.from), to: day(m.to), rows, factors: ok ? m.factors : null }; // 값 차이만 이상하면 그것만 뺀다
 }
 // 같은 날·시장·성별·월령 낙찰 중앙값과 비교. 비교할 소가 자기뿐이면 비교하지 않는다.
 function calfGap(s, stats) {
@@ -5887,6 +5895,24 @@ function renderCalfKpn(data) {
     return `<div class="card"><h2>${sex}송아지 · ${rows.reduce((a, x) => a + x.n, 0)}두</h2>${main.length ? calfKpnTable(main) : `<p class="mut">${CALF_FEW}두 이상 팔린 정액이 아직 없습니다.</p>`}${few.length ? `<details><summary>${CALF_FEW}두 미만 정액 ${few.length}종 (참고만)</summary>${calfKpnTable(few)}</details>` : ''}</div>`;
   }).join('');
 }
+const signed = (v) => (v === 0 ? '0만' : `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('ko-KR')}만`);
+// 친자·첫배·몸 이상 같은 항목과 월령에 따른 값 차이 (두 시장 전체)
+function renderCalfWhy(data) {
+  $('calfSearch').classList.add('hide');
+  $('calfFarms').innerHTML = ''; $('calfChart').innerHTML = '';
+  const m = data.market;
+  if (!m?.factors) { $('calfSummary').innerHTML = '<p class="card mut">아직 받은 값 차이 자료가 없습니다.</p>'; $('calfList').innerHTML = ''; return; }
+  $('calfSummary').innerHTML = `<p class="mut">두 우시장 ${monthDay(m.from)}~${monthDay(m.to)} 낙찰 소. 함께 나타난 차이이지 원인이라고 단정할 수는 없습니다. 체중 자료가 없고 농가 사육 차이도 섞여 있습니다.</p>`;
+  $('calfList').innerHTML = m.factors.filter((x) => x.n > 0).map((x) => {
+    const top = Math.max(1, ...x.gaps.map((g) => Math.abs(g[2])));
+    const bars = [...x.gaps].sort((a, b) => b[2] - a[2]).map(([name, n, gap, err]) => {
+      const clear = gap !== 0 && Math.abs(gap) > err;
+      return `<div class="calf-why"><div class="calf-row"><span>${esc(name)} <small class="mut">${n.toLocaleString('ko-KR')}두</small></span><span class="${!clear ? 'mut' : gap > 0 ? 'calf-up' : 'calf-down'}">${signed(gap)} <small class="mut">±${err}</small></span></div><div class="calf-bar"><i class="${!clear ? '' : gap > 0 ? 'up' : 'down'}" style="width:${Math.abs(gap) / top * 50}%;${gap >= 0 ? 'left:50%' : 'right:50%'}"></i></div></div>`;
+    }).join('');
+    const months = x.months.length ? `<h2 style="margin-top:18px">몇 개월에 팔렸나</h2><table class="calf-kpn"><tr><th>월령</th><th>두수</th><th>낙찰 중앙값</th><th>그날 시세 차이</th></tr>${x.months.map(([mo, n, mid, gap]) => `<tr><td>${mo}개월</td><td>${n.toLocaleString('ko-KR')}</td><td>${calfWon(mid)}</td><td>${signed(gap)}</td></tr>`).join('')}</table><p class="mut">그날 시세 차이는 같은 장날 같은 성별 전체 중앙값과 견준 평균. 늦게 나온 소는 덜 자란 소일 수 있어, 늦게 팔아서 싸졌다고 볼 수는 없습니다.</p>` : '';
+    return `<div class="card"><h2>${esc(x.sex)}송아지 · ${x.n.toLocaleString('ko-KR')}두</h2>${bars || '<p class="mut">아직 견줄 두수가 모자랍니다.</p>'}${bars ? '<p class="mut">같은 날·시장·월령의 소끼리 견주고 겹친 영향을 떼어 낸 값(만 원). 어미 등록은 혈통등록, 산차는 2~6산, 나머지는 표기가 없는 소와 비교. ±는 대략의 오차 폭, 회색은 아직 뚜렷하지 않음.</p>' : ''}${months}</div>`;
+  }).join('');
+}
 const calfFarmTitle = (g) => (g.owner && g.owner !== g.name ? `${g.name} (${g.owner})` : g.name);
 // 농가에 보낼 글: 한 명의(농가 번호)의 소만 담는다. 묶은 농가라도 명의별로 따로 복사한다.
 // 시세 차이는 넣지 않는다: 자기 소 가격과 차이로 남의 낙찰가를 거꾸로 계산할 수 있다.
@@ -5922,14 +5948,14 @@ function renderCalf() {
     $('calfNote').textContent = wait || '아직 받은 판매 자료가 없습니다.';
     return;
   }
-  $('calfModes').innerHTML = [['own', '내 농장'], ['cust', '거래농가'], ['kpn', '정액별']].map(([k, label]) => `<button type="button" data-calf-mode="${k}" class="${k === calfMode ? 'on' : ''}" aria-pressed="${k === calfMode}">${label}</button>`).join('');
-  if (calfMode === 'cust') renderCalfCust(data); else if (calfMode === 'kpn') renderCalfKpn(data); else renderCalfOwn(data);
-  const last = calfMode === 'kpn' && calfScope === 'all' ? data.market?.to : data.last;
+  $('calfModes').innerHTML = [['own', '내 농장'], ['cust', '거래농가'], ['kpn', '정액별'], ['why', '값 차이']].map(([k, label]) => `<button type="button" data-calf-mode="${k}" class="${k === calfMode ? 'on' : ''}" aria-pressed="${k === calfMode}">${label}</button>`).join('');
+  if (calfMode === 'cust') renderCalfCust(data); else if (calfMode === 'kpn') renderCalfKpn(data); else if (calfMode === 'why') renderCalfWhy(data); else renderCalfOwn(data);
+  const last = calfMode === 'why' || (calfMode === 'kpn' && calfScope === 'all') ? data.market?.to : data.last;
   $('calfNote').textContent = `시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.${last ? ` ${last} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
 }
 async function refreshCalf() {
   const old = calfCache(), url = LS.get('sheetUrl', '');
-  if (calfBusy || (old && old.data && 'market' in old.data && Date.now() - old.got < 6 * 36e5 && Date.now() >= old.got)) return; // 6시간에 한 번
+  if (calfBusy || (old && old.data && 'market' in old.data && (!old.data.market || 'factors' in old.data.market) && Date.now() - old.got < 6 * 36e5 && Date.now() >= old.got)) return; // 6시간에 한 번
   if (!url) { calfFail = '시트에 연결하면 볼 수 있습니다.'; renderCalf(); return; }
   if (!navigator.onLine) { calfFail = '인터넷이 없어 새로 받지 못했습니다.'; renderCalf(); return; }
   calfBusy = true; calfFail = ''; renderCalf();

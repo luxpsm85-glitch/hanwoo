@@ -151,3 +151,12 @@ test('시장 전체 화면: 우리 두수, 시장 고르기, 적은 두수 접�
   app.market(''); els.calfSearch.value = 'kpn 7'; app.renderCalf(); assert.match(els.calfList.innerHTML, /KPN7/); assert.doesNotMatch(els.calfList.innerHTML, /KPN1</);
   const old = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: book() } } }); old.app.mode('kpn', '', 'all'); old.app.renderCalf(); assert.match(old.els.calfSummary.innerHTML, /시장 전체 자료가 없습니다/);
 });
+
+test('값 차이 화면: 뚜렷한 것만 색, 월령 표, 이상한 자료는 값 차이만 뺀다', () => {
+  const rows = [['', '*', '수', 100, 100, 50000, 0, 1000]], factors = [{ sex: '수', n: 1234, gaps: [['첫배', 300, -23, 6], ['친자일치', 400, 28, 8], ['7산 이상<b>', 40, -8, 16]], months: [[7, 900, 543, -6], [10, 31, 497, -44]] }, { sex: '암', n: 0, gaps: [], months: [] }];
+  const show = (f) => { const m = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: { ...book(), market: { ...mkt(rows), factors: f } } } } }); m.app.mode('why'); m.app.renderCalf(); return m.els; };
+  const e = show(factors), h = e.calfList.innerHTML;
+  assert.match(h, /수송아지 · 1,234두[\s\S]*친자일치[\s\S]*calf-up">\+28만[\s\S]*class="mut">−8만[\s\S]*첫배[\s\S]*calf-down">−23만[\s\S]*7개월[\s\S]*543만[\s\S]*−6만[\s\S]*10개월[\s\S]*−44만/);
+  assert.doesNotMatch(h, /암송아지|<b>/); assert.match(e.calfNote.textContent, /2040-04-17 경매까지/); assert.match(e.calfModes.innerHTML, /값 차이/);
+  for (const bad of [undefined, null, [null], [{ ...factors[0], gaps: [['첫배', 1, 'x', 1]] }], [{ ...factors[0], months: [['7', 1, 2, 3]] }]]) { const b = show(bad); assert.match(b.calfSummary.innerHTML, /값 차이 자료가 없습니다/); assert.equal(b.calfList.innerHTML, ''); }
+});
