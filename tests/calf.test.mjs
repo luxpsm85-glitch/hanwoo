@@ -107,7 +107,7 @@ test('보낼 글에는 그 농가 소만 들어간다', () => {
   const m = makeApp({ farms, groups: { F002: 'F001' }, stored: cached(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])) }), md = m.app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })], [['20400410', '정읍', '수', '7', '4', '450']]));
   const two = m.app.calfShareText(m.app.calfCustGroups(md)[0], 'F002');
   assert.match(two, /하늘둘\n[^\n]*22222[^\n]*500만\n모두 1두/); assert.doesNotMatch(two, /11111|시세보다/); // 묶어도 명의별, 시세 차이는 넣지 않음
-  m.app.mode('cust', 'F001'); m.app.renderCalf(); assert.match(m.els.calfSummary.innerHTML, /data-calf-copy="F001"[\s\S]*data-calf-copy="F002"/);
+  m.app.mode('cust', 'F001'); m.app.renderCalf(); assert.match(m.els.calfSummary.innerHTML, /data-calf-copy="F001"[\s\S]*data-calf-copy="F002"/); const o = makeApp({ farms, groups: { F002: 'F001' }, stored: cached(custBook([sale({ f: 'F002', t: '22222' })])) }); o.app.mode('cust', 'F001'); o.app.renderCalf(); assert.match(o.els.calfSummary.innerHTML, /data-calf-copy="F002">[^<]*하늘둘[^<]*글 복사/);
 });
 
 test('거래농가 자료가 없는 옛 자료도 열리고, 이상한 거래농가 자료는 통째로 거른다', () => {

@@ -5840,7 +5840,7 @@ function renderCalfCust(data) {
   $('calfSearch').classList.toggle('hide', !!g || !groups.length);
   if (g) {
     const ids = [...new Set(g.list.map((s) => s.farm))];
-    $('calfSummary').innerHTML = `<div class="calf-acts"><button type="button" class="btn2" data-calf-back>← 농가 목록</button>${ids.map((id) => `<button type="button" class="btn2" data-calf-copy="${esc(id)}">${ids.length > 1 ? `${esc(farmById(id) ? calfFarmTitle(farmById(id)) : id)} 글 복사` : '보낼 글 복사'}</button>`).join('')}</div><div class="card"><h2>${esc(calfFarmTitle(g))}</h2></div>${calfSummaryHtml(g.list)}`;
+    $('calfSummary').innerHTML = `<div class="calf-acts"><button type="button" class="btn2" data-calf-back>← 농가 목록</button>${ids.map((id) => `<button type="button" class="btn2" data-calf-copy="${esc(id)}">${ids.length > 1 || id !== g.id ? `${esc(farmById(id) ? calfFarmTitle(farmById(id)) : id)} 글 복사` : '보낼 글 복사'}</button>`).join('')}</div><div class="card"><h2>${esc(calfFarmTitle(g))}</h2></div>${calfSummaryHtml(g.list)}`;
     $('calfList').innerHTML = calfCardsHtml(g.list, data.stats, (s) => farmById(s.farm)?.name || g.name);
     return;
   }
