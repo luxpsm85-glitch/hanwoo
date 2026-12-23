@@ -10,7 +10,7 @@ const one = (name) => { const i = html.indexOf(`const ${name} = `); return html.
 const json = (v) => JSON.parse(JSON.stringify(v));
 // 모두 가상 자료
 const sale = (o = {}) => { const s = { d: '20400410', m: '정읍', f: '가상농장', t: '00001', x: '수', mo: 7, k: 'KPN1', p: '2', w: 500, ...o }; return [s.d, s.m, s.f, s.t, s.x, s.mo, s.k, s.p, s.w]; };
-const book = (sales = [sale()], stats = [['20400410', '정읍', '수', '7', '5', '450.5']]) => ({ v: 1, at: 'x', last: '20400417', sales, stats });
+const book = (sales = [sale()], stats = [['20400410', '정읍', '수', '7', '5', '450.5']]) => ({ v: 1, at: 'x', last: '20400417', sales, cust: [], stats });
 
 function makeApp({ reply, online = true, url = 'u', stored = {}, farms = {}, groups = {}, excluded = [] } = {}) {
   const els = {}, calls = [], store = new Map(Object.entries(stored));
@@ -102,12 +102,16 @@ test('거래농가: 묶음은 합치고, 제외·목록에 없는 농가는 뺀�
 
 test('보낼 글에는 그 농가 소만 들어간다', () => {
   const { app } = makeApp({ farms });
-  const d = app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])), g = app.calfCustGroups(d).find((x) => x.id === 'F001'), text = app.calfShareText(g, d.stats);
+  const d = app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])), g = app.calfCustGroups(d).find((x) => x.id === 'F001'), text = app.calfShareText(g, 'F001', d.stats);
   assert.match(text, /하늘\n4\/10 정읍 · 11111 · 7개월 수 · 500만 \(시세보다 49\.5만 높음\)\n모두 1두, 한 마리 평균 500만/); assert.doesNotMatch(text, /22222|하늘둘/);
+  const m = makeApp({ farms, groups: { F002: 'F001' }, stored: cached(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])) }), md = m.app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })], [['20400410', '정읍', '수', '7', '4', '450']]));
+  const two = m.app.calfShareText(m.app.calfCustGroups(md)[0], 'F002', md.stats);
+  assert.match(two, /하늘둘\n[^\n]*22222[^\n]*500만\n모두 1두/); assert.doesNotMatch(two, /11111|시세보다/); // 묶어도 명의별, 비교 5두 미만은 차이 없음
+  m.app.mode('cust', 'F001'); m.app.renderCalf(); assert.match(m.els.calfSummary.innerHTML, /data-calf-copy="F001"[\s\S]*data-calf-copy="F002"/);
 });
 
 test('거래농가 자료가 없는 옛 자료도 열리고, 이상한 거래농가 자료는 통째로 거른다', () => {
-  const { app } = makeApp(); assert.equal(app.calfData(book()).cust.length, 0); assert.equal(app.calfData(custBook([sale({ w: 0 })])), null);
+  const { app } = makeApp(), { cust, ...older } = book(); assert.equal(app.calfData(older).cust.length, 0); assert.equal(app.calfData(custBook([sale({ w: 0 })])), null);
 });
 
 test('정액별: 수·암을 나누고 마리마다 같은 월령 시세와 비교해 평균낸다', () => {
