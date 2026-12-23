@@ -62,12 +62,12 @@ test('혈통 미등록 표시: 아비를 알면 사라지고 계산은 그대로
   for (const x of [undefined, [], ['','KPN2'], ['KPN1','','','','U']]) assert.equal(unreg(x), false);
   assert.match(c.inbLabel('X',[]), /아비 미상/);
 });
-test('카드 혈통 세대: 정액을 고르기 전에도 3대/2대/1대/미등록', () => {
+test('카드 혈통 세대: 정액을 고르기 전에도 3대/2대/1대/미등록/미확인', () => {
   const c = setup({A:[1], B:[2]});
   for (const [a, want] of [[['A','B','C'],'3대'], [['A','B','C','D'],'3대'], [['A','B'],'2대'], [['A','B','','D'],'2대'],
-    [['A'],'1대'], [['A','','C'],'1대'], [[],'미등록'], [['','B','C'],'미등록'], ['||||U'.split('|'),'미등록']]) assert.equal(c.pedGens(a), want, a.join('|'));
+    [['A'],'1대'], [['A','','C'],'1대'], [[],'미확인'], [['','B','C'],'미확인'], ['||||U'.split('|'),'미등록']]) assert.equal(c.pedGens(a), want, a.join('|'));
   assert.equal(c.pedGens(c.cowChain({a:'||||U'.split('|'), sireIn:'123'})), '1대'); // 아비를 손으로 적으면 바로 1대
-  assert.equal(c.pedGens(c.cowChain({})), '미등록');
+  assert.equal(c.pedGens(c.cowChain({})), '미확인');
   // 혈통은 있는데 관계표에 없는 조상은 '미등록'이 아니라 '표 없음'
   assert.equal(c.batchInb({a:['A','B','C'],kpn:'X'}), '2.00% (외증조부 표 없음)');
   assert.equal(c.batchInb({a:['C','B'],kpn:'X'}), '아비 표 없음');
