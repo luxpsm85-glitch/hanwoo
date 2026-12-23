@@ -5703,7 +5703,7 @@ function normalizeAbsence(value) {
 }
 // ---------- 송아지 판매 ----------
 // 시트 보관함 자료 {v, at, last, sales·cust:[[경매일, 시장, 농장(cust는 농가 번호), 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]],
-// market:{from, to, rows:[[시장, 정액('*'는 시장 전체), 성별, 두수, 비교두수, 낙찰가 합, 시세 차이 합, 차이 제곱합]]}}. 금액은 만 원.
+// market:{from, to, rows:[[시장(''는 두 시장 합계), 정액('*'는 전체), 성별, 두수, 비교두수, 낙찰가 합, 시세 차이 합, 차이 제곱합]]}}. 금액은 만 원.
 let calfMode = 'own', calfCustId = '', calfScope = 'all', calfMarket = '', calfFarm = '', calfBusy = false, calfFail = '';
 function calfData(o) {
   if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.sales) || !Array.isArray(o.stats)) return null;
@@ -5718,7 +5718,7 @@ function calfData(o) {
 function calfMarketData(m, day) {
   if (!m || !Array.isArray(m.rows) || !m.rows.length || !day(m.from) || !day(m.to)) return null;
   const rows = m.rows.map((r) => ({ market: r?.[0], kpn: r?.[1], sex: r?.[2], n: r?.[3], gapN: r?.[4], sum: r?.[5], gapSum: r?.[6], gapSq: r?.[7] }));
-  if (rows.some((r) => !r.market || !r.kpn || ![r.n, r.gapN, r.sum, r.gapSum, r.gapSq].every(Number.isFinite) || !(r.n > 0))) return null;
+  if (rows.some((r) => typeof r.market !== 'string' || !r.kpn || ![r.n, r.gapN, r.sum, r.gapSum, r.gapSq].every(Number.isFinite) || !(r.n > 0))) return null;
   return { from: day(m.from), to: day(m.to), rows };
 }
 // 같은 날·시장·성별·월령 낙찰 중앙값과 비교. 비교할 소가 자기뿐이면 비교하지 않는다.
@@ -5838,23 +5838,16 @@ function calfKpnTable(rows) {
 }
 const CALF_RANK = 20; // 시장 전체에서 순위로 보일 최소 두수
 // 시장 전체 정액별 평균 시세 차이. err = 평균의 대략 오차(95%), clear = 전체 평균과의 차이가 오차보다 큼
-function calfMarketKpn(rows, market) {
-  const map = new Map();
-  for (const r of rows) {
-    if (market && r.market !== market) continue;
-    const key = r.sex + '|' + r.kpn, g = map.get(key) || { sex: r.sex, kpn: r.kpn, n: 0, gapN: 0, sum: 0, gapSum: 0, gapSq: 0 };
-    for (const k of ['n', 'gapN', 'sum', 'gapSum', 'gapSq']) g[k] += r[k];
-    map.set(key, g);
-  }
-  const mean = (g) => (g?.gapN ? g.gapSum / g.gapN : null);
-  return [...map.values()].map((g) => {
-    const m = mean(g), base = mean(map.get(g.sex + '|*')), err = g.gapN > 1 ? 1.96 * Math.sqrt(Math.max(0, g.gapSq - g.gapSum ** 2 / g.gapN) / (g.gapN - 1) / g.gapN) : null;
-    return { sex: g.sex, kpn: g.kpn, n: g.n, avg: Math.round(g.sum / g.n), gapN: g.gapN, gap: m === null ? null : Math.round(m), err: err === null ? null : Math.round(err), clear: err !== null && base !== null && Math.abs(m - base) > err && Math.sign(m) === Math.sign(m - base) };
-  }).sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity) || b.n - a.n || a.kpn.localeCompare(b.kpn));
+function calfMarketKpn(all, market) {
+  const rows = all.filter((r) => r.market === market), mean = (g) => (g?.gapN ? g.gapSum / g.gapN : null);
+  return rows.map((g) => {
+    const m = mean(g), gap = m === null ? null : Math.round(m), base = mean(rows.find((x) => x.sex === g.sex && x.kpn === '*')), err = g.gapN > 1 ? 1.96 * Math.sqrt(Math.max(0, g.gapSq - g.gapSum ** 2 / g.gapN) / (g.gapN - 1) / g.gapN) : null;
+    return { sex: g.sex, kpn: g.kpn, n: g.n, avg: Math.round(g.sum / g.n), gapN: g.gapN, mean: m, gap, err: err === null ? null : Math.round(err), clear: !!gap && err !== null && base !== null && Math.abs(m - base) > err && Math.sign(m) === Math.sign(m - base) };
+  }).sort((a, b) => (b.mean ?? -Infinity) - (a.mean ?? -Infinity) || b.n - a.n || a.kpn.localeCompare(b.kpn));
 }
 function calfMarketTable(rows, ours) {
   const gap = (x) => (x.gap === null ? '비교 없음' : `<span class="${!x.clear ? 'mut' : x.gap > 0 ? 'calf-up' : 'calf-down'}">${x.gap === 0 ? '같음' : `${x.gap > 0 ? '▲' : '▼'} ${Math.abs(x.gap).toLocaleString('ko-KR')}만`}</span>${x.err === null ? '' : `<br><small class="mut">±${x.err}만</small>`}`);
-  return `<table class="calf-kpn"><tr><th>정액</th><th>두수</th><th>평균 낙찰가</th><th>시세 차이</th></tr>${rows.map((x) => { const o = ours.get(x.sex + '|' + x.kpn); return `<tr><td>${esc(x.kpn)}${o ? `<br><small class="mut">우리 ${o}두</small>` : ''}</td><td>${x.n}</td><td>${calfWon(x.avg)}</td><td>${gap(x)}</td></tr>`; }).join('')}</table>`;
+  return `<table class="calf-kpn"><tr><th>정액</th><th>두수</th><th>평균 낙찰가</th><th>시세 차이</th></tr>${rows.map((x) => { const o = ours.get(x.sex + '|' + x.kpn); return `<tr><td>${esc(x.kpn)}${o ? `<br><small class="mut">우리 ${o}두</small>` : ''}</td><td>${x.n}</td><td>${calfWon(x.avg)}</td><td>${gap(x)}${x.gapN < CALF_RANK ? `<br><small class="mut">참고 · ${x.gapN}두 비교</small>` : ''}</td></tr>`; }).join('')}</table>`;
 }
 function renderCalfMarket(data, mine) {
   $('calfChart').innerHTML = '';
@@ -5862,14 +5855,14 @@ function renderCalfMarket(data, mine) {
   $('calfSearch').placeholder = '정액 번호 찾기';
   if (!data.market) { $('calfSummary').innerHTML = '<p class="card mut">아직 받은 시장 전체 자료가 없습니다.</p>'; $('calfList').innerHTML = ''; return; }
   const all = calfMarketKpn(data.market.rows, calfMarket), q = $('calfSearch').value.replace(/\s/g, '').toUpperCase(), ours = new Map();
-  for (const s of mine) if (s.kpn) ours.set(s.sex + '|' + s.kpn, (ours.get(s.sex + '|' + s.kpn) || 0) + 1);
+  for (const s of mine) if (s.kpn && s.day >= data.market.from && (!calfMarket || s.market === calfMarket)) ours.set(s.sex + '|' + s.kpn, (ours.get(s.sex + '|' + s.kpn) || 0) + 1);
   $('calfSummary').innerHTML = `<div class="seg" role="group" aria-label="우시장">${[['', '두 시장'], ['정읍', '정읍'], ['고창부안', '부안']].map(([k, label]) => `<button type="button" data-calf-market="${k}" class="${k === calfMarket ? 'on' : ''}" aria-pressed="${k === calfMarket}">${label}</button>`).join('')}</div>
-    <p class="mut">${monthDay(data.market.from)}~${monthDay(data.market.to)} 낙찰 소. 시세 차이가 큰 순. 색이 있는 값은 시장 평균과 차이가 뚜렷한 정액, 회색은 아직 우열을 말하기 어려운 정액입니다. ±는 대략의 오차 폭. 체중 자료가 없고 농가 사육 차이도 섞여 있습니다.</p>`;
+    <p class="mut">${monthDay(data.market.from)}~${monthDay(data.market.to)} 낙찰 소. 시세 차이가 큰 순. 초록은 시세보다 높으면서 시장 평균보다도 뚜렷이 높은 정액, 주황은 뚜렷이 낮은 정액, 회색은 아직 우열을 말하기 어려운 정액입니다. ±는 대략의 오차 폭, ‘우리’는 내 농장과 거래농가가 판 소. 체중 자료가 없고 농가 사육 차이도 섞여 있습니다.</p>`;
   $('calfList').innerHTML = ['수', '암'].map((sex) => {
     const base = all.find((x) => x.sex === sex && x.kpn === '*'), rows = all.filter((x) => x.sex === sex && x.kpn !== '*');
     if (!base) return '';
     const head = `<h2>${sex}송아지 · ${base.n.toLocaleString('ko-KR')}두</h2><p class="mut">시장 평균: 낙찰가 ${calfWon(base.avg)}${base.gap === null ? '' : `, 시세 차이 ${base.gap > 0 ? '+' : base.gap < 0 ? '−' : ''}${Math.abs(base.gap)}만`}</p>`;
-    if (q) { const hit = rows.filter((x) => x.kpn.toUpperCase().includes(q)); return `<div class="card">${head}${hit.length ? calfMarketTable(hit, ours) : '<p class="mut">찾는 정액이 없습니다. 두 시장 합쳐 5두 미만이면 나오지 않습니다.</p>'}</div>`; }
+    if (q) { const hit = rows.filter((x) => x.kpn.toUpperCase().includes(q)); return `<div class="card">${head}${hit.length ? calfMarketTable(hit, ours) : `<p class="mut">찾는 정액이 없습니다. 고른 시장에서 ${sex}송아지가 5두 미만이면 나오지 않습니다.</p>`}</div>`; }
     const main = rows.filter((x) => x.gapN >= CALF_RANK), few = rows.filter((x) => x.gapN < CALF_RANK);
     return `<div class="card">${head}${main.length ? calfMarketTable(main, ours) : `<p class="mut">${CALF_RANK}두 이상 비교한 정액이 아직 없습니다.</p>`}${few.length ? `<details><summary>${CALF_RANK}두 미만 정액 ${few.length}종 (참고만)</summary>${calfMarketTable(few, ours)}</details>` : ''}</div>`;
   }).join('');
