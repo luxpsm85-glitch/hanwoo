@@ -5910,7 +5910,7 @@ function renderCalfWhy(data) {
       return `<div class="calf-why"><div class="calf-row"><span>${esc(name)} <small class="mut">${n.toLocaleString('ko-KR')}두</small></span><span class="${!clear ? 'mut' : gap > 0 ? 'calf-up' : 'calf-down'}">${signed(gap)} <small class="mut">±${err}</small></span></div><div class="calf-bar"><i class="${!clear ? '' : gap > 0 ? 'up' : 'down'}" style="width:${Math.abs(gap) / top * 50}%;${gap >= 0 ? 'left:50%' : 'right:50%'}"></i></div></div>`;
     }).join('');
     const months = x.months.length ? `<h2 style="margin-top:18px">몇 개월에 팔렸나</h2><table class="calf-kpn"><tr><th>월령</th><th>두수</th><th>낙찰 중앙값</th><th>그날 시세 차이</th></tr>${x.months.map(([mo, n, mid, gap]) => `<tr><td>${mo}개월</td><td>${n.toLocaleString('ko-KR')}</td><td>${calfWon(mid)}</td><td>${signed(gap)}</td></tr>`).join('')}</table><p class="mut">그날 시세 차이는 같은 장날 같은 성별 전체 중앙값과 견준 평균. 늦게 나온 소는 덜 자란 소일 수 있어, 늦게 팔아서 싸졌다고 볼 수는 없습니다.</p>` : '';
-    return `<div class="card"><h2>${esc(x.sex)}송아지 · ${x.n.toLocaleString('ko-KR')}두</h2>${bars || '<p class="mut">아직 견줄 두수가 모자랍니다.</p>'}${bars ? '<p class="mut">같은 날·시장·월령의 소끼리 견주고 겹친 영향을 떼어 낸 값(만 원). 두수는 실제로 견준 소만. 어미 등록은 혈통등록, 산차는 2~6산, 나머지는 표기가 없는 소와 비교. ±는 대략의 오차 폭, 회색은 아직 뚜렷하지 않음.</p>' : ''}${months}</div>`;
+    return `<div class="card"><h2>${esc(x.sex)}송아지 · 낙찰 ${x.n.toLocaleString('ko-KR')}두</h2>${bars || '<p class="mut">아직 견줄 두수가 모자랍니다.</p>'}${bars ? '<p class="mut">같은 날·시장·월령의 소끼리 견주고 겹친 영향을 떼어 낸 값(만 원). 두수는 실제로 견준 소만. 어미 등록은 혈통등록, 산차는 2~6산, 나머지는 표기가 없는 소와 비교. ±는 대략의 오차 폭, 회색은 아직 뚜렷하지 않음.</p>' : ''}${months}</div>`;
   }).join('');
 }
 const calfFarmTitle = (g) => (g.owner && g.owner !== g.name ? `${g.name} (${g.owner})` : g.name);
@@ -5951,7 +5951,7 @@ function renderCalf() {
   $('calfModes').innerHTML = [['own', '내 농장'], ['cust', '거래농가'], ['kpn', '정액별'], ['why', '값 차이']].map(([k, label]) => `<button type="button" data-calf-mode="${k}" class="${k === calfMode ? 'on' : ''}" aria-pressed="${k === calfMode}">${label}</button>`).join('');
   if (calfMode === 'cust') renderCalfCust(data); else if (calfMode === 'kpn') renderCalfKpn(data); else if (calfMode === 'why') renderCalfWhy(data); else renderCalfOwn(data);
   const last = calfMode === 'why' || (calfMode === 'kpn' && calfScope === 'all') ? data.market?.to : data.last;
-  $('calfNote').textContent = `${calfMode === 'why' ? '두 우시장 낙찰 전체로 계산했습니다.' : '시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.'}${last ? ` ${last} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
+  $('calfNote').textContent = `${calfMode === 'why' ? (data.market?.factors ? '두 우시장 낙찰 소로 계산했습니다.' : '') : '시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.'}${last ? ` ${last} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
 }
 async function refreshCalf() {
   const old = calfCache(), url = LS.get('sheetUrl', '');
