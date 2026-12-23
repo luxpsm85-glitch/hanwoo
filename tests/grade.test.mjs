@@ -44,11 +44,11 @@ test('gray는 우리와 다른 수정 건수를 표시한다', () => {
     '<span class="farm-grade">우리 3·다른 0</span> ');
 });
 
-test('농가 등급 이유는 0건을 보존하고 없는 값은 생략한다', () => {
+test('농가 등급 이유는 0건을 보존하고 본사·타사·대타 형식으로 표시한다', () => {
   assert.equal(gradeReason({ grade: { our: 26, oth: 3, othMonths: 3, sub: 2, ourPct: 89.7, asOf: '2026-12-21' } }),
-    '12개월 우리 26 · 다른 3(3개월) · 대신 2 · 우리 89.7% · 기준 2026-12-21');
-  assert.equal(gradeReason({ grade: { our: 0, oth: 0, ourPct: null } }), '12개월 우리 0 · 다른 0');
-  assert.equal(gradeReason({ grade: { ourPct: 90, asOf: '<기준>' } }), '우리 90.0% · 기준 &lt;기준&gt;');
+    '12개월 본사26회 타사3회 대타2회 본사89.7%');
+  assert.equal(gradeReason({ grade: { our: 0, oth: 0, ourPct: null } }), '12개월 본사0회 타사0회');
+  assert.equal(gradeReason({ grade: { ourPct: 90, asOf: '<기준>' } }), '본사90.0%');
 });
 
 test('추정수태율의 70% 이상과 55% 미만에만 표시한다', () => {

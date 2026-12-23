@@ -520,9 +520,15 @@
   @keyframes shimmer { from { background-position:200% 0; } to { background-position:0 0; } }
 
   /* 일정 */
+  #tab-schedule { display:flex; flex-direction:column; min-height:calc(100dvh - var(--hdr-h, 52px) - var(--nav-h) - var(--safe-b) - 24px); }
+  .schedule-main { flex:1; padding-bottom:12px; }
+  .schedule-dock { position:sticky; bottom:calc(var(--nav-h) + var(--safe-b)); z-index:4; margin:0 -12px; padding:8px 12px 10px; background:var(--bg); box-shadow:0 -8px 14px -8px rgba(20,40,28,.16); }
+  body.kb .schedule-dock { position:static; box-shadow:none; }
+  main:has(#tab-schedule:not(.hide)) { --main-bottom:calc(var(--nav-h) + 12px + var(--safe-b)); }
+  .schedule-nav { margin-top:6px; }
   .schedule-nav button { min-height:44px; border-radius:var(--r-ctl); }
-  #scheduleToggle { min-height:44px; margin-top:8px; }
-  .schedule-date { margin:16px 4px 6px; font-size:19px; letter-spacing:-.02em; }
+  #scheduleToggle { min-height:44px; margin-top:4px; }
+  .schedule-date { margin:6px 4px 6px; font-size:19px; letter-spacing:-.02em; }
   .schedule-sec { margin:8px 4px 4px; padding:0; background:none; color:var(--g); font-size:15px; }
   .schedule-zone { border-radius:14px; border-color:#c2ccc6; padding:2px; }
   .schedule-item { min-height:48px; margin:2px 0; padding-left:12px; border-color:transparent; border-radius:var(--r-ctl); box-shadow:var(--shadow-1); }
@@ -870,41 +876,45 @@
 </section>
 <!-- 일정 -->
 <section id="tab-schedule" class="hide">
-  <div class="schedule-nav">
-    <button type="button" class="btn2" id="scheduleToday">오늘</button>
-    <button type="button" class="btn2" id="scheduleTomorrow">내일</button>
-    <button type="button" class="btn2" id="schedulePick" aria-haspopup="dialog" aria-controls="scheduleCalendar">날짜선택</button>
-    <button type="button" class="btn2" id="scheduleTodo" aria-pressed="false">날짜미정<span class="todo-badge hide" id="scheduleTodoBadge">0</span></button>
-  </div>
   <input type="hidden" id="scheduleDate">
-  <button type="button" class="schedule-todo-banner hide" id="scheduleTodoBanner">
-    <span id="scheduleTodoBannerText"></span>
-    <span>보기 ›</span>
-  </button>
-  <button class="btn2" id="scheduleToggle" type="button" aria-expanded="false">+ 일정추가</button>
-  <div id="scheduleFormWrap" class="collapse-wrap" inert><div class="collapse-inner">
-  <form class="card" id="scheduleForm">
-    <div class="seg" id="scheduleHalf" aria-label="오전, 오후 또는 날짜 미정">
-      <button type="button" data-half="am" class="on" aria-pressed="true">오전</button>
-      <button type="button" data-half="pm" aria-pressed="false">오후</button>
-      <button type="button" data-half="todo" aria-pressed="false">날짜미정</button>
+  <div class="schedule-main">
+    <button type="button" class="schedule-todo-banner hide" id="scheduleTodoBanner">
+      <span id="scheduleTodoBannerText"></span>
+      <span>보기 ›</span>
+    </button>
+    <h2 class="schedule-date" id="scheduleTitle"></h2>
+    <div id="scheduleList"></div>
+    <p class="mut schedule-hint" id="scheduleHint">오른쪽 ≡ 를 끌어 순서·오전/오후·날짜 미정으로 옮기세요.</p>
+  </div>
+  <div class="schedule-dock">
+    <div id="scheduleFormWrap" class="collapse-wrap" inert><div class="collapse-inner">
+    <form class="card" id="scheduleForm">
+      <div class="seg" id="scheduleHalf" aria-label="오전, 오후 또는 날짜 미정">
+        <button type="button" data-half="am" class="on" aria-pressed="true">오전</button>
+        <button type="button" data-half="pm" aria-pressed="false">오후</button>
+        <button type="button" data-half="todo" aria-pressed="false">날짜미정</button>
+      </div>
+      <p class="mut" id="scheduleFormDate"></p>
+      <label class="lbl" for="scheduleText">세부내용</label>
+      <input id="scheduleText" placeholder="예: 홍길동 감정, 개체번호, 방문 등" required autocomplete="off">
+      <div class="chips" id="scheduleSuggestions"></div>
+      <div class="chips schedule-quick-tags" id="scheduleQuickTags" aria-label="자주 쓰는 내용 빠른 추가">
+        <button type="button" class="chip" data-tag="감정">+ 감정</button>
+        <button type="button" class="chip" data-tag="수정">+ 수정</button>
+        <button type="button" class="chip" data-tag="방문">+ 방문</button>
+        <button type="button" class="chip" data-tag="처치">+ 처치</button>
+      </div>
+      <button class="btn1" style="width:100%;margin-top:8px;padding:10px" id="scheduleSaveBtn">일정 저장</button>
+    </form>
+    </div></div>
+    <button class="btn2" id="scheduleToggle" type="button" aria-expanded="false">+ 일정추가</button>
+    <div class="schedule-nav">
+      <button type="button" class="btn2" id="scheduleToday">오늘<span class="todo-badge hide" id="scheduleTodayBadge">0</span></button>
+      <button type="button" class="btn2" id="scheduleTomorrow">내일<span class="todo-badge hide" id="scheduleTomorrowBadge">0</span></button>
+      <button type="button" class="btn2" id="schedulePick" aria-haspopup="dialog" aria-controls="scheduleCalendar">날짜선택</button>
+      <button type="button" class="btn2" id="scheduleTodo" aria-pressed="false">날짜미정<span class="todo-badge hide" id="scheduleTodoBadge">0</span></button>
     </div>
-    <p class="mut" id="scheduleFormDate"></p>
-    <label class="lbl" for="scheduleText">세부내용</label>
-    <input id="scheduleText" placeholder="예: 홍길동 감정, 개체번호, 방문 등" required autocomplete="off">
-    <div class="chips" id="scheduleSuggestions"></div>
-    <div class="chips schedule-quick-tags" id="scheduleQuickTags" aria-label="자주 쓰는 내용 빠른 추가">
-      <button type="button" class="chip" data-tag="감정">+ 감정</button>
-      <button type="button" class="chip" data-tag="수정">+ 수정</button>
-      <button type="button" class="chip" data-tag="방문">+ 방문</button>
-      <button type="button" class="chip" data-tag="처치">+ 처치</button>
-    </div>
-    <button class="btn1" style="width:100%;margin-top:8px;padding:10px" id="scheduleSaveBtn">일정 저장</button>
-  </form>
-  </div></div>
-  <h2 class="schedule-date" id="scheduleTitle"></h2>
-  <div id="scheduleList"></div>
-  <p class="mut schedule-hint" id="scheduleHint">오른쪽 ≡ 를 끌어 순서·오전/오후·날짜 미정으로 옮기세요.</p>
+  </div>
 </section>
 </main>
 
@@ -1275,12 +1285,13 @@ function inbSum(cells) {
 function inbEstimate(kpn, a) {
   const i = INB_IDX.get(kpn);
   const same = inbNames.filter((_, j) => kpn && a[j] === kpn);
-  const used = [], missing = [];
+  const used = [], missing = [], missingGens = [];
   const cells = [];
   for (let j = 0; j < 3; j++) {
     const x = a[j], cell = x && i !== undefined ? INB?.t?.[x]?.[i] : null;
     if (!Number.isFinite(cell) || cell < 0 || cell > 100) {
       missing.push(inbNames[j] + (x ? ' 표 없음' : ' 미상'));
+      missingGens.push(`${j + 1}대`);
       continue;
     }
     used.push(inbNames[j]);
@@ -1289,21 +1300,22 @@ function inbEstimate(kpn, a) {
   const v = inbSum(cells);
   const reason = !a[0] ? '아비 미상' : !INB ? '관계표 없음' : i === undefined ? '정액 표 없음'
     : used[0] !== inbNames[0] ? '아비 표 없음' : v > 100 ? '관계표 확인 필요' : '';
-  return { v: reason ? null : v, gens: used.length, reason, same, missing };
+  return { v: reason ? null : v, gens: used.length, reason, same, missing, missingGens };
 }
 function inbFor(kpn, a = cowChain()) {
   const r = inbEstimate(kpn, a);
   return r.v === null ? null : r;
 }
 function inbLabel(kpn, a, detail = false) {
-  const { v, reason, same, missing } = inbEstimate(kpn, a);
+  const { v, reason, same, missingGens } = inbEstimate(kpn, a);
   const alert = v >= 6.25 ? '경고' : v >= 3.125 ? '주의' : '';
   const match = same.length ? '⚠ ' + same.join('/') + ' 동일' : '';
-  const displayed = v?.toFixed(3);
-  const number = [3.125, 6.25].some(b => v < b && Number(displayed) === b) ? '<' + displayed : displayed;
-  const result = reason || ((missing.length ? '부분 추정 ' : '추정 ') + number + '%');
-  const basis = detail && !reason ? (missing.join(', ') || '3대 반영') : '';
-  return [match, result, alert, basis].filter(Boolean).join(' · ');
+  const displayed = v?.toFixed(2);
+  const number = v === null ? '' : ([3.125, 6.25].some((b) => v < b && Number(displayed) >= b) ? '<' + displayed : displayed);
+  const result = reason || (`근친도 ${number}%`);
+  const missingTag = detail && missingGens.length ? `(미등록 ${missingGens.join('·')})` : '';
+  const main = [match, result, alert].filter(Boolean).join(' · ');
+  return [main, missingTag].filter(Boolean).join(' ');
 }
 function inbTone(kpn, a) {
   const { v, same } = inbEstimate(kpn, a);
@@ -1627,16 +1639,15 @@ function gradeBadgeHtml(farm) {
 function gradeReason(farm) {
   const grade = farm?.grade;
   if (!grade) return '';
-  const counts = [
-    grade.our == null ? '' : `우리 ${grade.our}`,
-    grade.oth == null ? '' : `다른 ${grade.oth}${grade.othMonths == null ? '' : `(${grade.othMonths}개월)`}`,
-    grade.sub == null ? '' : `대신 ${grade.sub}`,
-  ].filter(Boolean).join(' · ');
-  return esc([
-    counts && `12개월 ${counts}`,
-    Number.isFinite(grade.ourPct) ? `우리 ${grade.ourPct.toFixed(1)}%` : '',
-    grade.asOf ? `기준 ${grade.asOf}` : '',
-  ].filter(Boolean).join(' · '));
+  const parts = [
+    grade.our == null ? '' : `본사${grade.our}회`,
+    grade.oth == null ? '' : `타사${grade.oth}회`,
+    grade.sub == null ? '' : `대타${grade.sub}회`,
+    Number.isFinite(grade.ourPct) ? `본사${grade.ourPct.toFixed(1)}%` : '',
+  ].filter(Boolean);
+  if (!parts.length) return '';
+  const hasCounts = grade.our != null || grade.oth != null || grade.sub != null;
+  return esc((hasCounts ? '12개월 ' : '') + parts.join(' '));
 }
 // 추정수태 표시 기준 (대표 확정 2026-12-22: 좋음 70% 이상, 낮음 55% 미만)
 const RATE_GOOD = 70, RATE_LOW = 55;
@@ -1972,15 +1983,16 @@ function selectLastBatchCow() {
   checkDup(); validate();
 }
 function batchInb(c) {
-  return c.kpn ? '송아지 근친 ' + inbLabel(c.kpn, cowChain(c), true) : '';
+  return c.kpn ? inbLabel(c.kpn, cowChain(c), true) : '';
 }
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
 const cardAct = (c) => (Object.hasOwn(ACTS, c?.act) ? c.act : c?.act === '' ? '' : 'ins');
+const cardMemoText = (c) => String(c?.memo ?? c?.note ?? '');
 const newCid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const visitDay = () => $('date').value || today();
 const insCards = () => st.batch.filter((c) => cardAct(c) === 'ins');
-const cardOk = (c, hasTarget) => { const a = cardAct(c); return a === 'ins' ? !!c.kpn : a === 'hold' ? !!String(c.note || '').trim() : a === 'preg' || a === 'open' ? !!hasTarget : false; };
+const cardOk = (c, hasTarget) => { const a = cardAct(c); return a === 'ins' ? !!c.kpn : a === 'hold' ? !!cardMemoText(c).trim() : a === 'preg' || a === 'open' ? !!hasTarget : false; };
 function cardCounts(batch) { const n = { ins: 0, preg: 0, open: 0, hold: 0 }; for (const c of batch) { const a = cardAct(c); if (a) n[a]++; } return n; }
 // ---- 임신·공태 카드의 대상 기록 (검수 반영 2026-12-05) ----
 // 수금·할인이 붙은 기록인지 (대표 결정 2026-12-11: 수금과 상관없이 감정은 바꾸고 취소할 수 있음. 받은 돈 기록은 그대로 두고 확인창에 알림만)
@@ -2127,7 +2139,7 @@ function saveSummary(batch, lastOf, fmt, extraOf = () => ({})) {
     const label = a === 'preg' ? '임신' : '공태';
     const what = a === 'ins' ? `수정 ${c.kpn}${c.semenBy === 'farm' ? ' (농가 정액)' : ''}${x.price ? ` · ${x.price}` : ''}`
       : a === 'preg' || a === 'open' ? (x.same ? `${label} (변경 없음)` : `${label}${was && was !== label ? ` (기존 ${was}→${label})` : ''}${x.note ? ` · ${x.note}` : ''}`)
-      : a === 'hold' ? `보류: ${String(c.note || '').trim()}` : '결과 없음';
+      : a === 'hold' ? `보류: ${cardMemoText(c).trim()}` : '결과 없음';
     return `${i + 1}. ${fmt(c)} — ${what}`;
   });
   return { counts: n, head, lines, text: `${head}\n\n${lines.join('\n')}` };
@@ -2231,6 +2243,7 @@ function checkDup() {
           <span class="batch-summary" title="${esc(summaryFull)}" aria-label="${esc(summaryFull)}">${esc(summary)}</span>
         </div>
         <div class="batch-side">
+          <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
           ${!isIns ? '' : `<div class="batch-semen">
             <div class="seg" role="group" aria-label="정액 제공">
               <button type="button" data-by="tech" data-row="${esc(i)}" aria-pressed="${!farmSemen}"${!farmSemen ? ' class="on"' : ''}>수정사</button>
@@ -2238,7 +2251,6 @@ function checkDup() {
             </div>
             <button class="pay batch-kpn" type="button" data-kpn-row="${esc(i)}" aria-expanded="false" title="${esc(c.kpn || '정액 선택')}">${esc(c.kpn || '정액 선택')}</button>
           </div>`}
-          <div class="seg batch-act" role="group" aria-label="${esc(tag)} 이번 방문 결과">${actButtons}</div>
         </div>
       </div>
       ${isIns && c.kpn ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}">${esc(batchInb(c))}</div>` : ''}
@@ -2246,8 +2258,7 @@ function checkDup() {
       ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
-      ${!isIns ? '' : `<div class="batch-memo-row">${hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}<input class="batch-sire batch-note" data-memo-row="${esc(i)}" value="${esc(c.memo || '')}" placeholder="메모 (선택)" aria-label="${esc(tag)} 메모" autocomplete="off" maxlength="100"></div>`}
-      ${act !== 'hold' ? '' : `<input class="batch-sire batch-note" data-note-row="${esc(i)}" value="${esc(c.note || '')}" placeholder="소견·보류 사유 (필수, 예: 낭종)" aria-label="${esc(tag)} 보류 사유" autocomplete="off" maxlength="80">`}
+      <div class="batch-memo-row">${!isIns || hasSire ? '' : `<button class="badge batch-sire-toggle" type="button" data-sire-toggle="${esc(i)}" aria-expanded="${sireOpen}" aria-controls="batchSire${esc(i)}">아비 입력</button>`}<input class="batch-sire batch-note" data-memo-row="${esc(i)}"${act === 'hold' ? ` data-note-row="${esc(i)}"` : ''} value="${esc(cardMemoText(c))}" placeholder="${act === 'hold' ? '소견·보류 사유 (필수, 예: 낭종)' : '메모 (선택)'}" aria-label="${esc(tag)} ${act === 'hold' ? '보류 사유' : '메모'}" autocomplete="off" maxlength="${act === 'hold' ? 80 : 100}"></div>
     </div>`;
   }).join('');
 }
@@ -2257,10 +2268,14 @@ $('batchList').addEventListener('focusout', (e) => {
   }
 });
 $('batchList').addEventListener('input', (e) => {
-  const memo = e.target.closest('[data-memo-row]');
-  if (memo) { st.batch[+memo.dataset.memoRow].memo = memo.value; saveDraft(); return; }
-  const note = e.target.closest('[data-note-row]');
-  if (note) { st.batch[+note.dataset.noteRow].note = note.value; validate(); return; }
+  const memo = e.target.closest('[data-memo-row], [data-note-row]');
+  if (memo) {
+    const idx = +(memo.dataset.memoRow ?? memo.dataset.noteRow);
+    const c = st.batch[idx];
+    if (c) { c.memo = memo.value; c.note = memo.value; }
+    validate();
+    return;
+  }
   const b = e.target.closest('[data-sire-row]');
   if (!b) return;
   const c = st.batch[+b.dataset.sireRow];
@@ -2296,12 +2311,20 @@ $('batchList').addEventListener('click', (e) => {
   }
   if (b.hasAttribute('data-act')) {
     closeKpn();
-    const c = st.batch[+b.dataset.actrow];
+    const row = +b.dataset.actrow, c = st.batch[row];
     if (!c || b.disabled) return;
+    const cardEl = b.closest('.batch-item');
+    const prevTop = cardEl ? cardEl.getBoundingClientRect().top : null;
+    const prevText = cardMemoText(c);
+    c.memo = prevText; c.note = prevText;
     c.act = b.dataset.act;
     selectLastBatchCow();
-    const row = +b.dataset.actrow;
-    if (c.act === 'hold') $('batchList').querySelector(`[data-note-row="${row}"]`)?.focus();
+    const nextCard = $('batchList').querySelectorAll('.batch-item')[row];
+    if (prevTop !== null && nextCard) {
+      const diff = nextCard.getBoundingClientRect().top - prevTop;
+      if (Math.abs(diff) > 1) window.scrollBy(0, diff);
+    }
+    if (c.act === 'hold' && !prevText.trim()) $('batchList').querySelector(`[data-note-row="${row}"]`)?.focus({ preventScroll: true });
     else $('batchList').querySelector(`[data-act="${c.act}"][data-actrow="${row}"]`)?.focus({ preventScroll: true });
     return;
   }
@@ -3028,13 +3051,13 @@ function setPreg(id, v) {
 
 // 감정대기 탭: 농가별 묶음 (책임수정 농가 맨 위)
 function calvingDate(date) {
-  const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + 290); // 분만예정 = 수정일 +290 (대표 결정 2026-12-01, 모든 화면 통일)
+  const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + 285); // 분만예정 = 수정일 +285 (대표 지시 2026-12-23)
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 const shiftDay = (date, days) => new Date(Date.parse(date) + days * 864e5).toISOString().slice(0, 10);
-const expectedCalvingDay = (lastDate) => shiftDay(lastDate, 290);
+const expectedCalvingDay = (lastDate) => shiftDay(lastDate, 285);
 const PRESUMED_PREG_DAYS = 120;
-const BREED_WAIT_DAY = 300;
+const BREED_WAIT_DAY = 285;
 const isCowStatusTab = (tab) => tab === 'pregnant' || tab === 'breed-wait';
 function calvingOf(tag, calvings = LS.get('calvings', {})) {
   const date = calvings?.[tag];
@@ -3212,15 +3235,17 @@ function cowStatusRows(tab, day = today()) {
   for (const e of ext.values()) {
     const farm = extFarm(e), since = (now - Date.parse(e.d)) / 864e5, from = e.svc || shiftDay(e.d, -1); // 분만일 하한: 수정일 다음 날, 모르면 감정한 날부터
     const base = { tag: e.tag, farm, ext: e, lastDate: from, calvingFrom: from };
+    const expected = e.svc ? expectedCalvingDay(e.svc) : null;
     if (tab === 'pregnant') {
-      if (e.result !== 'Y' || e.calved) continue; // 분만 기록이 들어올 때까지 임신 탭에 둔다 (300일 넘어도 사라지지 않게)
-      const expected = e.svc ? expectedCalvingDay(e.svc) : null;
-      rows.push({ ...base, days: since, expected, overdue: expected ? day >= expected : since >= 290, confirmed: true });
+      if (e.result !== 'Y' || e.calved || (expected && since >= BREED_WAIT_DAY)) continue;
+      rows.push({ ...base, days: since, expected, overdue: expected ? day >= expected : since >= 285, confirmed: true });
     } else if (e.result === 'N') {
       const known = calvingOf(e.tag, calvings), at = known && known <= day ? known : null; // 앞 분만일을 알면 수정대기처럼 분만일 기준
       rows.push({ ...base, farm: FARMS.find((x) => x.id === e.farmId) || farm, lastRec: { preg: 'N' }, open: true, days: at ? (now - Date.parse(at)) / 864e5 : since, base: at, actual: !!at, noCalving: !at, calvingFrom: null });
     } else if (e.calved && e.calved <= day) {
       rows.push({ ...base, days: (now - Date.parse(e.calved)) / 864e5, base: e.calved, actual: true });
+    } else if (e.result === 'Y' && expected && since >= BREED_WAIT_DAY) {
+      rows.push({ ...base, days: (now - Date.parse(expected)) / 864e5, base: expected, actual: false });
     }
   }
   return rows;
@@ -3255,7 +3280,7 @@ function cowStatusGroupHtml(rows, pregnant) {
         <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(row.sourceId, row.sourceName)} ${pregnant ? `${badge} <span class="badge">${esc(row.round)}회차</span>` : row.open ? '<span class="badge due">공태</span>' : ''}</div>
           <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div>
           ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
-        <strong class="cow-status-days">${pregnant ? '<small>수정일</small>' : row.noCalving ? '<small>수정 후</small>' : '<small>분만일</small>'}+${esc(row.days)}${pregnant ? '' : '일'}</strong>
+        <strong class="cow-status-days">${pregnant ? `<small>수정일</small>+${esc(Math.round(row.days))}` : row.noCalving ? `<small>수정 후</small>+${esc(Math.round(row.days))}일` : `분만+${esc(Math.round(row.days))}일`}</strong>
         ${pregnant || row.base ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
       </div>`;
     }).join('')}
@@ -3265,14 +3290,14 @@ function extStatusRowHtml(row, pregnant) {
   const e = row.ext, checked = localDay(e.at);
   const meta = pregnant
     ? (e.svc ? `수정 ${e.svc} · 분만예정 ${monthDay(row.expected)} · 감정 ${checked}` : `감정 ${checked} · 분만예정 모름`)
-    : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc}` : ''}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} · 분만 ${monthDay(row.base)}`;
-  const label = pregnant ? (e.svc ? '수정일' : '감정일') : row.actual ? '분만일' : '감정 후', calvingBtn = pregnant || row.actual;
+    : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc}` : ''}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} · ${row.actual ? '분만' : '예상분만'} ${monthDay(row.base)}`;
+  const label = pregnant ? (e.svc ? '수정일' : '감정일') : row.actual || row.base ? '분만' : '감정 후', calvingBtn = pregnant || row.actual || !!row.base;
   return `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(e.farmId, e.farm)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
       <div class="cow-status-meta">${esc(meta)}</div>
       ${pregnant && !e.svc ? `<button type="button" class="badge wait cow-status-warning" data-extsvc="${esc(e.id)}">수정일자 없음 · 눌러서 기록</button>` : ''}
       ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
-    <strong class="cow-status-days"><small>${label}</small>+${esc(Math.round(row.days))}${pregnant ? '' : '일'}</strong>
+    <strong class="cow-status-days">${pregnant ? `<small>${label}</small>+${esc(Math.round(row.days))}` : row.actual || row.base ? `분만+${esc(Math.round(row.days))}일` : `<small>${label}</small>+${esc(Math.round(row.days))}일`}</strong>
     ${pregnant && e.svc ? `<button type="button" class="x status-action" data-extsvc="${esc(e.id)}">수정일</button>` : ''}
     ${calvingBtn ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
   </div>`;
@@ -3476,10 +3501,22 @@ calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calving
 // 감정대기 (대표 결정 2026-12-05): 감정 안 했고 재수정도 없는 기록 중 마지막 수정(연수정 마지막 날) 후 120일 미만.
 // 120일부터는 임신 탭 '추정'으로 넘어간다. 과거 기록(O)도 같은 기준 — 두 목록 사이에 빠지는 소가 없게.
 const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened && !laterJudged(r))) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS && !(validDay(CALV[r.tag]) && CALV[r.tag] > r.date); // 수정 뒤 분만 기록이 있으면 수정대기 쪽
+function pregTechLabel(r) {
+  if (!r) return '본사수정';
+  if (r.ext) return '타사수정';
+  if (r.tech && r.tech !== OWN_TECH_NAME) return '타사수정';
+  const farm = farmById(r.farmId);
+  const cow = farm?.cows?.find((c) => cowTag(c) === r.tag);
+  if (cow?.ld && cow.ld >= r.date && Array.isArray(farm.techs) && Number.isInteger(cow.lt) && cow.lt >= 0) {
+    const tech = farm.techs[cow.lt];
+    if (tech && tech !== OWN_TECH_NAME) return '타사수정';
+  }
+  return '본사수정';
+}
 function pregQueueRows(rows, rounds) {
   return rows.map((r) => `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)}${farmOriginBadge(r.farmId, r.farm)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
-      <div class="cow-status-meta">수정 ${esc(r.date)} ${esc(kpnName(r.kpn))}${r.dupKpn ? ' 외 ' + esc(r.dupKpn.map(kpnName).join(', ')) : ''} · 분만예정 ${esc(calvingDate(r.date))}</div></div>
+      <div class="cow-status-meta">수정 ${esc(r.date)} ${esc(kpnName(r.kpn))}${r.dupKpn ? ' 외 ' + esc(r.dupKpn.map(kpnName).join(', ')) : ''} · 분만예정 ${esc(calvingDate(r.date))} · ${esc(pregTechLabel(r))}</div></div>
     <strong class="cow-status-days">+${esc(daysAgo(r.date))}일</strong>
     <button type="button" class="pay status-action" data-preg="Y" data-id="${esc(r.id)}">임신</button>
     <button type="button" class="x status-action" data-preg="N" data-id="${esc(r.id)}">공태</button>
@@ -4631,14 +4668,28 @@ function setScheduleDate(date) {
   }
   updateScheduleFormHint();
 }
+function scheduleDayCounts(all, todayStr = today(), tomorrowStr = tomorrow()) {
+  let todayOpen = 0, tomorrowTotal = 0;
+  for (const r of all) {
+    if (isTodoSchedule(r)) continue;
+    if (r.date === todayStr && !r.done) todayOpen++;
+    if (r.date === tomorrowStr) tomorrowTotal++;
+  }
+  return { todayOpen, tomorrowTotal };
+}
 function renderSchedule(date = $('scheduleDate').value || today()) {
   if (date) $('scheduleDate').value = date;
   const curDate = $('scheduleDate').value || today();
   const all = schedules();
   const tc = todoCounts(all);
+  const dc = scheduleDayCounts(all);
   const badge = $('scheduleTodoBadge');
   badge.textContent = String(tc.open);
   badge.classList.toggle('hide', tc.open === 0);
+  const todayBadge = $('scheduleTodayBadge');
+  if (todayBadge) { todayBadge.textContent = String(dc.todayOpen); todayBadge.classList.toggle('hide', dc.todayOpen === 0); }
+  const tomorrowBadge = $('scheduleTomorrowBadge');
+  if (tomorrowBadge) { tomorrowBadge.textContent = String(dc.tomorrowTotal); tomorrowBadge.classList.toggle('hide', dc.tomorrowTotal === 0); }
   setScheduleDate(curDate);
   const banner = $('scheduleTodoBanner');
   if (scheduleMode === 'todo') {
@@ -5253,7 +5304,7 @@ function saveBatch(ask) {
   const memoUpdates = planMemoUpdates(st.batch, all, st.farm.id, d);
   const holdRows = st.batch.filter((c) => cardAct(c) === 'hold').map((c) => ({
     id: `h-${c.cid}`, created: atIso, date: d, ...cardFarmFields(c, st.farm),
-    tag: cowTag(c), note: String(c.note || '').trim(),
+    tag: cowTag(c), note: cardMemoText(c).trim(),
   }));
   const saved = ins.filter((c) => !haveIds.has(`r-${c.cid}`)).map((c) => {
     const inb = inbFor(c.kpn, cowChain(c));
