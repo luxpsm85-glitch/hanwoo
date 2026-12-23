@@ -5828,14 +5828,11 @@ function renderCalfKpn(data) {
 }
 const calfFarmTitle = (g) => (g.owner && g.owner !== g.name ? `${g.name} (${g.owner})` : g.name);
 // 농가에 보낼 글: 한 명의(농가 번호)의 소만 담는다. 묶은 농가라도 명의별로 따로 복사한다.
-// 비교 두수가 적으면 차이로 남의 낙찰가를 거꾸로 계산할 수 있어 시세 차이를 뺀다.
-function calfShareText(g, farmId, stats) {
+// 시세 차이는 넣지 않는다: 자기 소 가격과 차이로 남의 낙찰가를 거꾸로 계산할 수 있다.
+function calfShareText(g, farmId) {
   const list = g.list.filter((s) => s.farm === farmId), avg = Math.round(list.reduce((a, s) => a + s.price, 0) / list.length);
-  const lines = list.map((s) => {
-    const m = calfGap(s, stats), x = m && m.n >= 5 ? m : null;
-    return `${monthDay(s.day)} ${s.market} · ${s.tag} · ${s.month ? `${s.month}개월 ` : ''}${s.sex} · ${calfWon(s.price)}${!x ? '' : x.diff === 0 ? ' (시세와 같음)' : ` (시세보다 ${Math.abs(x.diff).toLocaleString('ko-KR')}만 ${x.diff > 0 ? '높음' : '낮음'})`}`;
-  });
-  return [`[송아지 경매 결과] ${farmById(farmId)?.name || g.name}`, ...lines, `모두 ${list.length}두, 한 마리 평균 ${calfWon(avg)}`, '시세는 같은 날·시장·성별·월령의 낙찰 중앙값입니다. (출처: 가축시장.kr)'].join('\n');
+  const lines = list.map((s) => `${monthDay(s.day)} ${s.market} · ${s.tag} · ${s.month ? `${s.month}개월 ` : ''}${s.sex} · ${calfWon(s.price)}`);
+  return [`[송아지 경매 결과] ${farmById(farmId)?.name || g.name}`, ...lines, `모두 ${list.length}두, 한 마리 평균 ${calfWon(avg)}`, '(출처: 가축시장.kr)'].join('\n');
 }
 function renderCalfCust(data) {
   const groups = calfCustGroups(data), g = groups.find((x) => x.id === calfCustId);
@@ -5843,7 +5840,7 @@ function renderCalfCust(data) {
   $('calfSearch').classList.toggle('hide', !!g || !groups.length);
   if (g) {
     const ids = [...new Set(g.list.map((s) => s.farm))];
-    $('calfSummary').innerHTML = `<div class="calf-acts"><button type="button" class="btn2" data-calf-back>← 농가 목록</button>${ids.map((id) => `<button type="button" class="btn2" data-calf-copy="${esc(id)}">${ids.length > 1 ? `${esc(farmById(id)?.owner || farmById(id)?.name || id)} 글 복사` : '보낼 글 복사'}</button>`).join('')}</div><div class="card"><h2>${esc(calfFarmTitle(g))}</h2></div>${calfSummaryHtml(g.list)}`;
+    $('calfSummary').innerHTML = `<div class="calf-acts"><button type="button" class="btn2" data-calf-back>← 농가 목록</button>${ids.map((id) => `<button type="button" class="btn2" data-calf-copy="${esc(id)}">${ids.length > 1 ? `${esc(farmById(id) ? calfFarmTitle(farmById(id)) : id)} 글 복사` : '보낼 글 복사'}</button>`).join('')}</div><div class="card"><h2>${esc(calfFarmTitle(g))}</h2></div>${calfSummaryHtml(g.list)}`;
     $('calfList').innerHTML = calfCardsHtml(g.list, data.stats, (s) => farmById(s.farm)?.name || g.name);
     return;
   }
@@ -5908,7 +5905,7 @@ $('calfSummary').addEventListener('click', async (e) => {
   const id = e.target.closest('[data-calf-copy]')?.dataset.calfCopy;
   if (!id) return;
   const data = calfData(calfCache()?.data), g = data && calfCustGroups(data).find((x) => x.id === calfCustId);
-  if (g) toast(await copyText(calfShareText(g, id, data.stats)) ? '복사했습니다. 카톡에 붙여 넣으세요' : '복사하지 못했습니다');
+  if (g) toast(await copyText(calfShareText(g, id)) ? '복사했습니다. 카톡에 붙여 넣으세요' : '복사하지 못했습니다');
 });
 function renderAbsence() {
   const { afterDays = DEFAULT_ABSENCE_AFTER_DAYS, periods = [] } = LS.get('absence', null) ?? {};

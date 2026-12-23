@@ -102,11 +102,11 @@ test('거래농가: 묶음은 합치고, 제외·목록에 없는 농가는 뺀�
 
 test('보낼 글에는 그 농가 소만 들어간다', () => {
   const { app } = makeApp({ farms });
-  const d = app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])), g = app.calfCustGroups(d).find((x) => x.id === 'F001'), text = app.calfShareText(g, 'F001', d.stats);
-  assert.match(text, /하늘\n4\/10 정읍 · 11111 · 7개월 수 · 500만 \(시세보다 49\.5만 높음\)\n모두 1두, 한 마리 평균 500만/); assert.doesNotMatch(text, /22222|하늘둘/);
+  const d = app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])), g = app.calfCustGroups(d).find((x) => x.id === 'F001'), text = app.calfShareText(g, 'F001');
+  assert.match(text, /하늘\n4\/10 정읍 · 11111 · 7개월 수 · 500만\n모두 1두, 한 마리 평균 500만/); assert.doesNotMatch(text, /22222|하늘둘|시세/);
   const m = makeApp({ farms, groups: { F002: 'F001' }, stored: cached(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })])) }), md = m.app.calfData(custBook([sale({ f: 'F001', t: '11111' }), sale({ f: 'F002', t: '22222' })], [['20400410', '정읍', '수', '7', '4', '450']]));
-  const two = m.app.calfShareText(m.app.calfCustGroups(md)[0], 'F002', md.stats);
-  assert.match(two, /하늘둘\n[^\n]*22222[^\n]*500만\n모두 1두/); assert.doesNotMatch(two, /11111|시세보다/); // 묶어도 명의별, 비교 5두 미만은 차이 없음
+  const two = m.app.calfShareText(m.app.calfCustGroups(md)[0], 'F002');
+  assert.match(two, /하늘둘\n[^\n]*22222[^\n]*500만\n모두 1두/); assert.doesNotMatch(two, /11111|시세보다/); // 묶어도 명의별, 시세 차이는 넣지 않음
   m.app.mode('cust', 'F001'); m.app.renderCalf(); assert.match(m.els.calfSummary.innerHTML, /data-calf-copy="F001"[\s\S]*data-calf-copy="F002"/);
 });
 
