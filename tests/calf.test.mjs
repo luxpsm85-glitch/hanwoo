@@ -140,11 +140,11 @@ test('시장 전체 정액: 시장을 합치고 평균·오차를 내며, 차이
 });
 
 test('시장 전체 화면: 우리 두수, 시장 고르기, 적은 두수 접기, 정액 찾기', () => {
-  const rows = [['', '*', '수', 100, 100, 50000, 0, 151000], ['', 'KPN1', '수', 30, 30, 16500, 1500, 90000], ['', '<b>9', '수', 6, 6, 3000, 60, 9000], ['', 'KPN7', '수', 30, 30, 15000, -900, 30000], ['고창부안', '*', '수', 40, 40, 20000, 0, 1000], ['고창부안', 'KPN1', '수', 7, 7, 3500, 70, 1000]];
+  const rows = [['', '*', '수', 100, 100, 50000, 0, 151000], ['', 'KPN1', '수', 30, 30, 16500, 1500, 90000], ['', '<b>9', '수', 6, 6, 3000, 60, 9000], ['', 'KPN7', '수', 31, 30, 15500, -900, 30000], ['고창부안', '*', '수', 40, 40, 20000, 0, 1000], ['고창부안', 'KPN1', '수', 7, 7, 3500, 70, 1000]];
   const { app, els } = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: { ...book(), market: mkt(rows) } } } });
   app.mode('kpn', '', 'all'); app.renderCalf();
   assert.match(els.calfFarms.innerHTML, /시장 전체[\s\S]*우리 전체[\s\S]*내 농장[\s\S]*거래농가/);
-  assert.match(els.calfList.innerHTML, /수송아지 · 100두[\s\S]*KPN1<br><small class="mut">우리 1두<[\s\S]*calf-up">▲ 50만[\s\S]*KPN7[\s\S]*calf-down">▼ 30만[\s\S]*20두 미만 정액 1종[\s\S]*&lt;b&gt;9/); assert.doesNotMatch(els.calfList.innerHTML, /<b>|>\*</);
+  assert.match(els.calfList.innerHTML, /수송아지 · 100두[\s\S]*KPN1<br><small class="mut">우리 1두<[\s\S]*calf-up">▲ 50만[\s\S]*KPN7[\s\S]*calf-down">▼ 30만[\s\S]*>30두 비교<[\s\S]*비교 20두 미만 정액 1종[\s\S]*&lt;b&gt;9/); assert.doesNotMatch(els.calfList.innerHTML, /<b>|>\*</);
   assert.match(els.calfNote.textContent, /2040-04-17 경매까지/);
   const late = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: { ...book([sale(), sale({ d: '20400501' })]), last: '20400501', market: mkt(rows) } } } }); late.app.mode('kpn', '', 'all'); late.app.renderCalf(); assert.match(late.els.calfList.innerHTML, /우리 1두/); assert.match(late.els.calfNote.textContent, /2040-04-17 경매까지/); // 성적표 기간 밖 소와 날짜는 섞지 않음
   app.market('고창부안'); app.renderCalf(); assert.match(els.calfList.innerHTML, /수송아지 · 40두[\s\S]*KPN1<\/td>[\s\S]*참고 · 7두 비교/); assert.doesNotMatch(els.calfList.innerHTML, /우리/); // 우리 소는 정읍에서 팔림
