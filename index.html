@@ -532,7 +532,7 @@
 
   /* 아래에서 올라오는 창: 손잡이를 잡고 내리면 닫힌다 */
   .btm { width:100%; max-width:560px; max-height:92vh; max-height:92dvh; margin:auto auto 0 !important; padding:0 !important; border:0 !important; border-radius:24px 24px 0 0 !important; color:var(--tx); overscroll-behavior:contain; }
-  .btm > :first-child::before, .sheet-bg .sheet::before { content:""; display:block; width:40px; height:5px; margin:10px auto 12px; border-radius:3px; background:#cbd4ce; }
+  .btm > :first-child::before, .sheet-bg .sheet::before { content:""; display:block; width:40px; height:5px; margin:0 auto 12px; border-radius:3px; background:#cbd4ce; }
   dialog.btm { opacity:1; transform:translateY(100%); transition:transform 280ms var(--ease-spring), overlay 280ms allow-discrete, display 280ms allow-discrete; }
   dialog.btm[open] { transform:none; }
   @starting-style { dialog.btm[open] { opacity:1; transform:translateY(100%); } }
@@ -541,11 +541,11 @@
   dialog.btm[open]::backdrop { opacity:1; }
   @starting-style { dialog.btm[open]::backdrop { opacity:0; } }
   dialog.btm:not([open]) { pointer-events:none; } /* 내려가는 동안 눌린 것은 무시 */
-  .btm > .sheet, #dateDialog form { padding:0 18px calc(18px + var(--safe-b)); }
-  .sheet-bg .sheet { padding:0 18px calc(18px + var(--safe-b)); border-radius:24px 24px 0 0; transform:translateY(100%); transition-duration:280ms; }
+  .btm > .sheet, #dateDialog form { padding:10px 18px calc(18px + var(--safe-b)); }
+  .sheet-bg .sheet { padding:10px 18px calc(18px + var(--safe-b)); border-radius:24px 24px 0 0; transform:translateY(100%); transition-duration:280ms; }
   .sheet .t { font-size:20px; font-weight:800; letter-spacing:-.03em; }
   .is-dragging { transition:none !important; }
-  #scheduleCalendar > .sheet { padding-top:0; }
+  #scheduleCalendar > .sheet { padding-top:10px; }
   #diagDialog { border:0; border-radius:22px; padding:20px; }
   .ask-who { margin:6px 0 10px; color:#4e5952; font-size:15px; font-weight:600; }
   .ask-sum { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
@@ -914,7 +914,7 @@
     <button type="button" data-tab="pregnant" data-title="임신"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z"/></svg>임신</button>
     <button type="button" data-tab="preg" data-title="감정대기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/><path d="M8.300 11.200l1.900 1.900 3.500-3.800"/></svg>감정대기</button>
     <button type="button" data-tab="list" data-title="수정 기록"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.500" width="14" height="17" rx="3"/><path d="M9 8.500h6M9 12h6M9 15.500h3.500"/></svg>기록</button>
-    <button type="button" data-tab="input" data-title="수정 입력" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 8.300v7.400M8.300 12h7.400"/></svg>입력</button>
+    <button type="button" data-tab="input" data-title="수정 입력" class="on" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 8.300v7.400M8.300 12h7.400"/></svg>입력</button>
     <button type="button" data-tab="schedule" data-title="일정"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/></svg>일정</button>
     <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
   </nav>
@@ -5226,7 +5226,7 @@ function saveBatch(ask) {
   });
   const dayNote = saveDayNote(d, today());
   // 글에 다 나오지 않는 것(감정이 들어갈 기록, 정액 제공, 메모, 오전/오후)도 확인한 그대로인지 보려고 함께 넘긴다
-  const askKey = JSON.stringify([inputAmpm, plan0.items.map((x) => x.sig), st.batch.map((c) => [cowTag(c), cardFarmId(c, st.farm.id), cardAct(c), c.kpn, c.semenBy, c.sireIn, c.memo, c.note])]);
+  const askKey = JSON.stringify([ins.length ? inputAmpm : '', plan0.items.map((x) => x.sig), st.batch.map((c) => [cowTag(c), cardFarmId(c, st.farm.id), cardAct(c), c.kpn, c.semenBy, c.sireIn, c.memo, c.note])]);
   if (!ask(`${fl(st.farm.name, st.farm.owner)} · ${d}${ins.length ? (inputAmpm === '01' ? ' 오전' : ' 오후') : ''}\n${sum.text}${dayNote}\n\n저장할까요?`, askKey)) return;
   // 확인하는 동안 다른 화면에서 기록이 바뀌었을 수 있어, 다시 읽어 같은지 확인하고 새로 읽은 목록 위에서 반영
   const all = records(); refreshLater(all);
@@ -6176,6 +6176,7 @@ function dragToClose(sheet, close) {
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {
     if (y0 === null) return;
+    if (e.touches.length > 1) return end(true); // 다른 손가락이 창 바깥에 닿아도 제자리로
     e.preventDefault();
     dy = Math.max(0, e.touches[0].clientY - y0);
     sheet.style.transform = `translateY(${dy}px)`;
@@ -6188,7 +6189,7 @@ function dragToClose(sheet, close) {
     void sheet.offsetWidth;
     sheet.style.transform = '';
   };
-  sheet.addEventListener('touchend', () => end(false));
+  sheet.addEventListener('touchend', (e) => end(e.touches.length > 0));
   sheet.addEventListener('touchcancel', () => end(true));
 }
 dragToClose(editDialog, closeRecordEdit);
@@ -6338,7 +6339,7 @@ function setActiveTab(t, { instantIndicator = false } = {}) {
   if (t !== curTab) statusFarmPickers[curTab]?.close();
   curTab = t;
   setHeaderMenu(false);
-  for (const b of document.querySelectorAll('.bottom nav button')) { b.classList.toggle('on', b.dataset.tab === t); b.toggleAttribute('aria-current', b.dataset.tab === t); }
+  for (const b of document.querySelectorAll('.bottom nav button')) { b.classList.toggle('on', b.dataset.tab === t); if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   updateNavIndicator(instantIndicator);
   for (const s of tabNames) $('tab-' + s).classList.toggle('hide', s !== t);
   let title = document.querySelector('.bottom nav button.on')?.dataset.title || '수정 기록';
