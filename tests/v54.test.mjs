@@ -23,9 +23,10 @@ function sliceFn(name) {
   return html.slice(a, b + 3);
 }
 
-test('버전 일치: APP_VER 와 sw.js CACHE 가 모두 insem-v54', () => {
-  assert.ok(html.includes("APP_VER = 'insem-v54'"));
-  assert.ok(sw.includes("const CACHE = 'insem-v54'"));
+test('버전 일치: APP_VER 와 sw.js CACHE 가 같은 번호', () => {
+  const appVer = html.match(/APP_VER = '(insem-v\d+)'/)?.[1];
+  const swVer = sw.match(/const CACHE = '(insem-v\d+)'/)?.[1];
+  assert.ok(appVer && swVer && appVer === swVer, `APP_VER(${appVer}) !== CACHE(${swVer})`);
 });
 
 test('상단 메뉴 분할: 농가관리·매출·설정 각각 독립 섹션과 메뉴 항목 존재', () => {
