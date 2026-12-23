@@ -58,6 +58,9 @@ test('4~5. 입력 카드: 버튼 상단 고정 + 수정·임신·공태·보류 
   const bothHold = { mid: '002', nine: '000000003', act: 'hold', memo: '수정메모', note: '보류사유' };
   assert.equal(ctx.api.cardMemoText(bothHold), '보류사유');
   assert.equal(ctx.api.cardMemoText({ ...bothHold, act: 'ins' }), '수정메모');
+  ctx.api.setCardMemo(bothHold, '');
+  assert.equal(ctx.api.cardMemoText(bothHold), '');
+  assert.equal(bothHold.memo, '수정메모');
   ctx.api.setCardMemo(bothHold, '보류수정');
   assert.equal(bothHold.note, '보류수정');
   assert.equal(bothHold.memo, '수정메모');

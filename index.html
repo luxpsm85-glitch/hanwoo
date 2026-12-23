@@ -1988,14 +1988,16 @@ function batchInb(c) {
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
 const cardAct = (c) => (Object.hasOwn(ACTS, c?.act) ? c.act : c?.act === '' ? '' : 'ins');
+const splitMemoCards = new WeakSet();
+const isSplitMemo = (c) => !!c && (splitMemoCards.has(c) || (Boolean(c.memo && c.note && c.memo !== c.note) && (splitMemoCards.add(c), true)));
 const cardMemoText = (c) => {
   const memo = String(c?.memo || ''), note = String(c?.note || '');
+  if (isSplitMemo(c)) return cardAct(c) === 'hold' ? note : memo;
   return cardAct(c) === 'hold' ? (note || memo) : (memo || note);
 };
 function setCardMemo(c, value) {
   if (!c) return;
-  const hadDistinct = Boolean(c.memo && c.note && c.memo !== c.note);
-  if (hadDistinct) {
+  if (isSplitMemo(c)) {
     if (cardAct(c) === 'hold') c.note = value;
     else c.memo = value;
   } else {
