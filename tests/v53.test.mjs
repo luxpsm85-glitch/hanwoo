@@ -50,6 +50,14 @@ test('4~5. 입력 카드: 버튼 상단 고정 + 수정·임신·공태·보류 
   assert.equal(ctx.api.cardOk(c, false), true);
   const sum = ctx.api.saveSummary([c], () => null, (x) => x.nine);
   assert.match(sum.lines[0], /보류: 낭종 의심/);
+
+  // 옛 초안 회귀: memo가 빈 문자열이고 note만 있는 보류 카드 + 두 값이 공존하는 카드
+  const legacyHold = { mid: '002', nine: '000000002', act: 'hold', memo: '', note: '낭종' };
+  assert.equal(ctx.api.cardMemoText(legacyHold), '낭종');
+  assert.equal(ctx.api.cardOk(legacyHold, false), true);
+  const bothHold = { mid: '002', nine: '000000003', act: 'hold', memo: '수정메모', note: '보류사유' };
+  assert.equal(ctx.api.cardMemoText(bothHold), '보류사유');
+  assert.equal(ctx.api.cardMemoText({ ...bothHold, act: 'ins' }), '수정메모');
 });
 
 test('6. 수정대기: 분만예정일 +285일 계산 및 분만+N일 표시', () => {
@@ -70,6 +78,7 @@ test('7. 근친도: 근친도 N.NN% 및 (미등록 1대·2대·3대) 형식', ()
     + html.slice(html.indexOf('function batchInb('), html.indexOf('// 카드 결과'));
   vm.runInNewContext(src, ctx);
   assert.equal(ctx.batchInb({ a: ['A'], kpn: 'X' }), '근친도 1.56% (미등록 2대·3대)');
+  assert.equal(ctx.inbLabel('X', ['A'], false), '근친도 1.56% (미등록 2대·3대)');
   assert.equal(ctx.batchInb({ a: ['A', 'A', 'A'], kpn: 'X' }), '근친도 2.73%');
   assert.equal(ctx.batchInb({ a: [], kpn: 'X' }), '아비 미상 (미등록 1대·2대·3대)');
 });
@@ -85,7 +94,8 @@ test('9. 감정대기: 줄 끝 본사수정 / 타사수정 판별 및 표시', (
   const farms = [
     { id: 'F1', techs: ['박상민', '다른수정사'], cows: [
       { mid: '002', nine: '000000001', ld: '2026-11-01', lt: 0 },
-      { mid: '002', nine: '000000002', ld: '2026-11-10', lt: 1 },
+      { mid: '002', nine: '000000002', ld: '2026-11-01', lt: 1 },
+      { mid: '002', nine: '000000004', ld: '2026-11-20', lt: 1 },
     ] },
   ];
   const ctx = {
@@ -96,6 +106,8 @@ test('9. 감정대기: 줄 끝 본사수정 / 타사수정 판별 및 표시', (
   vm.runInNewContext(`${sliceFn('pregTechLabel')}\nthis.fn = pregTechLabel;`, ctx);
   assert.equal(ctx.fn({ farmId: 'F1', tag: '002000000001', date: '2026-11-01' }), '본사수정');
   assert.equal(ctx.fn({ farmId: 'F1', tag: '002000000002', date: '2026-11-01' }), '타사수정');
+  assert.equal(ctx.fn({ farmId: 'F1', tag: '002000000004', date: '2026-11-01' }), '본사수정');
+  assert.equal(ctx.fn({ farmId: 'F1', tag: '002000000002', date: '2026-11-01', tech: '박상민' }), '본사수정');
   assert.equal(ctx.fn({ farmId: 'F1', tag: '002000000003', date: '2026-11-01', ext: true }), '타사수정');
   assert.ok(html.includes('· ${esc(pregTechLabel(r))}'));
 });

@@ -1313,7 +1313,7 @@ function inbLabel(kpn, a, detail = false) {
   const displayed = v?.toFixed(2);
   const number = v === null ? '' : ([3.125, 6.25].some((b) => v < b && Number(displayed) >= b) ? '<' + displayed : displayed);
   const result = reason || (`근친도 ${number}%`);
-  const missingTag = detail && missingGens.length ? `(미등록 ${missingGens.join('·')})` : '';
+  const missingTag = missingGens.length ? `(미등록 ${missingGens.join('·')})` : '';
   const main = [match, result, alert].filter(Boolean).join(' · ');
   return [main, missingTag].filter(Boolean).join(' ');
 }
@@ -1988,7 +1988,10 @@ function batchInb(c) {
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
 const cardAct = (c) => (Object.hasOwn(ACTS, c?.act) ? c.act : c?.act === '' ? '' : 'ins');
-const cardMemoText = (c) => String(c?.memo ?? c?.note ?? '');
+const cardMemoText = (c) => {
+  const memo = String(c?.memo || ''), note = String(c?.note || '');
+  return cardAct(c) === 'hold' ? (note || memo) : (memo || note);
+};
 const newCid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const visitDay = () => $('date').value || today();
 const insCards = () => st.batch.filter((c) => cardAct(c) === 'ins');
@@ -2273,7 +2276,7 @@ $('batchList').addEventListener('input', (e) => {
     const idx = +(memo.dataset.memoRow ?? memo.dataset.noteRow);
     const c = st.batch[idx];
     if (c) { c.memo = memo.value; c.note = memo.value; }
-    validate();
+    validate(); saveDraft();
     return;
   }
   const b = e.target.closest('[data-sire-row]');
@@ -2316,7 +2319,8 @@ $('batchList').addEventListener('click', (e) => {
     const cardEl = b.closest('.batch-item');
     const prevTop = cardEl ? cardEl.getBoundingClientRect().top : null;
     const prevText = cardMemoText(c);
-    c.memo = prevText; c.note = prevText;
+    if (!c.memo && prevText) c.memo = prevText;
+    if (!c.note && prevText) c.note = prevText;
     c.act = b.dataset.act;
     selectLastBatchCow();
     const nextCard = $('batchList').querySelectorAll('.batch-item')[row];
@@ -2324,7 +2328,7 @@ $('batchList').addEventListener('click', (e) => {
       const diff = nextCard.getBoundingClientRect().top - prevTop;
       if (Math.abs(diff) > 1) window.scrollBy(0, diff);
     }
-    if (c.act === 'hold' && !prevText.trim()) $('batchList').querySelector(`[data-note-row="${row}"]`)?.focus({ preventScroll: true });
+    if (c.act === 'hold' && !cardMemoText(c).trim()) $('batchList').querySelector(`[data-note-row="${row}"]`)?.focus({ preventScroll: true });
     else $('batchList').querySelector(`[data-act="${c.act}"][data-actrow="${row}"]`)?.focus({ preventScroll: true });
     return;
   }
@@ -3237,14 +3241,14 @@ function cowStatusRows(tab, day = today()) {
     const base = { tag: e.tag, farm, ext: e, lastDate: from, calvingFrom: from };
     const expected = e.svc ? expectedCalvingDay(e.svc) : null;
     if (tab === 'pregnant') {
-      if (e.result !== 'Y' || e.calved || (expected && since >= BREED_WAIT_DAY)) continue;
+      if (e.result !== 'Y' || e.calved || (expected && day >= expected)) continue;
       rows.push({ ...base, days: since, expected, overdue: expected ? day >= expected : since >= 285, confirmed: true });
     } else if (e.result === 'N') {
       const known = calvingOf(e.tag, calvings), at = known && known <= day ? known : null; // 앞 분만일을 알면 수정대기처럼 분만일 기준
       rows.push({ ...base, farm: FARMS.find((x) => x.id === e.farmId) || farm, lastRec: { preg: 'N' }, open: true, days: at ? (now - Date.parse(at)) / 864e5 : since, base: at, actual: !!at, noCalving: !at, calvingFrom: null });
     } else if (e.calved && e.calved <= day) {
       rows.push({ ...base, days: (now - Date.parse(e.calved)) / 864e5, base: e.calved, actual: true });
-    } else if (e.result === 'Y' && expected && since >= BREED_WAIT_DAY) {
+    } else if (e.result === 'Y' && expected && day >= expected) {
       rows.push({ ...base, days: (now - Date.parse(expected)) / 864e5, base: expected, actual: false });
     }
   }
@@ -3504,10 +3508,10 @@ const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.pre
 function pregTechLabel(r) {
   if (!r) return '본사수정';
   if (r.ext) return '타사수정';
-  if (r.tech && r.tech !== OWN_TECH_NAME) return '타사수정';
+  if (r.tech) return r.tech === OWN_TECH_NAME ? '본사수정' : '타사수정';
   const farm = farmById(r.farmId);
   const cow = farm?.cows?.find((c) => cowTag(c) === r.tag);
-  if (cow?.ld && cow.ld >= r.date && Array.isArray(farm.techs) && Number.isInteger(cow.lt) && cow.lt >= 0) {
+  if (cow?.ld && cow.ld === r.date && Array.isArray(farm.techs) && Number.isInteger(cow.lt) && cow.lt >= 0) {
     const tech = farm.techs[cow.lt];
     if (tech && tech !== OWN_TECH_NAME) return '타사수정';
   }
@@ -5299,7 +5303,18 @@ function saveBatch(ask) {
   if (changed) return toast(changed);
   const atIso = now.toISOString();
   const pregChanges = new Map(); // 기록 id → 감정 반영한 기록 (결과가 같으면 건드리지 않음: 감정일 보존)
-  for (const x of plan.items) if (!x.same) pregChanges.set(x.rec.id, pregUpdate(x.rec, x.want, atIso));
+  for (const x of plan.items) {
+    const card = st.batch.find((c) => cowTag(c) === x.tag && (cardAct(c) === 'preg' || cardAct(c) === 'open'));
+    const nextMemo = card ? cardMemoText(card).trim() : '';
+    const memoChanged = !!nextMemo && nextMemo !== String(x.rec.memo || '').trim();
+    if (!x.same) {
+      const updated = pregUpdate(x.rec, x.want, atIso);
+      if (memoChanged) updated.memo = nextMemo;
+      pregChanges.set(x.rec.id, updated);
+    } else if (memoChanged) {
+      pregChanges.set(x.rec.id, { ...x.rec, memo: nextMemo, synced: false });
+    }
+  }
   const haveIds = new Set(all.map((x) => x.id));
   const memoUpdates = planMemoUpdates(st.batch, all, st.farm.id, d);
   const holdRows = st.batch.filter((c) => cardAct(c) === 'hold').map((c) => ({
