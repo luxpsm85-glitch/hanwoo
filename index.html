@@ -5402,7 +5402,7 @@ function normalizeAbsence(value) {
   return { afterDays, periods };
 }
 // ---------- 송아지 판매 ----------
-// 시트 보관함 자료 {v, at, sales:[[경매일, 시장, 농장, 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]]}. 금액은 만 원.
+// 시트 보관함 자료 {v, at, last, sales:[[경매일, 시장, 농장, 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]]}. 금액은 만 원.
 let calfFarm = '', calfBusy = false, calfFail = '';
 function calfData(o) {
   if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.sales) || !Array.isArray(o.stats)) return null;
@@ -5410,7 +5410,7 @@ function calfData(o) {
   const sales = o.sales.map((r) => ({ day: day(r?.[0]), market: r?.[1], farm: r?.[2], tag: r?.[3], sex: r?.[4], month: num(r?.[5]), kpn: r?.[6], parity: r?.[7], price: num(r?.[8]) }));
   const stats = o.stats.map((r) => ({ day: day(r?.[0]), market: r?.[1], sex: r?.[2], month: num(r?.[3]), n: num(r?.[4]), mid: num(r?.[5]) }));
   if (sales.some((s) => !s.day || !s.farm || !s.price) || stats.some((s) => !s.day || !s.market || !s.n || !s.mid)) return null; // 일부만 맞는 자료로 합계를 내지 않는다
-  return { at: String(o.at || ''), sales: sales.sort((a, b) => b.day.localeCompare(a.day) || b.price - a.price), stats };
+  return { last: day(o.last), sales: sales.sort((a, b) => b.day.localeCompare(a.day) || b.price - a.price), stats };
 }
 // 같은 날·시장·성별·월령 낙찰 중앙값과 비교. 비교할 소가 자기뿐이면 비교하지 않는다.
 function calfGap(s, stats) {
@@ -5451,15 +5451,17 @@ function calfChartHtml(weeks) {
     svg += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>` + weeks.map((w, i) => (w[m] ? `<circle cx="${x(i)}" cy="${y(w[m])}" r="4" fill="${color}" stroke="#fff" stroke-width="2"/>` : '')).join('');
   }
   const cell = (v) => (v ? v.toLocaleString('ko-KR') : '없음');
-  return `<div class="card"><h2>7개월 수송아지 시세</h2><div class="mut">그 주 마지막 경매의 낙찰 중앙값, 만 원 (날짜는 월요일)</div>
+  return `<div class="card"><h2>7개월 수송아지 시세</h2><div class="mut">주별 낙찰 중앙값, 만 원 (날짜는 월요일, 한 주에 두 번이면 나중 것)</div>
     <div class="calf-key">${CALF_MARKETS.map(([m, c]) => `<span><i style="background:${c}"></i>${m}</span>`).join('')}</div>
     <svg viewBox="0 0 340 190" role="img" aria-label="7개월 수송아지 주별 시세. 숫자는 아래 표로 보기에 있습니다.">${svg}</svg>
     <div class="mut" id="calfTip">${calfTip(weeks[weeks.length - 1])}</div>
     <details><summary>표로 보기</summary><table><tr><th>주</th>${CALF_MARKETS.map(([m]) => `<th>${m}</th>`).join('')}</tr>${[...weeks].reverse().map((w) => `<tr><td>${monthDay(w.week)}</td>${CALF_MARKETS.map(([m]) => `<td>${cell(w[m])}</td>`).join('')}</tr>`).join('')}</table></details></div>`;
 }
 function calfTip(w) { return `${monthDay(w.week)} 주: ${CALF_MARKETS.map(([m]) => `${m} ${w[m] ? w[m].toLocaleString('ko-KR') + '만' : '없음'}`).join(' · ')}`; }
+// 지금 연결된 시트에서 받은 것만 쓴다 (연결을 끊거나 바꾸면 전 자료를 보이지 않게)
+function calfCache() { const c = LS.get('calfSales', null), url = LS.get('sheetUrl', ''); return c && url && c.url === url ? c : null; }
 function renderCalf() {
-  const data = calfData(LS.get('calfSales', null)?.data);
+  const data = calfData(calfCache()?.data);
   const wait = calfBusy ? '시트에서 받는 중입니다.' : calfFail;
   if (!data) {
     for (const id of ['calfFarms', 'calfSummary', 'calfChart', 'calfList']) $(id).innerHTML = '';
@@ -5488,20 +5490,19 @@ function renderCalf() {
       <div class="calf-row mut"><span>${esc(s.farm)} · ${esc(s.market)} ${monthDay(s.day)}</span>${gap}</div>
       <div class="mut">${s.kpn ? `정액 ${esc(s.kpn)}` : '정액 모름'}${s.parity ? ` · 어미 ${esc(s.parity)}산` : ''}${g ? ` · 비교 ${g.n}두` : ''}</div></div>`;
   }).join('');
-  const lastDay = data.stats.reduce((a, s) => (s.day > a ? s.day : a), '');
-  $('calfNote').textContent = `시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.${lastDay ? ` ${lastDay} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
+  $('calfNote').textContent = `시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.${data.last ? ` ${data.last} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
 }
 async function refreshCalf() {
-  const old = LS.get('calfSales', null);
+  const old = calfCache(), url = LS.get('sheetUrl', '');
   if (calfBusy || (old && Date.now() - old.got < 6 * 36e5 && Date.now() >= old.got)) return; // 6시간에 한 번
-  if (!LS.get('sheetUrl', '')) { calfFail = '시트에 연결하면 볼 수 있습니다.'; renderCalf(); return; }
+  if (!url) { calfFail = '시트에 연결하면 볼 수 있습니다.'; renderCalf(); return; }
   if (!navigator.onLine) { calfFail = '인터넷이 없어 새로 받지 못했습니다.'; renderCalf(); return; }
   calfBusy = true; calfFail = ''; renderCalf();
   try {
     const j = await sheetCall('stashGet', { name: 'calfsales' });
     const o = j.data ? JSON.parse(j.data) : null;
     if (o && !calfData(o)) throw new Error('모양');
-    if (o) LS.set('calfSales', { got: Date.now(), data: o });
+    if (o && LS.get('sheetUrl', '') === url) LS.set('calfSales', { got: Date.now(), url, data: o }); // 받는 사이 연결이 바뀌었으면 버린다
   } catch (e) { calfFail = '새 자료를 받지 못했습니다. 다음에 열 때 다시 받습니다.'; } // 전에 받은 자료는 그대로 둔다
   calfBusy = false;
   if (curTab === 'calf') renderCalf();

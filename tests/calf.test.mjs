@@ -10,14 +10,14 @@ const one = (name) => { const i = html.indexOf(`const ${name} = `); return html.
 const json = (v) => JSON.parse(JSON.stringify(v));
 // 모두 가상 자료
 const sale = (o = {}) => { const s = { d: '20400410', m: '정읍', f: '가상농장', t: '00001', x: '수', mo: 7, k: 'KPN1', p: '2', w: 500, ...o }; return [s.d, s.m, s.f, s.t, s.x, s.mo, s.k, s.p, s.w]; };
-const book = (sales = [sale()], stats = [['20400410', '정읍', '수', '7', '5', '450.5']]) => ({ v: 1, at: 'x', sales, stats });
+const book = (sales = [sale()], stats = [['20400410', '정읍', '수', '7', '5', '450.5']]) => ({ v: 1, at: 'x', last: '20400417', sales, stats });
 
 function makeApp({ reply, online = true, url = 'u', stored = {} } = {}) {
   const els = {}, calls = [], store = new Map(Object.entries(stored));
   const $ = (id) => (els[id] ??= { innerHTML: '', textContent: '', querySelector: () => null });
   const app = vm.runInNewContext([one('esc'), one('monthDay'), html.slice(from, to), '({ calfData, calfGap, calfWeeks, renderCalf, refreshCalf, pick: (f) => { calfFarm = f; } })'].join('\n'), {
     $, curTab: 'calf', navigator: { onLine: online },
-    LS: { get: (k, d) => (k === 'sheetUrl' ? url : store.get(k) ?? d), set: (k, v) => store.set(k, json(v)) },
+    LS: { get: (k, d) => (k === 'sheetUrl' ? store.get('url') ?? url : store.get(k) ?? d), set: (k, v) => store.set(k, json(v)) },
     sheetCall: async (...a) => { calls.push(json(a)); return reply(); },
   });
   return { app, els, calls, store };
@@ -48,11 +48,12 @@ test('주별 시세: 월·화 경매를 한 주로 묶고 빈 주는 비운다',
 });
 
 test('화면: 농장별 합계·평균, 특수문자는 글자로', () => {
-  const { app, els } = makeApp({ stored: { calfSales: { got: 1, data: book([sale(), sale({ f: '<b>농장', w: 401 })]) } } });
+  const { app, els } = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: book([sale(), sale({ f: '<b>농장', w: 401 })]) } } });
   app.renderCalf();
   assert.match(els.calfSummary.innerHTML, /901만[\s\S]*451만/);
   assert.doesNotMatch(els.calfList.innerHTML + els.calfFarms.innerHTML, /<b>/);
   assert.match(els.calfList.innerHTML, /▲ 시세보다 49\.5만 높음/); assert.match(els.calfList.innerHTML, /▼ 시세보다 49\.5만 낮음/);
+  assert.match(els.calfNote.textContent, /2040-04-17 경매까지/);
   app.pick('가상농장'); app.renderCalf(); assert.match(els.calfSummary.innerHTML, /500만[\s\S]*500만/);
 });
 
@@ -65,10 +66,16 @@ test('받기: 새 자료 저장, 6시간 안에는 다시 안 받음', async () 
 
 test('받기 실패·깨진 자료·빈 보관함이면 전에 받은 것을 그대로 둔다', async () => {
   for (const reply of [() => { throw new Error('끊김'); }, () => ({ data: '{"v":1,"sal' }), () => ({ data: JSON.stringify({ v: 1 }) }), () => ({ data: '' })]) {
-    const old = { got: 1, data: book() }, { app, store, els } = makeApp({ reply, stored: { calfSales: old } });
+    const old = { got: 1, url: 'u', data: book() }, { app, store, els } = makeApp({ reply, stored: { calfSales: old } });
     await app.refreshCalf();
     assert.deepEqual(json(store.get('calfSales')), old); assert.match(els.calfList.innerHTML, /00001/);
   }
+});
+
+test('다른 시트에서 받은 자료는 보이지 않고, 받는 사이 연결이 바뀌면 버린다', async () => {
+  for (const url of ['', '다른주소']) { const { app, els } = makeApp({ url, stored: { calfSales: { got: Date.now(), url: 'u', data: book() } } }); app.renderCalf(); assert.equal(els.calfList.innerHTML, ''); }
+  const m = makeApp({ reply: () => { m.store.set('url', '바뀜'); return { data: JSON.stringify(book()) }; } });
+  await m.app.refreshCalf(); assert.equal(m.store.get('calfSales'), undefined);
 });
 
 test('시트 미연결·오프라인이면 요청하지 않고 알려 준다', async () => {
