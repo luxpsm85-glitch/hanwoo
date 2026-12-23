@@ -5855,7 +5855,7 @@ function renderCalfMarket(data, mine) {
   $('calfSearch').placeholder = '정액 번호 찾기';
   if (!data.market) { $('calfSummary').innerHTML = '<p class="card mut">아직 받은 시장 전체 자료가 없습니다.</p>'; $('calfList').innerHTML = ''; return; }
   const all = calfMarketKpn(data.market.rows, calfMarket), q = $('calfSearch').value.replace(/\s/g, '').toUpperCase(), ours = new Map();
-  for (const s of mine) if (s.kpn && s.day >= data.market.from && (!calfMarket || s.market === calfMarket)) ours.set(s.sex + '|' + s.kpn, (ours.get(s.sex + '|' + s.kpn) || 0) + 1);
+  for (const s of mine) if (s.kpn && s.day >= data.market.from && s.day <= data.market.to && (!calfMarket || s.market === calfMarket)) ours.set(s.sex + '|' + s.kpn, (ours.get(s.sex + '|' + s.kpn) || 0) + 1);
   $('calfSummary').innerHTML = `<div class="seg" role="group" aria-label="우시장">${[['', '두 시장'], ['정읍', '정읍'], ['고창부안', '부안']].map(([k, label]) => `<button type="button" data-calf-market="${k}" class="${k === calfMarket ? 'on' : ''}" aria-pressed="${k === calfMarket}">${label}</button>`).join('')}</div>
     <p class="mut">${monthDay(data.market.from)}~${monthDay(data.market.to)} 낙찰 소. 시세 차이가 큰 순. 초록은 시세보다 높으면서 시장 평균보다도 뚜렷이 높은 정액, 주황은 뚜렷이 낮은 정액, 회색은 아직 우열을 말하기 어려운 정액입니다. ±는 대략의 오차 폭, ‘우리’는 내 농장과 거래농가가 판 소. 체중 자료가 없고 농가 사육 차이도 섞여 있습니다.</p>`;
   $('calfList').innerHTML = ['수', '암'].map((sex) => {
@@ -5918,7 +5918,8 @@ function renderCalf() {
   }
   $('calfModes').innerHTML = [['own', '내 농장'], ['cust', '거래농가'], ['kpn', '정액별']].map(([k, label]) => `<button type="button" data-calf-mode="${k}" class="${k === calfMode ? 'on' : ''}" aria-pressed="${k === calfMode}">${label}</button>`).join('');
   if (calfMode === 'cust') renderCalfCust(data); else if (calfMode === 'kpn') renderCalfKpn(data); else renderCalfOwn(data);
-  $('calfNote').textContent = `시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.${data.last ? ` ${data.last} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
+  const last = calfMode === 'kpn' && calfScope === 'all' ? data.market?.to : data.last;
+  $('calfNote').textContent = `시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.${last ? ` ${last} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
 }
 async function refreshCalf() {
   const old = calfCache(), url = LS.get('sheetUrl', '');
