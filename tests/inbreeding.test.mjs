@@ -50,6 +50,35 @@ test('관계표 밖 동일 조상, 아비 미상, 수동 입력, 정액 변경',
   assert.match(c.inbLabel('X',[null,'X']), /외조부 동일.*아비 미상/);
   assert.equal(c.batchInb({}), '');
 });
+test('혈통 미등록 표시: 아비를 알면 사라지고 계산은 그대로', () => {
+  const c = setup({KPN123:[2.25]});
+  const u = '||||U'.split('|');
+  assert.equal(c.batchInb({a:u,kpn:'X'}).endsWith('혈통 미등록'), true); // "(미등록 1대…)"는 붙지 않음
+  assert.equal(c.inbFor('X',u), null);
+  assert.match(c.batchInb({a:u,sireIn:'123',kpn:'X'}), /근친도 2\.25%.*\(미등록 2대·3대\)/);
+  assert.doesNotMatch(c.batchInb({a:u,sireIn:'123',kpn:'X'}), /혈통 미등록/);
+  const unreg = vm.runInContext('pedUnreg', c);
+  assert.equal(unreg(u), true);
+  for (const x of [undefined, [], ['','KPN2'], ['KPN1','','','','U']]) assert.equal(unreg(x), false);
+  assert.match(c.batchInb({a:[],kpn:'X'}), /아비 미상/);
+});
+test('혈통 미등록: 등록 확인되면 초안의 표시 제거, 기존 혈통 유지', () => {
+  const src = h.slice(h.indexOf('function refreshBatchCows('), h.indexOf('function cowHistoryIndex('));
+  const run = (old, a, moved) => {
+    const st = { batch: [{ mid:'002', nine:'1', a: old }] };
+    const ctx = { st, cowTag: (x) => x.mid + x.nine, cardFarmId: () => 'F', farmById: () => null };
+    vm.runInNewContext(src, ctx);
+    ctx.refreshBatchCows({ id:'F', cows: moved ? [] : [{ mid:'002', nine:'1', a }] });
+    return JSON.stringify(st.batch[0].a);
+  };
+  const u = ['','','','','U'];
+  assert.equal(run(u, undefined), '["","","",""]');
+  assert.equal(run(u, ['KPN1']), '["KPN1"]');
+  assert.equal(run(undefined, u), JSON.stringify(u));
+  assert.equal(run(['KPN1'], undefined), '["KPN1"]');
+  assert.equal(run(u, null, true), '["","","",""]');
+  assert.equal(run(['KPN1'], null, true), '["KPN1"]');
+});
 for (const [a,b,c,value,alert,tone] of [
   [0.01,4.02,4.42,3.125,'주의','#a24d00'],
   [0.01,8.54,7.88,6.25,'경고','var(--red)'],
