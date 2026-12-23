@@ -71,6 +71,7 @@ test('카드 혈통 세대: 정액을 고르기 전에도 3대/2대/1대/미등�
   // 혈통은 있는데 관계표에 없는 조상은 '미등록'이 아니라 '표 없음'
   assert.equal(c.batchInb({a:['A','B','C'],kpn:'X'}), '2.00% (외증조부 표 없음)');
   assert.equal(c.batchInb({a:['C','B'],kpn:'X'}), '아비 표 없음');
+  assert.equal(c.batchInb({a:['C','D'],kpn:'X'}), '아비 표 없음·외조부 표 없음');
   assert.equal(c.batchInb({a:['','X'],kpn:'X'}), '⚠ 외조부 동일');
   assert.equal(c.batchInb({a:['A','B','C']}), '');
   const card = h.slice(h.indexOf('function checkDup('), h.indexOf("$('batchList').addEventListener('focusout'"));

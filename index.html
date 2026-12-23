@@ -2014,7 +2014,7 @@ function batchInb(c) {
   if (!c.kpn) return '';
   const a = cowChain(c), noTable = inbEstimate(c.kpn, a).missing.filter((x) => x.endsWith(' 표 없음'));
   const { match, number, reason, alert } = inbParts(c.kpn, a);
-  const text = [match, number ? `${number}%` : a[0] ? reason : '', alert].filter(Boolean).join(' · ');
+  const text = [match, number ? `${number}%` : reason === '아비 표 없음' ? noTable.join('·') : a[0] ? reason : '', alert].filter(Boolean).join(' · ');
   return [text, number && noTable.length ? `(${noTable.join('·')})` : ''].filter(Boolean).join(' ');
 }
 // 카드 '근친도' 줄: 정액을 고르기 전에도 이 소의 혈통이 몇 대까지 있는지 보여 준다 (대표 지시 2026-12-24)
