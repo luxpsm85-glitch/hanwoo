@@ -58,15 +58,20 @@ test('tabNames 및 renderTab 연결 확인', () => {
   assert.ok(html.includes("if (t === 'revenue') renderRevenue();"));
 });
 
-test('스와이프 고무줄 저항(swipeRubberBand)과 전환 판정(swipeShouldCommit)', () => {
+test('스와이프 고무줄 저항·속도 정지 판정·전환 판정', () => {
   const ctx = {};
-  vm.runInNewContext(`${sliceFn('swipeRubberBand')}\n${sliceFn('swipeShouldCommit')}\nthis.api = { swipeRubberBand, swipeShouldCommit };`, ctx);
-  const { swipeRubberBand, swipeShouldCommit } = ctx.api;
+  vm.runInNewContext(`${sliceFn('swipeRubberBand')}\n${sliceFn('swipeVelocity')}\n${sliceFn('swipeShouldCommit')}\nthis.api = { swipeRubberBand, swipeVelocity, swipeShouldCommit };`, ctx);
+  const { swipeRubberBand, swipeVelocity, swipeShouldCommit } = ctx.api;
 
   assert.equal(swipeRubberBand(0, 400), 0);
   const rb1 = swipeRubberBand(100, 400), rb2 = swipeRubberBand(400, 400);
   assert.ok(rb1 > 0 && rb2 > rb1 && rb2 < 400 * 0.24, '비선형 감속 증가 및 상한 유지');
   assert.ok(swipeRubberBand(-100, 400) < 0);
+
+  // 빠르게 끌다 멈춘 뒤 100ms 지나 손 떼면 속도 0
+  assert.equal(swipeVelocity([{ x: 200, t: 100 }, { x: 140, t: 140 }], 250), 0);
+  // 직전 움직임이면 정상 속도 계산 (-60 / 40 = -1.5)
+  assert.equal(swipeVelocity([{ x: 200, t: 100 }, { x: 140, t: 140 }], 160), -1.5);
 
   // 거리 임계치 (400 * 0.28 = 112)
   assert.equal(swipeShouldCommit(-120, -0.1, 400), true);
@@ -77,4 +82,9 @@ test('스와이프 고무줄 저항(swipeRubberBand)과 전환 판정(swipeShoul
   assert.equal(swipeShouldCommit(-40, 0.6, 400), false);
   // 너무 짧은 터치는 빠른 속도여도 전환하지 않음
   assert.equal(swipeShouldCommit(-15, -0.8, 400), false);
+
+  // 멀티터치 안전 취소·표시 후 렌더·중복 playEnter 방지 구조 확인
+  assert.ok(html.includes('if (e.touches.length !== 1) { abortSwipe(); return; }'));
+  assert.ok(html.includes('if (!fromSwipe && prev !== t) playEnter($(\'tab-\' + t));'));
+  assert.ok(html.includes(':not(.swipe-peer)'));
 });
