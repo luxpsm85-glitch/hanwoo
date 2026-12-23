@@ -1789,7 +1789,7 @@ function refreshBatchCows(f) {
     const id = cardFarmId(c, f.id), source = id === f.id ? f : farmById(id);
     const updated = source?.cows.find((cow) => cowTag(cow) === cowTag(c));
     c.missing = !updated;
-    c.a = updated?.a || (c.a?.[4] === 'U' ? c.a.slice(0, 4) : c.a); // 미등록 표시는 지금 목록에 있을 때만 유지
+    c.a = updated?.a || (c.a?.[4] ? c.a.slice(0, 4) : c.a); // 미등록·기초 표시는 지금 목록에 있을 때만 유지
     if (updated) { c.last = updated.last || c.last; }
     c.ld = updated?.ld;
     c.lt = updated?.lt;
@@ -2024,10 +2024,10 @@ function batchInb(c) {
 }
 // 카드 '근친도' 줄: 정액을 고르기 전에도 이 소의 혈통이 몇 대까지 있는지 보여 준다 (대표 지시 2026-12-24)
 // 아비부터 끊기지 않고 이어진 만큼 — 아비·외조부·외증조부 3대 / 아비·외조부 2대 / 아비 1대
-// 아비가 없으면: 종개협에 없다고 확인된 소만 '미등록', 아직 모르는 소는 '미확인'(대표가 직접 검색할 소)
+// 아비가 없으면: 종개협에 없는 소 '미등록'(U), 등록은 있으나 아비가 없는 소 '기초'(B), 아직 모르는 소 '미확인'(대표가 직접 검색할 소)
 function pedGens(a) {
   const n = [0, 1, 2].findIndex((j) => !a[j]);
-  return n === 0 ? (pedUnreg(a) ? '미등록' : '미확인') : `${n < 0 ? 3 : n}대`;
+  return n === 0 ? (pedUnreg(a) ? '미등록' : a[4] === 'B' ? '기초' : '미확인') : `${n < 0 ? 3 : n}대`;
 }
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
