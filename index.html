@@ -36,7 +36,9 @@
   .nav-indicator { position:absolute; top:0; left:0; height:3px; background:var(--g); border-radius:0 0 2px 2px; pointer-events:none; opacity:0; transition:transform 220ms var(--ease-spring), width 220ms var(--ease-spring), opacity 150ms ease; will-change:transform, width; }
   .nav-indicator.is-visible { opacity:1; }
   .nav-indicator.is-instant { transition:none; }
-  main { padding:8px 12px var(--main-bottom, 140px); max-width:560px; margin:0 auto; overflow-x:clip; }
+  main { position:relative; padding:8px 12px var(--main-bottom, 140px); max-width:560px; margin:0 auto; overflow-x:clip; }
+  .swipe-active { will-change:transform; }
+  .swipe-peer { position:absolute; top:8px; left:12px; right:12px; z-index:2; pointer-events:none; will-change:transform; }
   main:has(#tab-input:not(.hide)) { --main-bottom:calc(68px + env(safe-area-inset-bottom)); }
   .dd { position:relative; }
   .ddlist { position:absolute; left:0; right:0; top:100%; margin-top:4px; background:#fff; border:1px solid var(--g); border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.15); max-height:250px; overflow-y:auto; z-index:8; }
@@ -593,9 +595,11 @@
     <button id="headerMenuButton" type="button" aria-label="메뉴" aria-expanded="false" aria-controls="headerMenu"><span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span></button>
     <div class="ddlist" id="headerMenu" inert>
       <button type="button" data-tab="unpaid">미수</button>
+      <button type="button" data-tab="revenue">매출</button>
       <button type="button" data-tab="preg-log">감정일지</button>
       <button type="button" data-tab="conception">성과지표</button>
       <button type="button" data-tab="calf">송아지 판매</button>
+      <button type="button" data-tab="farm-manage">농가관리</button>
       <button type="button" data-tab="absence">부재 기간</button>
       <button type="button" data-tab="settings">설정</button>
     </div>
@@ -792,8 +796,8 @@
   <p class="mut" id="calfNote" role="status"></p>
 </section>
 
-<!-- 설정 -->
-<section id="tab-settings" class="hide">
+<!-- 농가관리 -->
+<section id="tab-farm-manage" class="hide" aria-label="농가관리">
   <div class="card">
     <h2>농가 묶기</h2>
     <div id="farmGroupRows"></div>
@@ -814,6 +818,10 @@
     <div id="farmRosterPreview"></div>
     <button type="button" class="btn1 hide" id="farmRosterApply">적용</button>
   </div>
+</section>
+
+<!-- 매출 -->
+<section id="tab-revenue" class="hide" aria-label="매출">
   <div class="card" id="revenueCard" aria-labelledby="revenueTitle">
     <div class="revenue-head"><h2 id="revenueTitle">매출</h2><span id="revenuePeriod" class="mut"></span></div>
     <div id="revenueSummary"></div>
@@ -823,6 +831,10 @@
       <div id="revenueMonths"></div>
     </div>
   </div>
+</section>
+
+<!-- 설정 -->
+<section id="tab-settings" class="hide">
   <div class="card">
     <label for="payAccount" style="display:block;font-size:16px;font-weight:700;margin-bottom:8px">입금 계좌 문구</label>
     <input id="payAccount" placeholder="농협 000-0000-0000-00 예금주 홍길동">
@@ -1064,7 +1076,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v53'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v54'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1397,7 +1409,8 @@ async function refreshLists() {
     if (curTab === 'preg') renderPregTab();
     if (curTab === 'preg-log') renderPregLog();
     if (curTab === 'conception') renderConception();
-    if (curTab === 'settings' && !document.hidden) { renderFarmSettings(); renderRevenue(); }
+    if (curTab === 'farm-manage' && !document.hidden) renderFarmSettings();
+    if (curTab === 'revenue' && !document.hidden) renderRevenue();
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
@@ -1415,7 +1428,7 @@ const saveAll = (r, { keepDraft = false } = {}) => {
 };
 function recordsChanged({ keepDraft = false } = {}) {
   invalidateCowHistory();
-  if (curTab === 'settings' && !document.hidden) renderRevenue();
+  if (curTab === 'revenue' && !document.hidden) renderRevenue();
   if (keepDraft) return;
   if (st.farm) defaultPrice({ background: true });
   if (curTab === 'input' && !document.hidden) {
@@ -1428,7 +1441,7 @@ function recordsChanged({ keepDraft = false } = {}) {
 addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
   if ((e.key === 'absence' || e.key === null) && curTab === 'absence') renderAbsence();
-  if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'settings' && !document.hidden) renderRevenue();
+  if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'revenue' && !document.hidden) renderRevenue();
   if (e.key === 'calvings' || e.key === 'farmTier') invalidateCowHistory();
   if (e.key === 'farmGroups' || e.key === 'excludedFarms') farmSettingsChanged();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
@@ -1492,7 +1505,7 @@ function updateHeaderDate(date = today()) {
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
     if (curTab === 'preg-log') renderPregLog();
     if (curTab === 'conception') renderConception();
-    if (curTab === 'settings' && !document.hidden) renderRevenue();
+    if (curTab === 'revenue' && !document.hidden) renderRevenue();
     saveDraft();
   }, midnight - Date.now() + 50);
 }
@@ -5173,7 +5186,7 @@ $('scheduleText').addEventListener('focus', liftScheduleText);
 window.visualViewport?.addEventListener('resize', liftScheduleText);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && (initDate() || curTab === 'input' || curTab === 'preg-log' || curTab === 'conception' || isCowStatusTab(curTab))) renderTab(curTab);
-  else if (!document.hidden && curTab === 'settings') renderRevenue(); // 설정 입력칸은 그대로 두고 매출만 다시
+  else if (!document.hidden && curTab === 'revenue') renderRevenue(); // 매출 화면이 열려 있으면 다시 그림
   saveDraft();
 });
 addEventListener('pagehide', saveDraft); // 화면 잠금/앱 전환 때 마지막 자리 저장 (일부 폰은 이쪽만 옴)
@@ -5851,7 +5864,7 @@ $('respFarms').addEventListener('change', () => {
   showRespFarms();
   if (st.farm) { defaultPrice({ background: true }); checkDup(); }
   validate(); renderList(); renderUnpaid();
-  if (curTab === 'settings' && !document.hidden) renderRevenue();
+  if (curTab === 'revenue' && !document.hidden) renderRevenue();
 });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
 $('sheetTest').addEventListener('click', async () => {
@@ -6173,7 +6186,9 @@ $('bkRestore').addEventListener('click', async () => {
       showRespFarms();
       if (st.farm) { defaultPrice({ background: true }); checkDup(); }
       validate();
-      if (curTab === 'settings' && !document.hidden) { renderFarmSettings(); renderRevenue(); }
+      if (curTab === 'farm-manage' && !document.hidden) renderFarmSettings();
+      if (curTab === 'revenue' && !document.hidden) renderRevenue();
+      if (curTab === 'settings' && !document.hidden) { updateStorageInfo(); showRespFarms(); }
       if (curTab === 'absence') renderAbsence();
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
@@ -6390,7 +6405,7 @@ function playFlipTop(root, selector, keyFn, beforeMap, duration = 200, skipEl = 
 // ---------- 탭 ----------
 let curTab = 'input';
 const tabScroll = {};
-const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence', 'calf'];
+const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence', 'calf', 'farm-manage', 'revenue'];
 const navOrder = [...document.querySelectorAll('.bottom nav button')].map((b) => b.dataset.tab);
 const headerMenuButton = $('headerMenuButton'), headerMenu = $('headerMenu');
 const isHeaderMenuOpen = () => headerMenu.classList.contains('is-open');
@@ -6436,7 +6451,9 @@ function renderTab(t) {
     renderFarms(); renderFarmSelection();
     renderCows(!$('cowManual').classList.contains('hide')); checkDup();
   }
-  if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderFarmSettings(); renderRevenue(); }
+  if (t === 'farm-manage') renderFarmSettings();
+  if (t === 'revenue') renderRevenue();
+  if (t === 'settings') { updateStorageInfo(); showRespFarms(); }
   if (t === 'absence') { $('absenceError').textContent = ''; renderAbsence(); }
   if (t === 'calf') { renderCalf(); refreshCalf(); }
   if (t === 'schedule') renderSchedule();
@@ -6447,78 +6464,177 @@ function renderTab(t) {
   if (t === 'unpaid') { renderUnpaid(); depRefresh(); }
   if (isCowStatusTab(t)) renderCowStatusTab(t);
 }
-function showTab(t, { fromSwipe = false } = {}) {
+function showTab(t, { fromSwipe = false, skipRender = false } = {}) {
   const prev = curTab;
   finishScheduleDrag(false);
   if (curTab !== 'conception') tabScroll[curTab] = window.scrollY;
-  setActiveTab(t); if (prev !== t) playEnter($('tab-' + t)); renderTab(t); scrollTo(0, tabScroll[t] || 0); saveDraft();
+  setActiveTab(t); if (prev !== t) playEnter($('tab-' + t)); if (!skipRender) renderTab(t); scrollTo(0, tabScroll[t] || 0); saveDraft();
   if (!fromSwipe && prev !== t && !prefersReducedMotion()) {
     const i0 = navOrder.indexOf(prev), i1 = navOrder.indexOf(t);
     if (i0 >= 0 && i1 >= 0) {
       const dir = i1 > i0 ? 1 : -1;
-      $('tab-' + t).animate([{ transform: `translateX(${dir * 14}px)`, opacity: 0.45 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+      $('tab-' + t).animate([{ transform: `translate3d(${dir * 22}px, 0, 0)`, opacity: 0.6 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
     }
   }
 }
 document.querySelector('.bottom nav').addEventListener('click', (e) => {
   const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) showTab(t);
 });
-// 좌우로 밀어 아래 탭을 차례로 넘김: 손가락을 따라 화면이 움직이고, 놓으면 부드럽게 넘어간다 (입력칸·목록·대화상자·일정 손잡이에서 시작한 건 무시)
+// 좌우로 밀어 아래 탭을 차례로 넘김 (네이티브 ViewPager 방식: 2화면 동시 1:1 추종 + 하단 알약 실시간 보간 + 스프링 착지)
+function swipeRubberBand(dx, width) {
+  if (!dx || !width) return 0;
+  const sign = dx < 0 ? -1 : 1, abs = Math.abs(dx);
+  return sign * (1 - 1 / (1 + abs / (width * 0.45))) * (width * 0.24);
+}
+function swipeShouldCommit(dx, vx, width) {
+  if (!width) return false;
+  return Math.abs(dx) > width * 0.28 || (Math.abs(vx) > 0.35 && Math.abs(dx) > 24 && Math.sign(vx) === Math.sign(dx));
+}
 {
   const order = navOrder;
   const main = document.querySelector('main');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  let sw = null;
+  let sw = null, settling = null;
   const neighbor = (dx) => { const i = order.indexOf(curTab), j = i + (dx < 0 ? 1 : -1); return i >= 0 && j >= 0 && j < order.length ? order[j] : null; };
-  const reset = () => { main.getAnimations().forEach((a) => a.cancel()); main.style.transform = ''; main.style.opacity = ''; };
+  const navBtnOf = (tab) => document.querySelector(`.bottom nav button[data-tab="${tab}"]`);
+  const lerpIndicator = (fromTab, toTab, p) => {
+    const bar = $('navIndicator'), a = navBtnOf(fromTab), b = toTab ? navBtnOf(toTab) : null;
+    if (!bar || !a) return;
+    bar.classList.add('is-instant', 'is-visible');
+    const x0 = a.offsetLeft, w0 = a.offsetWidth;
+    if (!b) { bar.style.width = `${w0}px`; bar.style.transform = `translateX(${x0}px)`; return; }
+    const clamped = Math.max(0, Math.min(1, p));
+    bar.style.width = `${w0 + (b.offsetWidth - w0) * clamped}px`;
+    bar.style.transform = `translateX(${x0 + (b.offsetLeft - x0) * clamped}px)`;
+  };
+  const cleanupPeer = (peerEl, keepVisible = false) => {
+    if (!peerEl) return;
+    peerEl.getAnimations().forEach((a) => a.cancel());
+    peerEl.classList.remove('swipe-peer', 'swipe-active');
+    peerEl.style.transform = '';
+    peerEl.style.top = '';
+    if (!keepVisible) peerEl.classList.add('hide');
+  };
+  const cleanupCur = (curEl) => {
+    if (!curEl) return;
+    curEl.getAnimations().forEach((a) => a.cancel());
+    curEl.classList.remove('swipe-active');
+    curEl.style.transform = '';
+  };
+  const flushSettling = () => { if (settling) { const fn = settling; settling = null; fn(); } };
+  const preparePeer = (s, nextTab, dir) => {
+    if (s.nextTab === nextTab) return;
+    cleanupPeer(s.peerEl, false);
+    s.nextTab = nextTab;
+    s.dir = dir;
+    if (!nextTab) { s.peerEl = null; return; }
+    const peerEl = $('tab-' + nextTab);
+    if (!peerEl) { s.peerEl = null; return; }
+    if (!s.rendered.has(nextTab)) { renderTab(nextTab); s.rendered.add(nextTab); }
+    peerEl.classList.remove('hide');
+    peerEl.classList.add('swipe-peer');
+    peerEl.style.top = `${8 + window.scrollY - (tabScroll[nextTab] || 0)}px`;
+    peerEl.style.transform = `translate3d(${dir * s.w}px, 0, 0)`;
+    s.peerEl = peerEl;
+  };
   document.addEventListener('touchstart', (e) => {
+    flushSettling();
     sw = null;
     if (e.touches.length !== 1 || document.querySelector('dialog[open], .sheet-bg.is-open') || isHeaderMenuOpen()) return;
-    reset(); // 아직 도는 애니메이션이 있으면 끊고 바로 새 동작을 받음
+    if (!order.includes(curTab)) return;
     if (e.target.closest('input, textarea, select, dialog, .ddlist, .schedule-handle, .bottom')) return;
     for (let el = e.target; el && el !== document.body; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
     }
-    const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY, at: Date.now(), lock: '', dx: 0 };
+    const t = e.touches[0], now = performance.now();
+    const w = Math.max(280, Math.min(main.clientWidth || innerWidth, innerWidth));
+    sw = {
+      x: t.clientX, y: t.clientY, lock: '', dx: 0, w,
+      curTab, curEl: $('tab-' + curTab),
+      nextTab: null, peerEl: null, dir: 0,
+      rendered: new Set(),
+      samples: [{ x: t.clientX, t: now }],
+    };
   }, { passive: true });
   document.addEventListener('touchmove', (e) => {
     if (!sw || sw.lock === 'y' || e.touches.length !== 1) return;
     const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
     if (!sw.lock) {
-      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-      sw.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      sw.lock = Math.abs(dx) > Math.abs(dy) * 1.35 ? 'x' : 'y';
       if (sw.lock === 'y') return;
+      sw.curEl?.classList.add('swipe-active');
     }
+    if (e.cancelable) e.preventDefault();
+    const now = performance.now();
+    sw.samples.push({ x: t.clientX, t: now });
+    while (sw.samples.length > 2 && now - sw.samples[0].t > 80) sw.samples.shift();
     sw.dx = dx;
-    const k = neighbor(dx) ? 0.7 : 0.15; // 끝 탭이면 저항
-    main.style.transform = `translateX(${dx * k}px)`;
-    main.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
-  }, { passive: true });
+    const nextTab = neighbor(dx), dir = dx < 0 ? 1 : -1;
+    preparePeer(sw, nextTab, dir);
+    if (nextTab && sw.peerEl) {
+      const clamped = Math.max(-sw.w, Math.min(sw.w, dx));
+      sw.curEl.style.transform = `translate3d(${clamped}px, 0, 0)`;
+      sw.peerEl.style.transform = `translate3d(${dir * sw.w + clamped}px, 0, 0)`;
+      lerpIndicator(sw.curTab, nextTab, Math.abs(clamped) / sw.w);
+    } else {
+      const rb = swipeRubberBand(dx, sw.w);
+      sw.curEl.style.transform = `translate3d(${rb}px, 0, 0)`;
+      lerpIndicator(sw.curTab, null, 0);
+    }
+  }, { passive: false });
   const finish = (cancelled) => {
-    const s0 = sw; sw = null;
-    if (!s0 || s0.lock !== 'x') return;
-    const dx = s0.dx, next = cancelled ? null : neighbor(dx);
-    const fast = Math.abs(dx) / Math.max(1, Date.now() - s0.at) > 0.5; // px/ms
-    const from = main.style.transform || 'translateX(0px)', fromOp = main.style.opacity || '1';
-    const go = next && (Math.abs(dx) > 90 || (fast && Math.abs(dx) > 40)) && !String(window.getSelection?.() || '');
+    const s = sw; sw = null;
+    if (!s || s.lock !== 'x') return;
+    const bar = $('navIndicator');
+    if (bar) { void bar.offsetWidth; bar.classList.remove('is-instant'); }
+    const last = s.samples[s.samples.length - 1], first = s.samples[0];
+    const dt = Math.max(1, last.t - first.t);
+    const vx = (last.x - first.x) / dt;
+    const dx = s.dx, w = s.w, dir = s.dir;
+    const hasSelection = !!(window.getSelection && String(window.getSelection()));
+    const go = !cancelled && s.nextTab && s.peerEl && !hasSelection && swipeShouldCommit(dx, vx, w);
+    const curFrom = s.curEl?.style.transform || 'translate3d(0px, 0, 0)';
+    const peerFrom = s.peerEl?.style.transform || `translate3d(${dir * w}px, 0, 0)`;
+    const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
     if (!go) {
-      main.style.transform = ''; main.style.opacity = '';
-      if (!still.matches) main.animate([{ transform: from, opacity: fromOp }, { transform: 'translateX(0)', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      const done = () => { cleanupCur(s.curEl); cleanupPeer(s.peerEl, false); updateNavIndicator(false); };
+      if (still.matches) { done(); return; }
+      updateNavIndicator(false);
+      const a1 = s.curEl?.animate([{ transform: curFrom }, { transform: 'translate3d(0, 0, 0)' }], { duration: 220, easing: ease });
+      const a2 = s.peerEl?.animate([{ transform: peerFrom }, { transform: `translate3d(${dir * w}px, 0, 0)` }], { duration: 220, easing: ease });
+      let finished = false;
+      const fin = () => { if (finished) return; finished = true; settling = null; a1?.cancel(); a2?.cancel(); done(); };
+      settling = fin;
+      if (a1) a1.onfinish = fin; else fin();
+      setTimeout(fin, 280);
       return;
     }
-    const dir = dx < 0 ? 1 : -1, w = Math.min(innerWidth, 480) * 0.45;
-    const enter = () => {
-      showTab(next, { fromSwipe: true });
-      main.style.transform = ''; main.style.opacity = '';
-      if (!still.matches) main.animate([{ transform: `translateX(${dir * w * 0.7}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    try { navigator.vibrate?.(8); } catch {}
+    const remain = Math.max(0, w - Math.abs(dx));
+    const speed = Math.max(0.6, Math.abs(vx));
+    const dur = Math.max(165, Math.min(250, Math.round(remain / speed * 0.85)));
+    const commit = () => {
+      cleanupCur(s.curEl);
+      cleanupPeer(s.peerEl, true);
+      showTab(s.nextTab, { fromSwipe: true, skipRender: s.rendered.has(s.nextTab) });
     };
-    if (still.matches) return enter();
-    const out = main.animate([{ transform: from, opacity: fromOp }, { transform: `translateX(${-dir * w}px)`, opacity: 0 }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
-    let done = false; const next2 = () => { if (done) return; done = true; out.cancel(); enter(); };
-    out.onfinish = next2; setTimeout(next2, 220); // 화면이 가려져 애니메이션이 안 돌아도 넘어가게
+    if (still.matches) { commit(); return; }
+    const targetBtn = navBtnOf(s.nextTab);
+    if (bar && targetBtn) {
+      bar.style.width = `${targetBtn.offsetWidth}px`;
+      bar.style.transform = `translateX(${targetBtn.offsetLeft}px)`;
+    }
+    const a1 = s.curEl.animate([{ transform: curFrom }, { transform: `translate3d(${-dir * w}px, 0, 0)` }], { duration: dur, easing: ease, fill: 'forwards' });
+    const a2 = s.peerEl.animate([{ transform: peerFrom }, { transform: 'translate3d(0, 0, 0)' }], { duration: dur, easing: ease, fill: 'forwards' });
+    let finished = false;
+    const fin = () => { if (finished) return; finished = true; settling = null; a1.cancel(); a2.cancel(); commit(); };
+    settling = fin;
+    a2.onfinish = fin;
+    setTimeout(fin, dur + 80);
   };
   document.addEventListener('touchend', () => finish(false), { passive: true });
-  document.addEventListener('touchcancel', () => { finish(true); reset(); }, { passive: true });
+  document.addEventListener('touchcancel', () => finish(true), { passive: true });
 }
 headerMenuButton.addEventListener('click', () => setHeaderMenu(!isHeaderMenuOpen()));
 headerMenu.addEventListener('click', (e) => {
