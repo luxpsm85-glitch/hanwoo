@@ -6465,12 +6465,12 @@ function renderTab(t) {
   if (isCowStatusTab(t)) renderCowStatusTab(t);
 }
 let abortSwipe = () => {};
-function showTab(t, { fromSwipe = false, skipRender = false } = {}) {
+function showTab(t, { fromSwipe = false, skipRender = false, scrollY = null } = {}) {
   if (!fromSwipe) abortSwipe();
   const prev = curTab;
   finishScheduleDrag(false);
   if (curTab !== 'conception') tabScroll[curTab] = window.scrollY;
-  setActiveTab(t); if (!fromSwipe && prev !== t) playEnter($('tab-' + t)); if (!skipRender) renderTab(t); scrollTo(0, tabScroll[t] || 0); saveDraft();
+  setActiveTab(t); if (!fromSwipe && prev !== t) playEnter($('tab-' + t)); if (!skipRender) renderTab(t); scrollTo(0, scrollY ?? tabScroll[t] ?? 0); saveDraft();
   if (!fromSwipe && prev !== t && !prefersReducedMotion()) {
     const i0 = navOrder.indexOf(prev), i1 = navOrder.indexOf(t);
     if (i0 >= 0 && i1 >= 0) {
@@ -6551,8 +6551,12 @@ function swipeShouldCommit(dx, vx, width) {
     peerEl.classList.remove('hide');
     peerEl.classList.add('swipe-peer');
     if (!s.rendered.has(nextTab)) { renderTab(nextTab); s.rendered.add(nextTab); }
-    const maxScroll = Math.max(0, peerEl.scrollHeight + 120 - innerHeight);
+    const headerH = document.querySelector('header')?.getBoundingClientRect().height || 0;
+    const cs = getComputedStyle(main);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const maxScroll = Math.max(0, headerH + peerEl.scrollHeight + padY - innerHeight);
     const peerScroll = Math.min(tabScroll[nextTab] || 0, maxScroll);
+    s.peerScroll = peerScroll;
     peerEl.style.top = `${8 + window.scrollY - peerScroll}px`;
     peerEl.style.transform = `translate3d(${dir * s.w}px, 0, 0)`;
     s.peerEl = peerEl;
@@ -6636,7 +6640,7 @@ function swipeShouldCommit(dx, vx, width) {
     const commit = () => {
       cleanupCur(s.curEl);
       cleanupPeer(s.peerEl, true);
-      showTab(s.nextTab, { fromSwipe: true, skipRender: s.rendered.has(s.nextTab) });
+      showTab(s.nextTab, { fromSwipe: true, skipRender: s.rendered.has(s.nextTab), scrollY: s.peerScroll ?? 0 });
     };
     if (still.matches) { commit(); return; }
     const targetBtn = navBtnOf(s.nextTab);
