@@ -1083,7 +1083,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v55'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v56'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -3299,6 +3299,19 @@ function cowStatusTagHtml(tag) {
   const [mid, first, four, end] = fmtTag(tag.slice(0, 3), tag.slice(3)).split(' ');
   return `${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}`;
 }
+function cowStatusTechLabel(row) {
+  if (!row) return '';
+  if (row.ext) return '타사수정';
+  const rec = row.lastRec;
+  if (rec?.tech) return rec.tech === OWN_TECH_NAME ? '본사수정' : '타사수정';
+  const farm = farmById(row.sourceId ?? row.farm?.id) || row.farm;
+  const cow = farm?.cows?.find((c) => cowTag(c) === row.tag);
+  if (cow?.ld && cow.ld === row.lastDate && Array.isArray(farm?.techs) && Number.isInteger(cow.lt) && cow.lt >= 0) {
+    const tech = farm.techs[cow.lt];
+    if (tech) return tech === OWN_TECH_NAME ? '본사수정' : '타사수정';
+  }
+  return rec ? '본사수정' : '';
+}
 function cowStatusGroupHtml(rows, pregnant) {
   const groups = cowStatusGroups(rows);
   for (const group of groups) group.rows.sort((a, b) => b.days - a.days);
@@ -3308,13 +3321,14 @@ function cowStatusGroupHtml(rows, pregnant) {
     ${rows.map((row) => {
       if (row.ext) return extStatusRowHtml(row, pregnant);
       const kpn = kpnName(row.lastRec?.kpn);
+      const tech = cowStatusTechLabel(row);
       const badge = row.confirmed ? '<span class="badge">임신 확인</span>' : '<span class="badge wait">추정임신</span>';
       const calving = pregnant ? `분만예정 ${monthDay(row.expected)}`
         : row.open ? `공태 판정 · ${row.noCalving ? '분만일 모름 (수정 후 일수)' : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`}`
         : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`;
       return `<div class="cow-status-row">
         <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(row.sourceId, row.sourceName)} ${pregnant ? `${badge} <span class="badge">${esc(row.round)}회차</span>` : row.open ? '<span class="badge due">공태</span>' : ''}</div>
-          <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div>
+          <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${tech ? ' ' + esc(tech) : ''}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div>
           ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
         <strong class="cow-status-days">${pregnant ? `<small>수정일</small>+${esc(Math.round(row.days))}` : row.noCalving ? `<small>수정 후</small>+${esc(Math.round(row.days))}일` : `분만+${esc(Math.round(row.days))}일`}</strong>
         ${pregnant || row.base ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
@@ -3325,8 +3339,8 @@ function cowStatusGroupHtml(rows, pregnant) {
 function extStatusRowHtml(row, pregnant) {
   const e = row.ext, checked = localDay(e.at);
   const meta = pregnant
-    ? (e.svc ? `수정 ${e.svc} · 분만예정 ${monthDay(row.expected)} · 감정 ${checked}` : `감정 ${checked} · 분만예정 모름`)
-    : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc}` : ''}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} · ${row.actual ? '분만' : '예상분만'} ${monthDay(row.base)}`;
+    ? (e.svc ? `수정 ${e.svc} 타사수정 · 분만예정 ${monthDay(row.expected)} · 감정 ${checked}` : `감정 ${checked} · 타사수정 · 분만예정 모름`)
+    : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc} 타사수정` : ' · 타사수정'}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} 타사수정 · ${row.actual ? '분만' : '예상분만'} ${monthDay(row.base)}`;
   const label = pregnant ? (e.svc ? '수정일' : '감정일') : row.actual || row.base ? '분만' : '감정 후', calvingBtn = pregnant || row.actual || !!row.base;
   return `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(e.farmId, e.farm)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
