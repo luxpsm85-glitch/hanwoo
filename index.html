@@ -1083,7 +1083,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v58'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v59'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1327,12 +1327,16 @@ function inbFor(kpn, a = cowChain()) {
   const r = inbEstimate(kpn, a);
   return r.v === null ? null : r;
 }
-function inbLabel(kpn, a, detail = false) {
+function inbParts(kpn, a) {
   const { v, reason, same, missingGens } = inbEstimate(kpn, a);
   const alert = v >= 6.25 ? '경고' : v >= 3.125 ? '주의' : '';
   const match = same.length ? '⚠ ' + same.join('/') + ' 동일' : '';
   const displayed = v?.toFixed(2);
   const number = v === null ? '' : ([3.125, 6.25].some((b) => v < b && Number(displayed) >= b) ? '<' + displayed : displayed);
+  return { match, number, reason, alert, missingGens };
+}
+function inbLabel(kpn, a, detail = false) {
+  const { match, number, reason, alert, missingGens } = inbParts(kpn, a);
   const result = reason || (`근친도 ${number}%`);
   const missingTag = missingGens.length && !pedUnreg(a) ? `(미등록 ${missingGens.join('·')})` : '';
   const main = [match, result, alert].filter(Boolean).join(' · ');
@@ -2005,8 +2009,19 @@ function selectLastBatchCow() {
   if (!restoring) defaultPrice();
   checkDup(); validate();
 }
+// 배지 오른쪽 글: 정액을 고른 뒤의 결과. 혈통이 없어 못 구한 것은 배지가 말해 주므로 다시 쓰지 않는다.
 function batchInb(c) {
-  return c.kpn ? inbLabel(c.kpn, cowChain(c), true) : '';
+  if (!c.kpn) return '';
+  const a = cowChain(c), noTable = inbEstimate(c.kpn, a).missing.filter((x) => x.endsWith(' 표 없음'));
+  const { match, number, reason, alert } = inbParts(c.kpn, a);
+  const text = [match, number ? `${number}%` : a[0] ? reason : '', alert].filter(Boolean).join(' · ');
+  return [text, number && noTable.length ? `(${noTable.join('·')})` : ''].filter(Boolean).join(' ');
+}
+// 카드 '근친도' 줄: 정액을 고르기 전에도 이 소의 혈통이 몇 대까지 있는지 보여 준다 (대표 지시 2026-12-24)
+// 아비부터 끊기지 않고 이어진 만큼 — 아비·외조부·외증조부 3대 / 아비·외조부 2대 / 아비 1대 / 아비 없음 미등록
+function pedGens(a) {
+  const n = [0, 1, 2].findIndex((j) => !a[j]);
+  return n === 0 ? '미등록' : `${n < 0 ? 3 : n}대`;
 }
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
@@ -2293,7 +2308,7 @@ function checkDup() {
           </div>`}
         </div>
       </div>
-      ${isIns && c.kpn ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}">${esc(batchInb(c))}</div>` : ''}
+      ${isIns ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}">근친도 <span class="badge${cowChain(c)[0] ? '' : ' wait'}" data-ped>${pedGens(cowChain(c))}</span> <span data-inb>${esc(batchInb(c))}</span></div>` : ''}
       ${lastInsem ? `<div class="cow-history cow-last-insem">${lastInsem}</div>` : ''}
       ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
@@ -2320,7 +2335,11 @@ $('batchList').addEventListener('input', (e) => {
   const c = st.batch[+b.dataset.sireRow];
   c.sireIn = b.value;
   const line = b.closest('.batch-item').querySelector('.batch-inb');
-  if (line) { line.textContent = batchInb(c); line.style.color = inbTone(c.kpn, cowChain(c)); }
+  if (line) {
+    const a = cowChain(c), ped = line.querySelector('[data-ped]');
+    line.querySelector('[data-inb]').textContent = batchInb(c); line.style.color = inbTone(c.kpn, a);
+    ped.textContent = pedGens(a); ped.classList.toggle('wait', !a[0]);
+  }
   const unreg = b.closest('.batch-item').querySelector('[data-unreg]');
   if (unreg) unreg.hidden = !pedUnreg(cowChain(c));
   saveDraft();

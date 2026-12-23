@@ -25,7 +25,7 @@ test('누락과 실제 0 구별, 중간 세대 누락 시 위치 보존', () => 
   const c = setup({A:[0], B:[4]});
   assert.equal(c.inbFor('X',['A']).v, 0);
   assert.equal(c.inbFor('X',['A',null,'B']).v, 1);
-  assert.match(c.batchInb({a:['A',null,'B'], kpn:'X'}), /근친도 1\.00%.*\(미등록 2대\)/);
+  assert.equal(c.batchInb({a:['A',null,'B'], kpn:'X'}), '1.00%');
   assert.match(c.inbLabel('X',['A','C'],true), /\(미등록 2대·3대\)/);
 });
 test('원값 유지, 기준 직전·일치·직후 및 표시 반올림', () => {
@@ -40,9 +40,9 @@ test('원값 유지, 기준 직전·일치·직후 및 표시 반올림', () => 
 test('관계표 밖 동일 조상, 아비 미상, 수동 입력, 정액 변경', () => {
   const c = setup({KPN123:[2.25,7]});
   const card = {sireIn:'123',kpn:'X'};
-  assert.match(c.batchInb(card), /근친도 2\.25%.*\(미등록 2대·3대\)/);
+  assert.equal(c.batchInb(card), '2.25%');
   card.kpn='Y';
-  assert.match(c.batchInb(card), /근친도 7\.00%.*경고/);
+  assert.match(c.batchInb(card), /7\.00%.*경고/);
   card.kpn='KPN123';
   assert.match(c.batchInb(card), /아비 동일.*정액 표 없음/);
   assert.equal(c.inbFor('KPN123',['KPN123']),null);
@@ -53,14 +53,29 @@ test('관계표 밖 동일 조상, 아비 미상, 수동 입력, 정액 변경',
 test('혈통 미등록 표시: 아비를 알면 사라지고 계산은 그대로', () => {
   const c = setup({KPN123:[2.25]});
   const u = '||||U'.split('|');
-  assert.equal(c.batchInb({a:u,kpn:'X'}).endsWith('혈통 미등록'), true); // "(미등록 1대…)"는 붙지 않음
+  assert.equal(c.batchInb({a:u,kpn:'X'}), ''); // 배지 '미등록'이 대신 말한다
+  assert.match(c.inbLabel('X',u), /혈통 미등록$/);
   assert.equal(c.inbFor('X',u), null);
-  assert.match(c.batchInb({a:u,sireIn:'123',kpn:'X'}), /근친도 2\.25%.*\(미등록 2대·3대\)/);
-  assert.doesNotMatch(c.batchInb({a:u,sireIn:'123',kpn:'X'}), /혈통 미등록/);
+  assert.equal(c.batchInb({a:u,sireIn:'123',kpn:'X'}), '2.25%');
   const unreg = vm.runInContext('pedUnreg', c);
   assert.equal(unreg(u), true);
   for (const x of [undefined, [], ['','KPN2'], ['KPN1','','','','U']]) assert.equal(unreg(x), false);
-  assert.match(c.batchInb({a:[],kpn:'X'}), /아비 미상/);
+  assert.match(c.inbLabel('X',[]), /아비 미상/);
+});
+test('카드 혈통 세대: 정액을 고르기 전에도 3대/2대/1대/미등록', () => {
+  const c = setup({A:[1], B:[2]});
+  for (const [a, want] of [[['A','B','C'],'3대'], [['A','B','C','D'],'3대'], [['A','B'],'2대'], [['A','B','','D'],'2대'],
+    [['A'],'1대'], [['A','','C'],'1대'], [[],'미등록'], [['','B','C'],'미등록'], ['||||U'.split('|'),'미등록']]) assert.equal(c.pedGens(a), want, a.join('|'));
+  assert.equal(c.pedGens(c.cowChain({a:'||||U'.split('|'), sireIn:'123'})), '1대'); // 아비를 손으로 적으면 바로 1대
+  assert.equal(c.pedGens(c.cowChain({})), '미등록');
+  // 혈통은 있는데 관계표에 없는 조상은 '미등록'이 아니라 '표 없음'
+  assert.equal(c.batchInb({a:['A','B','C'],kpn:'X'}), '2.00% (외증조부 표 없음)');
+  assert.equal(c.batchInb({a:['C','B'],kpn:'X'}), '아비 표 없음');
+  assert.equal(c.batchInb({a:['','X'],kpn:'X'}), '⚠ 외조부 동일');
+  assert.equal(c.batchInb({a:['A','B','C']}), '');
+  const card = h.slice(h.indexOf('function checkDup('), h.indexOf("$('batchList').addEventListener('focusout'"));
+  assert.match(card, /\$\{isIns \? `<div class="batch-inb"/); // 정액 선택(c.kpn)을 조건으로 걸지 않는다
+  assert.ok(card.indexOf('batch-inb') < card.indexOf('cow-last-insem')); // '최근 수정' 줄 바로 위
 });
 test('혈통 미등록: 등록 확인되면 초안의 표시 제거, 기존 혈통 유지', () => {
   const src = h.slice(h.indexOf('function refreshBatchCows('), h.indexOf('function cowHistoryIndex('));
