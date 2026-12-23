@@ -78,7 +78,7 @@ function setup(data = {}, farms = [
     respNames: () => LS.get('respFarms', []), farmTierMap: () => LS.get('farmTier', {}),
     kpnName: (s) => s, won: String, normalizeAbsence: () => null,
     initDate: () => false, batchFeeLimit: () => false, saveDraft: () => true, cardPriceLabel: () => '',
-    toast: (s) => messages.push(s), confirm: () => true, inbFor: () => null, cowChain: () => [],
+    toast: (s) => messages.push(s), confirm: () => true, askInSheet: (run) => run((t) => ctx.confirm(t)), inbFor: () => null, cowChain: () => [],
     saveRecords: (rs) => LS.set('records', rs), saveMyFarm: noop,
     invalidateCowHistory: () => { ctx.farmCowInseminationsCache = undefined; },
     selectFarm: (f) => { ctx.st.farm = f; },
