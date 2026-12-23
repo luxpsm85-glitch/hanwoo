@@ -18,7 +18,7 @@ function makeApp({ reply, online = true, url = 'u', stored = {} } = {}) {
   const app = vm.runInNewContext([one('esc'), one('monthDay'), html.slice(from, to), '({ calfData, calfGap, calfWeeks, renderCalf, refreshCalf, pick: (f) => { calfFarm = f; } })'].join('\n'), {
     $, curTab: 'calf', navigator: { onLine: online },
     LS: { get: (k, d) => (k === 'sheetUrl' ? store.get('url') ?? url : store.get(k) ?? d), set: (k, v) => store.set(k, json(v)) },
-    sheetCall: async (...a) => { calls.push(json(a)); return reply(); },
+    sheetCall: async (...a) => { calls.push(json(a)); return reply(...a); },
   });
   return { app, els, calls, store };
 }
@@ -76,6 +76,13 @@ test('다른 시트에서 받은 자료는 보이지 않고, 받는 사이 연�
   for (const url of ['', '다른주소']) { const { app, els } = makeApp({ url, stored: { calfSales: { got: Date.now(), url: 'u', data: book() } } }); app.renderCalf(); assert.equal(els.calfList.innerHTML, ''); }
   const m = makeApp({ reply: () => { m.store.set('url', '바뀜'); return { data: JSON.stringify(book()) }; } });
   await m.app.refreshCalf(); assert.equal(m.store.get('calfSales'), undefined);
+});
+
+test('본자리가 비었거나 깨졌으면 예비 자리를 읽는다', async () => {
+  for (const main of ['', '{"v":1,']) {
+    const { app, store } = makeApp({ reply: (a, { name }) => ({ data: name === 'calfsales' ? main : JSON.stringify(book()) }) });
+    await app.refreshCalf(); assert.equal(store.get('calfSales').data.sales.length, 1);
+  }
 });
 
 test('시트 미연결·오프라인이면 요청하지 않고 알려 준다', async () => {

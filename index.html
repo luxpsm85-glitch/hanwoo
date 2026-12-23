@@ -5499,9 +5499,15 @@ async function refreshCalf() {
   if (!navigator.onLine) { calfFail = '인터넷이 없어 새로 받지 못했습니다.'; renderCalf(); return; }
   calfBusy = true; calfFail = ''; renderCalf();
   try {
-    const j = await sheetCall('stashGet', { name: 'calfsales' });
-    const o = j.data ? JSON.parse(j.data) : null;
-    if (o && !calfData(o)) throw new Error('모양');
+    let o = null, bad = false;
+    for (const name of ['calfsales', 'calfsales2']) { // PC가 올리다 실패해 비었거나 깨졌으면 예비 자리를 읽는다
+      const text = (await sheetCall('stashGet', { name })).data;
+      if (!text) continue;
+      try { o = JSON.parse(text); } catch (e) { o = null; }
+      if (calfData(o)) break;
+      o = null; bad = true;
+    }
+    if (!o && bad) throw new Error('모양');
     if (o && LS.get('sheetUrl', '') === url) LS.set('calfSales', { got: Date.now(), url, data: o }); // 받는 사이 연결이 바뀌었으면 버린다
   } catch (e) { calfFail = '새 자료를 받지 못했습니다. 다음에 열 때 다시 받습니다.'; } // 전에 받은 자료는 그대로 둔다
   calfBusy = false;
