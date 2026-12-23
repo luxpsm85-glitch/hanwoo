@@ -1083,7 +1083,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v56'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v57'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -5702,8 +5702,9 @@ function normalizeAbsence(value) {
   return { afterDays, periods };
 }
 // ---------- 송아지 판매 ----------
-// 시트 보관함 자료 {v, at, last, sales·cust:[[경매일, 시장, 농장(cust는 농가 번호), 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]]}. 금액은 만 원.
-let calfMode = 'own', calfCustId = '', calfScope = '', calfFarm = '', calfBusy = false, calfFail = '';
+// 시트 보관함 자료 {v, at, last, sales·cust:[[경매일, 시장, 농장(cust는 농가 번호), 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]],
+// market:{from, to, rows:[[시장, 정액('*'는 시장 전체), 성별, 두수, 비교두수, 낙찰가 합, 시세 차이 합, 차이 제곱합]]}}. 금액은 만 원.
+let calfMode = 'own', calfCustId = '', calfScope = 'all', calfMarket = '', calfFarm = '', calfBusy = false, calfFail = '';
 function calfData(o) {
   if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.sales) || !Array.isArray(o.stats)) return null;
   const day = (d) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : ''), num = (v) => (Number(v) > 0 && Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -5711,7 +5712,14 @@ function calfData(o) {
   const stats = o.stats.map((r) => ({ day: day(r?.[0]), market: r?.[1], sex: r?.[2], month: num(r?.[3]), n: num(r?.[4]), mid: num(r?.[5]) }));
   const sales = rows(o.sales), cust = rows(Array.isArray(o.cust) ? o.cust : []), order = (a, b) => b.day.localeCompare(a.day) || b.price - a.price;
   if ([...sales, ...cust].some((s) => !s.day || !s.farm || !s.price) || stats.some((s) => !s.day || !s.market || !s.n || !s.mid)) return null; // 일부만 맞는 자료로 합계를 내지 않는다
-  return { last: day(o.last), sales: sales.sort(order), cust: cust.sort(order), stats };
+  return { last: day(o.last), sales: sales.sort(order), cust: cust.sort(order), stats, market: calfMarketData(o.market, day) };
+}
+// 시장 전체 정액 합계. 하나라도 이상하면 성적표만 쓰지 않는다.
+function calfMarketData(m, day) {
+  if (!m || !Array.isArray(m.rows) || !m.rows.length || !day(m.from) || !day(m.to)) return null;
+  const rows = m.rows.map((r) => ({ market: r?.[0], kpn: r?.[1], sex: r?.[2], n: r?.[3], gapN: r?.[4], sum: r?.[5], gapSum: r?.[6], gapSq: r?.[7] }));
+  if (rows.some((r) => !r.market || !r.kpn || ![r.n, r.gapN, r.sum, r.gapSum, r.gapSq].every(Number.isFinite) || !(r.n > 0))) return null;
+  return { from: day(m.from), to: day(m.to), rows };
 }
 // 같은 날·시장·성별·월령 낙찰 중앙값과 비교. 비교할 소가 자기뿐이면 비교하지 않는다.
 function calfGap(s, stats) {
@@ -5828,10 +5836,50 @@ function calfKpnTable(rows) {
   const gap = (x) => (x.gap === null ? '비교 없음' : x.gap === 0 ? '같음' : `<span class="${x.gap > 0 ? 'calf-up' : 'calf-down'}">${x.gap > 0 ? '▲' : '▼'} ${Math.abs(x.gap).toLocaleString('ko-KR')}만</span>`);
   return `<table class="calf-kpn"><tr><th>정액</th><th>두수</th><th>평균 낙찰가</th><th>시세 차이</th></tr>${rows.map((x) => `<tr><td>${esc(x.kpn)}</td><td>${x.n}</td><td>${calfWon(x.avg)}</td><td>${gap(x)}${x.gap !== null && x.gapN < x.n ? `<br><small class="mut">${x.gapN}두 비교</small>` : ''}</td></tr>`).join('')}</table>`;
 }
+const CALF_RANK = 20; // 시장 전체에서 순위로 보일 최소 두수
+// 시장 전체 정액별 평균 시세 차이. err = 평균의 대략 오차(95%), clear = 전체 평균과의 차이가 오차보다 큼
+function calfMarketKpn(rows, market) {
+  const map = new Map();
+  for (const r of rows) {
+    if (market && r.market !== market) continue;
+    const key = r.sex + '|' + r.kpn, g = map.get(key) || { sex: r.sex, kpn: r.kpn, n: 0, gapN: 0, sum: 0, gapSum: 0, gapSq: 0 };
+    for (const k of ['n', 'gapN', 'sum', 'gapSum', 'gapSq']) g[k] += r[k];
+    map.set(key, g);
+  }
+  const mean = (g) => (g?.gapN ? g.gapSum / g.gapN : null);
+  return [...map.values()].map((g) => {
+    const m = mean(g), base = mean(map.get(g.sex + '|*')), err = g.gapN > 1 ? 1.96 * Math.sqrt(Math.max(0, g.gapSq - g.gapSum ** 2 / g.gapN) / (g.gapN - 1) / g.gapN) : null;
+    return { sex: g.sex, kpn: g.kpn, n: g.n, avg: Math.round(g.sum / g.n), gapN: g.gapN, gap: m === null ? null : Math.round(m), err: err === null ? null : Math.round(err), clear: err !== null && base !== null && Math.abs(m - base) > err && Math.sign(m) === Math.sign(m - base) };
+  }).sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity) || b.n - a.n || a.kpn.localeCompare(b.kpn));
+}
+function calfMarketTable(rows, ours) {
+  const gap = (x) => (x.gap === null ? '비교 없음' : `<span class="${!x.clear ? 'mut' : x.gap > 0 ? 'calf-up' : 'calf-down'}">${x.gap === 0 ? '같음' : `${x.gap > 0 ? '▲' : '▼'} ${Math.abs(x.gap).toLocaleString('ko-KR')}만`}</span>${x.err === null ? '' : `<br><small class="mut">±${x.err}만</small>`}`);
+  return `<table class="calf-kpn"><tr><th>정액</th><th>두수</th><th>평균 낙찰가</th><th>시세 차이</th></tr>${rows.map((x) => { const o = ours.get(x.sex + '|' + x.kpn); return `<tr><td>${esc(x.kpn)}${o ? `<br><small class="mut">우리 ${o}두</small>` : ''}</td><td>${x.n}</td><td>${calfWon(x.avg)}</td><td>${gap(x)}</td></tr>`; }).join('')}</table>`;
+}
+function renderCalfMarket(data, mine) {
+  $('calfChart').innerHTML = '';
+  $('calfSearch').classList.toggle('hide', !data.market);
+  $('calfSearch').placeholder = '정액 번호 찾기';
+  if (!data.market) { $('calfSummary').innerHTML = '<p class="card mut">아직 받은 시장 전체 자료가 없습니다.</p>'; $('calfList').innerHTML = ''; return; }
+  const all = calfMarketKpn(data.market.rows, calfMarket), q = $('calfSearch').value.replace(/\s/g, '').toUpperCase(), ours = new Map();
+  for (const s of mine) if (s.kpn) ours.set(s.sex + '|' + s.kpn, (ours.get(s.sex + '|' + s.kpn) || 0) + 1);
+  $('calfSummary').innerHTML = `<div class="seg" role="group" aria-label="우시장">${[['', '두 시장'], ['정읍', '정읍'], ['고창부안', '부안']].map(([k, label]) => `<button type="button" data-calf-market="${k}" class="${k === calfMarket ? 'on' : ''}" aria-pressed="${k === calfMarket}">${label}</button>`).join('')}</div>
+    <p class="mut">${monthDay(data.market.from)}~${monthDay(data.market.to)} 낙찰 소. 시세 차이가 큰 순. 색이 있는 값은 시장 평균과 차이가 뚜렷한 정액, 회색은 아직 우열을 말하기 어려운 정액입니다. ±는 대략의 오차 폭. 체중 자료가 없고 농가 사육 차이도 섞여 있습니다.</p>`;
+  $('calfList').innerHTML = ['수', '암'].map((sex) => {
+    const base = all.find((x) => x.sex === sex && x.kpn === '*'), rows = all.filter((x) => x.sex === sex && x.kpn !== '*');
+    if (!base) return '';
+    const head = `<h2>${sex}송아지 · ${base.n.toLocaleString('ko-KR')}두</h2><p class="mut">시장 평균: 낙찰가 ${calfWon(base.avg)}${base.gap === null ? '' : `, 시세 차이 ${base.gap > 0 ? '+' : base.gap < 0 ? '−' : ''}${Math.abs(base.gap)}만`}</p>`;
+    if (q) { const hit = rows.filter((x) => x.kpn.toUpperCase().includes(q)); return `<div class="card">${head}${hit.length ? calfMarketTable(hit, ours) : '<p class="mut">찾는 정액이 없습니다. 두 시장 합쳐 5두 미만이면 나오지 않습니다.</p>'}</div>`; }
+    const main = rows.filter((x) => x.gapN >= CALF_RANK), few = rows.filter((x) => x.gapN < CALF_RANK);
+    return `<div class="card">${head}${main.length ? calfMarketTable(main, ours) : `<p class="mut">${CALF_RANK}두 이상 비교한 정액이 아직 없습니다.</p>`}${few.length ? `<details><summary>${CALF_RANK}두 미만 정액 ${few.length}종 (참고만)</summary>${calfMarketTable(few, ours)}</details>` : ''}</div>`;
+  }).join('');
+}
 function renderCalfKpn(data) {
   $('calfSearch').classList.add('hide');
-  $('calfFarms').innerHTML = [['', '전체'], ['own', '내 농장'], ['cust', '거래농가']].map(([k, label]) => `<button type="button" data-calf-scope="${k}" class="${k === calfScope ? 'on' : ''}" aria-pressed="${k === calfScope}">${label}</button>`).join('');
-  const cust = calfCustGroups(data).flatMap((g) => g.list), list = calfScope === 'own' ? data.sales : calfScope === 'cust' ? cust : [...data.sales, ...cust], all = calfByKpn(list, data.stats);
+  $('calfFarms').innerHTML = [['all', '시장 전체'], ['', '우리 전체'], ['own', '내 농장'], ['cust', '거래농가']].map(([k, label]) => `<button type="button" data-calf-scope="${k}" class="${k === calfScope ? 'on' : ''}" aria-pressed="${k === calfScope}">${label}</button>`).join('');
+  const cust = calfCustGroups(data).flatMap((g) => g.list);
+  if (calfScope === 'all') { renderCalfMarket(data, [...data.sales, ...cust]); return; }
+  const list = calfScope === 'own' ? data.sales : calfScope === 'cust' ? cust : [...data.sales, ...cust], all = calfByKpn(list, data.stats);
   const none = list.filter((s) => !s.kpn).length, etc = list.filter((s) => s.kpn && !['수', '암'].includes(s.sex)).length;
   $('calfSummary').innerHTML = `<p class="mut">${list.length}두${none ? ` · 정액 모름 ${none}두 제외` : ''}${etc ? ` · 프리마틴 등 ${etc}두 제외` : ''}. 시세 차이가 큰 순. 낙찰가라 수수료·운송비는 빼지 않았습니다.</p>`;
   $('calfChart').innerHTML = '';
@@ -5852,6 +5900,7 @@ function renderCalfCust(data) {
   const groups = calfCustGroups(data), g = groups.find((x) => x.id === calfCustId);
   $('calfFarms').innerHTML = ''; $('calfChart').innerHTML = '';
   $('calfSearch').classList.toggle('hide', !!g || !groups.length);
+  $('calfSearch').placeholder = '농가 이름 찾기';
   if (g) {
     const ids = [...new Set(g.list.map((s) => s.farm))];
     $('calfSummary').innerHTML = `<div class="calf-acts"><button type="button" class="btn2" data-calf-back>← 농가 목록</button>${ids.map((id) => `<button type="button" class="btn2" data-calf-copy="${esc(id)}">${ids.length > 1 || id !== g.id ? `${esc(farmById(id) ? calfFarmTitle(farmById(id)) : id)} 글 복사` : '보낼 글 복사'}</button>`).join('')}</div><div class="card"><h2>${esc(calfFarmTitle(g))}</h2></div>${calfSummaryHtml(g.list)}`;
@@ -5880,7 +5929,7 @@ function renderCalf() {
 }
 async function refreshCalf() {
   const old = calfCache(), url = LS.get('sheetUrl', '');
-  if (calfBusy || (old && Array.isArray(old.data?.cust) && Date.now() - old.got < 6 * 36e5 && Date.now() >= old.got)) return; // 6시간에 한 번
+  if (calfBusy || (old && old.data && 'market' in old.data && Date.now() - old.got < 6 * 36e5 && Date.now() >= old.got)) return; // 6시간에 한 번
   if (!url) { calfFail = '시트에 연결하면 볼 수 있습니다.'; renderCalf(); return; }
   if (!navigator.onLine) { calfFail = '인터넷이 없어 새로 받지 못했습니다.'; renderCalf(); return; }
   calfBusy = true; calfFail = ''; renderCalf();
@@ -5901,13 +5950,13 @@ async function refreshCalf() {
 }
 $('calfFarms').addEventListener('click', (e) => {
   const scope = e.target.closest('button[data-calf-scope]');
-  if (scope) { calfScope = scope.dataset.calfScope; renderCalf(); return; }
+  if (scope) { calfScope = scope.dataset.calfScope; $('calfSearch').value = ''; renderCalf(); return; }
   const b = e.target.closest('button[data-calf-farm]');
   if (b) { calfFarm = b.dataset.calfFarm; renderCalf(); }
 });
 $('calfModes').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-calf-mode]');
-  if (b) { calfMode = b.dataset.calfMode; calfCustId = ''; renderCalf(); }
+  if (b) { calfMode = b.dataset.calfMode; calfCustId = ''; $('calfSearch').value = ''; renderCalf(); }
 });
 $('calfSearch').addEventListener('input', renderCalf);
 $('calfList').addEventListener('click', (e) => {
@@ -5916,6 +5965,8 @@ $('calfList').addEventListener('click', (e) => {
 });
 $('calfSummary').addEventListener('click', async (e) => {
   if (e.target.closest('[data-calf-back]')) { calfCustId = ''; renderCalf(); return; }
+  const m = e.target.closest('[data-calf-market]');
+  if (m) { calfMarket = m.dataset.calfMarket; renderCalf(); return; }
   const id = e.target.closest('[data-calf-copy]')?.dataset.calfCopy;
   if (!id) return;
   const data = calfData(calfCache()?.data), g = data && calfCustGroups(data).find((x) => x.id === calfCustId);

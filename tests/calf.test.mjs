@@ -10,12 +10,12 @@ const one = (name) => { const i = html.indexOf(`const ${name} = `); return html.
 const json = (v) => JSON.parse(JSON.stringify(v));
 // 모두 가상 자료
 const sale = (o = {}) => { const s = { d: '20400410', m: '정읍', f: '가상농장', t: '00001', x: '수', mo: 7, k: 'KPN1', p: '2', w: 500, ...o }; return [s.d, s.m, s.f, s.t, s.x, s.mo, s.k, s.p, s.w]; };
-const book = (sales = [sale()], stats = [['20400410', '정읍', '수', '7', '5', '450.5']]) => ({ v: 1, at: 'x', last: '20400417', sales, cust: [], stats });
+const book = (sales = [sale()], stats = [['20400410', '정읍', '수', '7', '5', '450.5']]) => ({ v: 1, at: 'x', last: '20400417', sales, cust: [], stats, market: null });
 
 function makeApp({ reply, online = true, url = 'u', stored = {}, farms = {}, groups = {}, excluded = [] } = {}) {
   const els = {}, calls = [], store = new Map(Object.entries(stored));
   const $ = (id) => (els[id] ??= { innerHTML: '', textContent: '', value: '', classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null });
-  const app = vm.runInNewContext([one('esc'), one('monthDay'), one('farmNameKey'), html.slice(from, to), '({ calfData, calfGap, calfWeeks, renderCalf, refreshCalf, pick: (f) => { calfFarm = f; }, mode: (m, id = "", scope = "") => { calfMode = m; calfCustId = id; calfScope = scope; }, calfByKpn, calfCustGroups, calfShareText })'].join('\n'), {
+  const app = vm.runInNewContext([one('esc'), one('monthDay'), one('farmNameKey'), html.slice(from, to), '({ calfData, calfGap, calfWeeks, renderCalf, refreshCalf, pick: (f) => { calfFarm = f; }, mode: (m, id = "", scope = "") => { calfMode = m; calfCustId = id; calfScope = scope; }, market: (m) => { calfMarket = m; }, calfMarketKpn, calfByKpn, calfCustGroups, calfShareText })'].join('\n'), {
     $, curTab: 'calf', navigator: { onLine: online }, farmById: (id) => farms[id] && { id, ...farms[id] }, groupPrimaryId: (id) => groups[id] || id, isExcludedFarm: (id) => excluded.includes(id),
     LS: { get: (k, d) => (k === 'sheetUrl' ? store.get('url') ?? url : store.get(k) ?? d), set: (k, v) => store.set(k, json(v)) },
     sheetCall: async (...a) => { calls.push(json(a)); return reply(...a); },
@@ -125,4 +125,27 @@ test('정액별 화면: 내 농장·거래농가 고르기, 적은 두수는 따
   const { app, els } = makeApp({ farms, stored: cached({ ...book([sale()]), cust: Array.from({ length: 5 }, () => sale({ f: 'F001', k: 'KPN9' })) }) });
   app.mode('kpn'); app.renderCalf(); assert.match(els.calfList.innerHTML, /수송아지 · 6두[\s\S]*KPN9[\s\S]*5두 미만 정액 1종[\s\S]*KPN1</);
   app.mode('kpn', '', 'own'); app.renderCalf(); assert.match(els.calfSummary.innerHTML, /1두/); assert.doesNotMatch(els.calfSummary.innerHTML, /제외/); assert.doesNotMatch(els.calfList.innerHTML, /KPN9/);
+});
+
+const mkt = (rows) => ({ from: '20400401', to: '20400417', rows });
+test('시장 전체 정액: 시장을 합치고 평균·오차를 내며, 차이가 뚜렷한 것만 색을 넣는다', () => {
+  const { app } = makeApp();
+  const rows = [['정읍', '*', '수', 100, 100, 50000, 0, 250000], ['정읍', 'KPN1', '수', 30, 30, 16500, 1500, 90000], ['고창부안', 'KPN1', '수', 10, 10, 5000, 300, 12000], ['정읍', 'KPN2', '수', 25, 25, 12500, 50, 62500], ['정읍', 'KPN3', '수', 5, 0, 2000, 0, 0]];
+  const d = app.calfData({ ...book(), market: mkt(rows) }), all = json(app.calfMarketKpn(d.market.rows, ''));
+  assert.deepEqual(all.map((x) => [x.kpn, x.n, x.gap, x.clear]), [['KPN1', 40, 45, true], ['KPN2', 25, 2, false], ['*', 100, 0, false], ['KPN3', 5, null, false]]);
+  // KPN1: 합 1800, 제곱합 102000, 40두 → 분산 (102000-81000)/39, 오차 1.96*sqrt(분산/40)
+  assert.equal(all[0].err, Math.round(1.96 * Math.sqrt(21000 / 39 / 40))); assert.equal(all[0].avg, 538);
+  assert.equal(json(app.calfMarketKpn(d.market.rows, '고창부안'))[0].gap, 30);
+  for (const bad of [undefined, null, {}, mkt([]), mkt([['정읍', 'KPN1', '수', 0, 0, 0, 0, 0]]), mkt([['정읍', 'KPN1', '수', 3, 3, 'x', 0, 0]]), mkt([null])]) { const o = app.calfData({ ...book(), market: bad }); assert.equal(o.market, null); assert.equal(o.sales.length, 1); }
+});
+
+test('시장 전체 화면: 우리 두수, 시장 고르기, 적은 두수 접기, 정액 찾기', () => {
+  const rows = [['정읍', '*', '수', 60, 60, 30000, 0, 150000], ['정읍', 'KPN1', '수', 30, 30, 16500, 1500, 90000], ['정읍', '<b>9', '수', 6, 6, 3000, 60, 9000], ['고창부안', '*', '수', 40, 40, 20000, 0, 1000], ['고창부안', 'KPN7', '수', 30, 30, 15000, -900, 30000]];
+  const { app, els } = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: { ...book(), market: mkt(rows) } } } });
+  app.mode('kpn', '', 'all'); app.renderCalf();
+  assert.match(els.calfFarms.innerHTML, /시장 전체[\s\S]*우리 전체[\s\S]*내 농장[\s\S]*거래농가/);
+  assert.match(els.calfList.innerHTML, /수송아지 · 100두[\s\S]*KPN1<br><small class="mut">우리 1두<[\s\S]*calf-up">▲ 50만[\s\S]*KPN7[\s\S]*calf-down">▼ 30만[\s\S]*20두 미만 정액 1종[\s\S]*&lt;b&gt;9/); assert.doesNotMatch(els.calfList.innerHTML, /<b>|>\*</);
+  app.market('고창부안'); app.renderCalf(); assert.match(els.calfList.innerHTML, /수송아지 · 40두/); assert.doesNotMatch(els.calfList.innerHTML, /KPN1</);
+  app.market(''); els.calfSearch.value = 'kpn 7'; app.renderCalf(); assert.match(els.calfList.innerHTML, /KPN7/); assert.doesNotMatch(els.calfList.innerHTML, /KPN1</);
+  const old = makeApp({ stored: { calfSales: { got: 1, url: 'u', data: book() } } }); old.app.mode('kpn', '', 'all'); old.app.renderCalf(); assert.match(old.els.calfSummary.innerHTML, /시장 전체 자료가 없습니다/);
 });
