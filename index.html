@@ -5420,7 +5420,7 @@ function calfGap(s, stats) {
 // 7개월 수송아지 시세: 정읍(화)·고창부안(월)을 같은 주로 묶어 최근 12주
 function calfWeeks(stats) {
   const weeks = new Map();
-  for (const s of stats) {
+  for (const s of [...stats].sort((a, b) => a.day.localeCompare(b.day))) { // 한 주에 두 번 열리면 마지막 경매 값
     if (s.sex !== '수' || s.month !== 7) continue;
     const d = new Date(s.day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
     const key = d.toISOString().slice(0, 10);
@@ -5451,7 +5451,7 @@ function calfChartHtml(weeks) {
     svg += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>` + weeks.map((w, i) => (w[m] ? `<circle cx="${x(i)}" cy="${y(w[m])}" r="4" fill="${color}" stroke="#fff" stroke-width="2"/>` : '')).join('');
   }
   const cell = (v) => (v ? v.toLocaleString('ko-KR') : '없음');
-  return `<div class="card"><h2>7개월 수송아지 시세</h2><div class="mut">주별 낙찰 중앙값, 만 원 (날짜는 그 주 월요일)</div>
+  return `<div class="card"><h2>7개월 수송아지 시세</h2><div class="mut">그 주 마지막 경매의 낙찰 중앙값, 만 원 (날짜는 월요일)</div>
     <div class="calf-key">${CALF_MARKETS.map(([m, c]) => `<span><i style="background:${c}"></i>${m}</span>`).join('')}</div>
     <svg viewBox="0 0 340 190" role="img" aria-label="7개월 수송아지 주별 시세. 숫자는 아래 표로 보기에 있습니다.">${svg}</svg>
     <div class="mut" id="calfTip">${calfTip(weeks[weeks.length - 1])}</div>
