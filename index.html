@@ -328,6 +328,23 @@
   .perf-help { padding:4px 12px; }
   .perf-help summary { min-height:44px; display:flex; align-items:center; font-weight:700; font-size:15px; }
   .perf-help div { margin:0 0 8px; color:#505b52; font-size:13px; line-height:1.55; }
+  #calfFarms button { min-height:48px; }
+  #tab-calf .card h2 { margin:0; font-size:16px; }
+  .calf-sum { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .calf-sum strong { display:block; font-size:26px; }
+  .calf-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .calf-row > :last-child { margin-left:auto; text-align:right; }
+  .calf-price { font-size:20px; font-weight:700; white-space:nowrap; }
+  .calf-up { color:var(--g); font-weight:700; }
+  .calf-down { color:var(--warn); font-weight:700; }
+  .calf-key { display:flex; gap:14px; margin:6px 0; font-size:14px; }
+  .calf-key i { display:inline-block; width:16px; height:3px; margin-right:5px; border-radius:2px; vertical-align:middle; }
+  #calfChart svg { display:block; width:100%; height:190px; touch-action:pan-y; }
+  #calfChart svg text { font-size:12px; fill:#505b52; }
+  #calfChart table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
+  #calfChart td, #calfChart th { padding:5px 4px; border-bottom:1px solid var(--line); text-align:right; }
+  #calfChart td:first-child, #calfChart th:first-child { text-align:left; }
+  #calfChart summary { min-height:44px; display:flex; align-items:center; color:var(--g); }
   #conceptionExcluded { margin:0 0 10px; color:var(--mut); }
   #revenueCard { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
   #revenueCard h2 { margin:0; font-size:18px; }
@@ -405,6 +422,7 @@
       <button type="button" data-tab="unpaid">미수</button>
       <button type="button" data-tab="preg-log">감정일지</button>
       <button type="button" data-tab="conception">성과지표</button>
+      <button type="button" data-tab="calf">송아지 판매</button>
       <button type="button" data-tab="absence">부재 기간</button>
       <button type="button" data-tab="settings">설정</button>
     </div>
@@ -590,6 +608,15 @@
     <button type="submit" class="btn1">추가</button>
   </form>
   <div id="absenceList" aria-label="저장한 부재 기간"></div>
+</section>
+
+<!-- 송아지 판매: 자료는 PC가 시트 보관함(calfsales)에 올린 것만 읽는다 -->
+<section id="tab-calf" class="hide" aria-label="송아지 판매">
+  <div class="seg" id="calfFarms" role="group" aria-label="농장"></div>
+  <div id="calfSummary"></div>
+  <div id="calfChart"></div>
+  <div id="calfList" aria-label="판매한 송아지"></div>
+  <p class="mut" id="calfNote" role="status"></p>
 </section>
 
 <!-- 설정 -->
@@ -847,7 +874,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v50'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v51'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -5374,6 +5401,115 @@ function normalizeAbsence(value) {
   periods.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
   return { afterDays, periods };
 }
+// ---------- 송아지 판매 ----------
+// 시트 보관함 자료 {v, at, sales:[[경매일, 시장, 농장, 개체 끝 5자리, 성별, 월령, 정액, 어미산차, 낙찰가]], stats:[[경매일, 시장, 성별, 월령, 두수, 중앙값]]}. 금액은 만 원.
+let calfFarm = '', calfBusy = false, calfFail = '';
+function calfData(o) {
+  if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.sales) || !Array.isArray(o.stats)) return null;
+  const day = (d) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : ''), num = (v) => (Number(v) > 0 && Number.isFinite(Number(v)) ? Number(v) : 0);
+  const sales = o.sales.map((r) => ({ day: day(r?.[0]), market: r?.[1], farm: r?.[2], tag: r?.[3], sex: r?.[4], month: num(r?.[5]), kpn: r?.[6], parity: r?.[7], price: num(r?.[8]) }));
+  const stats = o.stats.map((r) => ({ day: day(r?.[0]), market: r?.[1], sex: r?.[2], month: num(r?.[3]), n: num(r?.[4]), mid: num(r?.[5]) }));
+  if (sales.some((s) => !s.day || !s.farm || !s.price) || stats.some((s) => !s.day || !s.market || !s.n || !s.mid)) return null; // 일부만 맞는 자료로 합계를 내지 않는다
+  return { at: String(o.at || ''), sales: sales.sort((a, b) => b.day.localeCompare(a.day) || b.price - a.price), stats };
+}
+// 같은 날·시장·성별·월령 낙찰 중앙값과 비교. 비교할 소가 자기뿐이면 비교하지 않는다.
+function calfGap(s, stats) {
+  const m = stats.find((x) => x.day === s.day && x.market === s.market && x.sex === s.sex && x.month === s.month);
+  return m && m.n > 1 ? { n: m.n, diff: Math.round((s.price - m.mid) * 10) / 10 } : null;
+}
+// 7개월 수송아지 시세: 정읍(화)·고창부안(월)을 같은 주로 묶어 최근 12주
+function calfWeeks(stats) {
+  const weeks = new Map();
+  for (const s of stats) {
+    if (s.sex !== '수' || s.month !== 7) continue;
+    const d = new Date(s.day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+    const key = d.toISOString().slice(0, 10);
+    if (!weeks.has(key)) weeks.set(key, {});
+    weeks.get(key)[s.market] = s.mid;
+  }
+  if (!weeks.size) return [];
+  const out = [], last = [...weeks.keys()].sort().pop();
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(last + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i * 7);
+    const key = d.toISOString().slice(0, 10);
+    if (out.length || weeks.has(key)) out.push({ week: key, ...weeks.get(key) }); // 가운데 빈 주는 빈 채로 둔다
+  }
+  return out;
+}
+const CALF_MARKETS = [['정읍', '#b4541a'], ['고창부안', '#2a78d6']];
+function calfChartHtml(weeks) {
+  const vals = weeks.flatMap((w) => CALF_MARKETS.map(([m]) => w[m]).filter(Boolean));
+  if (!vals.length) return '';
+  const lo = Math.floor(Math.min(...vals) / 40) * 40, hi = Math.max(lo + 40, Math.ceil(Math.max(...vals) / 40) * 40), step = (hi - lo) / 40 > 5 ? 80 : 40;
+  const x = (i) => (weeks.length > 1 ? 34 + i * 292 / (weeks.length - 1) : 180), y = (v) => 160 - (v - lo) / (hi - lo) * 144;
+  let svg = '';
+  for (let v = lo; v <= hi; v += step) svg += `<line x1="34" x2="326" y1="${y(v)}" y2="${y(v)}" stroke="#e6eae7"/><text x="28" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  weeks.forEach((w, i) => { if ((weeks.length - 1 - i) % Math.ceil(weeks.length / 6) === 0) svg += `<text x="${x(i)}" y="182" text-anchor="middle">${monthDay(w.week)}</text>`; });
+  for (const [m, color] of CALF_MARKETS) {
+    let path = '', on = false;
+    weeks.forEach((w, i) => { if (!w[m]) { on = false; return; } path += `${on ? 'L' : 'M'}${x(i)} ${y(w[m])}`; on = true; });
+    svg += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>` + weeks.map((w, i) => (w[m] ? `<circle cx="${x(i)}" cy="${y(w[m])}" r="4" fill="${color}" stroke="#fff" stroke-width="2"/>` : '')).join('');
+  }
+  const cell = (v) => (v ? v.toLocaleString('ko-KR') : '없음');
+  return `<div class="card"><h2>7개월 수송아지 시세</h2><div class="mut">주별 낙찰 중앙값, 만 원 (날짜는 그 주 월요일)</div>
+    <div class="calf-key">${CALF_MARKETS.map(([m, c]) => `<span><i style="background:${c}"></i>${m}</span>`).join('')}</div>
+    <svg viewBox="0 0 340 190" role="img" aria-label="7개월 수송아지 주별 시세. 숫자는 아래 표로 보기에 있습니다.">${svg}</svg>
+    <div class="mut" id="calfTip">${calfTip(weeks[weeks.length - 1])}</div>
+    <details><summary>표로 보기</summary><table><tr><th>주</th>${CALF_MARKETS.map(([m]) => `<th>${m}</th>`).join('')}</tr>${[...weeks].reverse().map((w) => `<tr><td>${monthDay(w.week)}</td>${CALF_MARKETS.map(([m]) => `<td>${cell(w[m])}</td>`).join('')}</tr>`).join('')}</table></details></div>`;
+}
+function calfTip(w) { return `${monthDay(w.week)} 주: ${CALF_MARKETS.map(([m]) => `${m} ${w[m] ? w[m].toLocaleString('ko-KR') + '만' : '없음'}`).join(' · ')}`; }
+function renderCalf() {
+  const data = calfData(LS.get('calfSales', null)?.data);
+  const wait = calfBusy ? '시트에서 받는 중입니다.' : calfFail;
+  if (!data) {
+    for (const id of ['calfFarms', 'calfSummary', 'calfChart', 'calfList']) $(id).innerHTML = '';
+    $('calfNote').textContent = wait || '아직 받은 판매 자료가 없습니다.';
+    return;
+  }
+  const farms = [...new Set(data.sales.map((s) => s.farm))].sort();
+  if (!farms.includes(calfFarm)) calfFarm = '';
+  $('calfFarms').innerHTML = farms.length < 2 ? '' : ['', ...farms].map((f) => `<button type="button" data-calf-farm="${esc(f)}" class="${f === calfFarm ? 'on' : ''}" aria-pressed="${f === calfFarm}">${esc(f || '전체')}</button>`).join('');
+  const list = data.sales.filter((s) => !calfFarm || s.farm === calfFarm), won = (n) => n.toLocaleString('ko-KR') + '만';
+  const sum = list.reduce((a, s) => a + s.price, 0), sexes = [...new Set(list.map((s) => s.sex))].map((x) => `${x} ${list.filter((s) => s.sex === x).length}두`).join(' · ');
+  $('calfSummary').innerHTML = list.length ? `<div class="card"><div class="calf-sum"><div><span class="mut">판매 합계</span><strong>${won(sum)}</strong></div><div><span class="mut">한 마리 평균</span><strong>${won(Math.round(sum / list.length))}</strong></div></div>
+    <div class="mut">${esc(list[list.length - 1].day)}${list[0].day === list[list.length - 1].day ? '' : ` ~ ${esc(list[0].day)}`} · ${esc(sexes)}</div></div>` : '<p class="card mut">이 기간에 팔린 송아지가 없습니다.</p>';
+  const weeks = calfWeeks(data.stats);
+  $('calfChart').innerHTML = calfChartHtml(weeks);
+  const svg = $('calfChart').querySelector('svg');
+  if (svg) svg.onpointermove = svg.onpointerdown = (e) => {
+    const b = svg.getBoundingClientRect(), k = Math.min(b.width / 340, b.height / 190), px = (e.clientX - b.left - (b.width - 340 * k) / 2) / k;
+    const i = weeks.length > 1 ? Math.round((px - 34) / (292 / (weeks.length - 1))) : 0;
+    $('calfTip').textContent = calfTip(weeks[Math.max(0, Math.min(weeks.length - 1, i))]);
+  };
+  $('calfList').innerHTML = list.map((s) => {
+    const g = calfGap(s, data.stats);
+    const gap = !g ? '<span>비교할 소 없음</span>' : g.diff === 0 ? '<span>시세와 같음</span>' : `<span class="${g.diff > 0 ? 'calf-up' : 'calf-down'}">${g.diff > 0 ? '▲' : '▼'} 시세보다 ${Math.abs(g.diff).toLocaleString('ko-KR')}만 ${g.diff > 0 ? '높음' : '낮음'}</span>`;
+    return `<div class="card"><div class="calf-row"><strong>${esc(s.tag)} · ${s.month ? `${s.month}개월 ` : ''}${esc(s.sex)}</strong><span class="calf-price">${won(s.price)}</span></div>
+      <div class="calf-row mut"><span>${esc(s.farm)} · ${esc(s.market)} ${monthDay(s.day)}</span>${gap}</div>
+      <div class="mut">${s.kpn ? `정액 ${esc(s.kpn)}` : '정액 모름'}${s.parity ? ` · 어미 ${esc(s.parity)}산` : ''}${g ? ` · 비교 ${g.n}두` : ''}</div></div>`;
+  }).join('');
+  const lastDay = data.stats.reduce((a, s) => (s.day > a ? s.day : a), '');
+  $('calfNote').textContent = `시세는 같은 날·시장·성별·월령 낙찰 중앙값(내 소 포함)입니다.${lastDay ? ` ${lastDay} 경매까지 반영.` : ''}${wait ? ' ' + wait : ''}`;
+}
+async function refreshCalf() {
+  const old = LS.get('calfSales', null);
+  if (calfBusy || (old && Date.now() - old.got < 6 * 36e5 && Date.now() >= old.got)) return; // 6시간에 한 번
+  if (!LS.get('sheetUrl', '')) { calfFail = '시트에 연결하면 볼 수 있습니다.'; renderCalf(); return; }
+  if (!navigator.onLine) { calfFail = '인터넷이 없어 새로 받지 못했습니다.'; renderCalf(); return; }
+  calfBusy = true; calfFail = ''; renderCalf();
+  try {
+    const j = await sheetCall('stashGet', { name: 'calfsales' });
+    const o = j.data ? JSON.parse(j.data) : null;
+    if (o && !calfData(o)) throw new Error('모양');
+    if (o) LS.set('calfSales', { got: Date.now(), data: o });
+  } catch (e) { calfFail = '새 자료를 받지 못했습니다. 다음에 열 때 다시 받습니다.'; } // 전에 받은 자료는 그대로 둔다
+  calfBusy = false;
+  if (curTab === 'calf') renderCalf();
+}
+$('calfFarms').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-calf-farm]');
+  if (b) { calfFarm = b.dataset.calfFarm; renderCalf(); }
+});
 function renderAbsence() {
   const { afterDays = DEFAULT_ABSENCE_AFTER_DAYS, periods = [] } = LS.get('absence', null) ?? {};
   const extra = afterDays > 0 ? `과 끝일 뒤 ${afterDays}일` : '';
@@ -5896,7 +6032,7 @@ function playFlipTop(root, selector, keyFn, beforeMap, duration = 200, skipEl = 
 // ---------- 탭 ----------
 let curTab = 'input';
 const tabScroll = {};
-const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence'];
+const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence', 'calf'];
 const navOrder = [...document.querySelectorAll('.bottom nav button')].map((b) => b.dataset.tab);
 const headerMenuButton = $('headerMenuButton'), headerMenu = $('headerMenu');
 const isHeaderMenuOpen = () => headerMenu.classList.contains('is-open');
@@ -5944,6 +6080,7 @@ function renderTab(t) {
   }
   if (t === 'settings') { updateStorageInfo(); showRespFarms(); renderFarmSettings(); renderRevenue(); }
   if (t === 'absence') { $('absenceError').textContent = ''; renderAbsence(); }
+  if (t === 'calf') { renderCalf(); refreshCalf(); }
   if (t === 'schedule') renderSchedule();
   if (t === 'preg') renderPregTab();
   if (t === 'preg-log') renderPregLog();
