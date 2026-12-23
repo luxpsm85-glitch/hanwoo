@@ -44,7 +44,7 @@ test('4~5. 입력 카드: 버튼 상단 고정 + 수정·임신·공태·보류 
     st: { batch: [] }, cowTag: (c) => c.mid + c.nine, BYTAG: new Map(),
     crossesCalving: () => false, dayGap: () => 10, pstate: () => null, isNewR: () => false, RESP_FEE: 100000,
   };
-  vm.runInNewContext(`${cardSrc}\nthis.api = { cardMemoText, cardOk, saveSummary };`, ctx);
+  vm.runInNewContext(`${cardSrc}\nthis.api = { cardMemoText, setCardMemo, cardOk, saveSummary };`, ctx);
   const c = { mid: '002', nine: '123456789', act: 'hold', memo: '낭종 의심' };
   assert.equal(ctx.api.cardMemoText(c), '낭종 의심');
   assert.equal(ctx.api.cardOk(c, false), true);
@@ -58,6 +58,15 @@ test('4~5. 입력 카드: 버튼 상단 고정 + 수정·임신·공태·보류 
   const bothHold = { mid: '002', nine: '000000003', act: 'hold', memo: '수정메모', note: '보류사유' };
   assert.equal(ctx.api.cardMemoText(bothHold), '보류사유');
   assert.equal(ctx.api.cardMemoText({ ...bothHold, act: 'ins' }), '수정메모');
+  ctx.api.setCardMemo(bothHold, '보류수정');
+  assert.equal(bothHold.note, '보류수정');
+  assert.equal(bothHold.memo, '수정메모');
+  bothHold.act = 'ins';
+  assert.equal(ctx.api.cardMemoText(bothHold), '수정메모');
+  const fresh = { mid: '002', nine: '000000004', act: 'ins', memo: '', note: '' };
+  ctx.api.setCardMemo(fresh, '공통메모');
+  fresh.act = 'hold';
+  assert.equal(ctx.api.cardMemoText(fresh), '공통메모');
 });
 
 test('6. 수정대기: 분만예정일 +285일 계산 및 분만+N일 표시', () => {

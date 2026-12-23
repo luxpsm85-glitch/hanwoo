@@ -1992,6 +1992,17 @@ const cardMemoText = (c) => {
   const memo = String(c?.memo || ''), note = String(c?.note || '');
   return cardAct(c) === 'hold' ? (note || memo) : (memo || note);
 };
+function setCardMemo(c, value) {
+  if (!c) return;
+  const hadDistinct = Boolean(c.memo && c.note && c.memo !== c.note);
+  if (hadDistinct) {
+    if (cardAct(c) === 'hold') c.note = value;
+    else c.memo = value;
+  } else {
+    c.memo = value;
+    c.note = value;
+  }
+}
 const newCid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const visitDay = () => $('date').value || today();
 const insCards = () => st.batch.filter((c) => cardAct(c) === 'ins');
@@ -2274,8 +2285,7 @@ $('batchList').addEventListener('input', (e) => {
   const memo = e.target.closest('[data-memo-row], [data-note-row]');
   if (memo) {
     const idx = +(memo.dataset.memoRow ?? memo.dataset.noteRow);
-    const c = st.batch[idx];
-    if (c) { c.memo = memo.value; c.note = memo.value; }
+    setCardMemo(st.batch[idx], memo.value);
     validate(); saveDraft();
     return;
   }
