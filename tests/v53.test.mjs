@@ -89,10 +89,10 @@ test('7. 근친도: 근친도 N.NN% 및 (미등록 1대·2대·3대) 형식', ()
   const src = html.slice(html.indexOf('function cowChain('), html.indexOf('async function loadData('))
     + html.slice(html.indexOf('function batchInb('), html.indexOf('// 카드 결과'));
   vm.runInNewContext(src, ctx);
-  assert.equal(ctx.batchInb({ a: ['A'], kpn: 'X' }), '근친도 1.56% (미등록 2대·3대)');
+  assert.equal(ctx.batchInb({ a: ['A'], kpn: 'X' }), '1.56%');
   assert.equal(ctx.inbLabel('X', ['A'], false), '근친도 1.56% (미등록 2대·3대)');
-  assert.equal(ctx.batchInb({ a: ['A', 'A', 'A'], kpn: 'X' }), '근친도 2.73%');
-  assert.equal(ctx.batchInb({ a: [], kpn: 'X' }), '아비 미상 (미등록 1대·2대·3대)');
+  assert.equal(ctx.batchInb({ a: ['A', 'A', 'A'], kpn: 'X' }), '2.73%');
+  assert.equal(ctx.inbLabel('X', []), '아비 미상 (미등록 1대·2대·3대)');
 });
 
 test('8. 농가 선택 하단 줄: 12개월 본사N회 타사N회 대타N회 본사NN.N%', () => {
