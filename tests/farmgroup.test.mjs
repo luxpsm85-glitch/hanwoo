@@ -26,7 +26,7 @@ const source = [
   between('const validExt =', 'const extDay ='),
   ...['cowTag', 'esc', 'fl', 'dayGap', 'compareCowRecords', 'crossesCalving', 'shiftDay',
     'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder', 'isHerdPregPending',
-    'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'canFirst'].map(decl),
+    'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'canFirst', 'farmInputBusy'].map(decl),
   ...['cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'priceOptions', 'holdState', 'refreshBatchCows',
     'activeDraftFarmFields', 'restoreDraftFarm', 'restoreDraftPrice', 'restorePendingDraft', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'nextCowRound',
     'supersededCows', 'farmTierOf', 'pregListOf', 'pregText', 'pregSearchPool', 'cowStatusGroups',
@@ -505,7 +505,7 @@ test('신규(임시) 농가: 기록이 이미 정식 번호여도 소 번호가 
 });
 test('신규(임시) 농가: 이름만 같거나 소가 다른 농가에 있거나 같은 이름이 둘이면 자동으로 합치지 않는다', () => {
   const twins = [farm('b', 'B농장', [cow(3)]), farm('c', 'B농장', [cow(4)])];
-  for (const [cows, farms] of [[[], undefined], [[cow(77)], undefined], [[cow(1)], undefined], [[cow(3), cow(2)], undefined], [[cow(3)], twins]]) {
+  for (const [cows, farms] of [[[], undefined], [[cow(77)], undefined], [[cow(1)], undefined], [[cow(3), cow(2)], undefined], [[cow(3)], twins], [[cow(3)], [farm('b', 'B농장', [cow(3)]), farm('a', 'A농장', [cow(3)])]]]) {
     const e = setupTemp([temp('n1', 'B농장', cows)], {}, farms);
     e.run('linkTemporaryFarms()');
     assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
@@ -516,6 +516,9 @@ test('신규(임시) 농가: 농장주 이름으로 넣은 곳도 합치되 책�
   const ok = setupTemp(local);
   ok.run('linkTemporaryFarms()');
   assert.equal(ok.LS.get('myFarms')[0].replacedBy, 'x');
+  const spaced = setupTemp([temp('n1', 'B 농장', [cow(3)])], { respFarms: ['B농장'], respFees: { B농장: 120000 } });
+  spaced.run('linkTemporaryFarms()');
+  assert.equal(spaced.LS.get('myFarms')[0].replacedBy, undefined, '띄어쓰기만 달라도 단가가 바뀌므로 멈춘다');
   for (const name of ['A-1', 'A-1 농장주']) {
     const e = setupTemp(local, { respFarms: [name] });
     e.run('linkTemporaryFarms()');
@@ -531,6 +534,34 @@ test('신규(임시) 농가: 이미 둘 다 묶여 있으면 그대로 두고, �
   one.run('linkTemporaryFarms()');
   assert.deepEqual(one.LS.get('farmGroups'), { b: 'a' });
 });
-test('신규(임시) 농가 합치기는 초안을 되살린 뒤에 부른다', () => {
-  assert.ok(html.indexOf('linkTemporaryFarms(); // 초안') > html.indexOf('restoreDraft(); // 화면이'));
+test('신규(임시) 농가: 입력 중이거나 거래중단이 다르면 미루고, 입력을 비우면 합친다', () => {
+  const e = setupTemp([temp('n1', 'B농장', [cow(3)])]);
+  e.ctx.st.batch = [cow(3, { cid: 'i' })];
+  assert.equal(e.run('linkTemporaryFarms()'), false);
+  assert.equal(e.ctx.st.batch.length, 1);
+  e.ctx.st.batch = [];
+  assert.equal(e.run("linkTemporaryFarms('다른번호')"), false);
+  assert.equal(e.run("linkTemporaryFarms('n1')"), true);
+  for (const id of ['n1', 'b']) {
+    const x = setupTemp([temp('n1', 'B농장', [cow(3)])], { excludedFarms: [id] });
+    x.run('linkTemporaryFarms()');
+    assert.deepEqual([x.LS.get('excludedFarms'), x.LS.get('myFarms')[0].replacedBy], [[id], undefined]);
+  }
+});
+test('신규(임시) 농가: 앞서 합친 임시 농가에서 옮겨 온 소는 다음 합치기의 근거가 아니다', () => {
+  const e = setupTemp([temp('n1', 'B농장', [cow(3), cow(77)]), temp('n2', 'B농장', [cow(77)])]);
+  e.run('linkTemporaryFarms()'); e.run('linkTemporaryFarms()');
+  assert.deepEqual(e.LS.get('myFarms').map((f) => f.replacedBy), ['b', undefined]);
+});
+test('신규(임시) 농가: 저장이 하나라도 실패하면 묶음과 임시 농가가 모두 그대로다', () => {
+  const e = setupTemp([temp('n1', 'B농장', [cow(3)])], { farmGroups: { n1: 'a' } });
+  const set = e.LS.set;
+  e.LS.set = (k, v) => k === 'myFarms' ? false : set(k, v);
+  assert.equal(e.run('linkTemporaryFarms()'), false);
+  assert.deepEqual(e.LS.get('farmGroups'), { n1: 'a' });
+  assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
+  assert.match(e.messages.at(-1), /옮기지 못했습니다/);
+});
+test('신규(임시) 농가 합치기는 초안을 되살린 뒤, 방금 받은 목록으로만 한다', () => {
+  assert.ok(html.indexOf('if (!listsFromCache) try { linkTemporaryFarms()') > html.indexOf('restoreDraft(); // 화면이'));
 });
