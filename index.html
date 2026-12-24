@@ -2257,10 +2257,16 @@ function heatAnchor(rec, recs) {
 function pregCardState(tag, farmId, day, recs, want, cid) {
   // 앞선 저장이 중간에 실패해 타사 감정만 남은 카드: 다시 저장해도 처음 정한 대상을 그대로 쓴다
   const kept = cid ? extPregMap()[`x-${cid}`] : null;
-  if (validExt(kept) && kept.tag === tag && kept.svc) return { ext: { ...kept, d: kept.svc } };
+  if (validExt(kept) && kept.tag === tag && kept.svc) return sameGroup(kept.farmId, farmId) && kept.svc <= day ? { ext: { ...kept, d: kept.svc } }
+    : { reason: '앞서 일부만 저장된 감정과 농가·날짜가 다릅니다. 이 카드를 지우고 다시 입력하세요' };
   // 타사 수정이 더 최근이면 우리 기록이 아니라 다른 수정사 감정으로 따로 저장 (청구 없음)
-  const other = otherOf(tag, day);
-  if (other) return sameGroup(other.farmId, farmId) ? { ext: other } : { reason: '다른 농가에 더 늦은 타사 수정이 있어 고를 수 없습니다' };
+  const other = otherServices().get(tag);
+  if (other) {
+    if (!sameGroup(other.farmId, farmId)) return { reason: '다른 농가에 더 늦은 타사 수정이 있어 고를 수 없습니다' };
+    if (other.d > day) return { reason: '방문일보다 뒤 날짜의 타사 수정이 있습니다' };
+    if (calvingOf(tag) > other.d) return { reason: '타사 수정 뒤 분만한 소입니다. 감정은 감정일지에서 고치세요' };
+    if (otherOf(tag)) return { ext: other };
+  }
   const away = extEffective().get(tag);
   if (away && !away.tech) return { reason: '다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요' }; // 우리 옛 수정에 감정·청구가 붙지 않게 (setPreg와 같은 규칙)
   const mine = recs.filter((r) => r.tag === tag && !r.deleted && validDay(r.date));
@@ -3299,6 +3305,7 @@ function setPreg(id, v) {
   const othersNote = others.length ? `\n(같은 발정 ${others.map((x) => x.date).join(', ')} 기록의 감정은 지웁니다)` : '';
   const away = extEffective().get(r.tag);
   const awayNote = v && away?.tech ? `\n※ 다른 수정사 수정(${away.d})이 더 뒤에 있습니다. 우리 수정(${r.date})의 감정으로 기록합니다.` : '';
+  if (v === 'Y' && away?.tech && !sameGroup(away.farmId, r.farmId)) { toast('다른 농가에 더 늦은 타사 수정이 있는 소라 이 기록을 임신으로 바꾸지 않습니다'); return false; }
   if (!confirm(`${tag}\n${label}할까요?${payNote}${sibNote}${othersNote}${awayNote}`)) return;
   if (v && away && !away.tech) { toast('다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요'); return; } // 우리 옛 수정에 감정·책임수정 청구가 붙지 않게
   const all = records();
@@ -3384,7 +3391,7 @@ function otherServices() {
   const own = new Map(), out = new Map();
   for (const r of records()) {
     if (!validDay(r.date)) continue;
-    const o = own.get(r.tag) || { last: '', judged: '' }, judged = (r.preg === 'Y' || r.preg === 'N') && r.pregAt ? localDay(r.pregAt) : '';
+    const o = own.get(r.tag) || { last: '', judged: '' }, judged = r.preg === 'Y' && r.pregAt ? localDay(r.pregAt) : '';
     if (r.date > o.last) o.last = r.date;
     if (judged > o.judged) o.judged = judged;
     own.set(r.tag, o);
@@ -3395,15 +3402,20 @@ function otherServices() {
       const tech = Number.isInteger(c.lt) && c.lt >= 0 ? String(farm.techs[c.lt] ?? '').trim() : '';
       if (UNCHECKED_TECHS.has(tech) || !validDay(c.ld)) continue;
       const tag = cowTag(c), o = own.get(tag);
-      // 우리 수정과 같은 날·다음 날이면 같은 발정이라 우리 기록을 따르고, 그 뒤에 우리가 감정했으면 그 감정을 따른다
+      // 우리 수정과 같은 날·다음 날이면 같은 발정이라 우리 기록을 따르고, 그 뒤에 우리 수정의 임신으로 판정했으면 그것을 따른다 (우리 수정의 공태는 뒤의 타사 수정까지 판정한 것이 아님)
       if (o ? dayGap(c.ld, o.last) <= 1 || o.judged >= c.ld : validDay(c.last) && c.last > c.ld) continue;
       if (!(out.get(tag)?.d >= c.ld)) out.set(tag, { tag, farmId: farm.id, farm: farm.name, owner: farm.owner, result: '', svc: c.ld, d: c.ld, tech: true });
     }
   }
+  for (const { cow } of farmCowInseminations()) if (out.get(cow.tag)?.d < cow.lastDate) out.delete(cow.tag); // 다른 농가 목록에 더 늦은 수정이 있으면 그것을 따른다
   return otherServicesCache = out;
 }
 function latestExt(tag) {
-  return Object.values(extPregMap()).filter((x) => validExt(x) && x.tag === tag).sort((a, b) => b.at.localeCompare(a.at))[0];
+  return currentExt(Object.values(extPregMap()).filter((x) => validExt(x) && x.tag === tag));
+}
+// 한 소의 감정 가운데 지금 상태를 정하는 것: 가장 나중에 한 감정. 다만 더 앞 수정의 공태를 뒤늦게 적은 것은 뒤 수정의 감정을 밀어내지 않는다
+function currentExt(list) {
+  return list.slice().sort((a, b) => a.at.localeCompare(b.at)).reduce((b, e) => (b && e.result === 'N' && b.svc && e.svc && dayGap(b.svc, e.svc) > 1 ? b : e), undefined);
 }
 // 이 감정(e)이 타사 수정(o)까지 판정한 것인지. 더 앞 수정일을 적어 뒤늦게 남긴 감정은 아니다 (그 앞 수정으로 임신이라고 했으면 따름)
 function judgesOther(e, o) {
@@ -3429,13 +3441,13 @@ function otherStatusText(o, day = today()) {
 function extEffective(day = today()) {
   const own = new Map();
   for (const { cow } of farmCowInseminations()) if (!own.has(cow.tag) || cow.lastDate > own.get(cow.tag)) own.set(cow.tag, cow.lastDate);
-  const calvings = LS.get('calvings', {}), best = new Map(), judged = new Map();
+  const calvings = LS.get('calvings', {}), best = new Map(), judged = new Map(), lists = new Map();
   for (const [id, e] of Object.entries(extPregMap())) {
     if (!validExt(e) || localDay(e.at) > day) continue;
-    const cur = best.get(e.tag);
-    if (cur && cur.at >= e.at) continue;
-    best.set(e.tag, { ...e, id, d: extDay(e) }); judged.set(e.tag, e);
+    if (!lists.has(e.tag)) lists.set(e.tag, []);
+    lists.get(e.tag).push({ ...e, id, d: extDay(e) });
   }
+  for (const [tag, list] of lists) { const e = currentExt(list); best.set(tag, e); judged.set(tag, e); }
   for (const [tag, e] of best) {
     const c = calvingOf(tag, calvings);
     e.calved = c && (e.svc || e.result === 'N' ? c > e.d : c >= e.d) ? c : null; // 임신인데 수정일을 모르면 감정한 날 분만도 인정
@@ -3486,6 +3498,8 @@ function saveExtPreg(farmId, tag, result, guess) {
   if (farmId == null || !/^\d{12}$/.test(tag)) return false;
   const idInList = FARMS.find((f) => String(f.id) === String(farmId))?.id;
   if (idInList != null) farmId = idInList;
+  const other = otherOf(tag);
+  if (other && !sameGroup(other.farmId, farmId)) { toast('다른 농가에 더 늦은 타사 수정이 있는 소입니다. 그 농가에서 기록하세요'); return false; }
   const label = extLabel(farmId, tag);
   const svc = askSvcDay(`${label}\n다른 수정사 수정 소 · ${result === 'Y' ? '임신' : '공태'}으로 기록합니다 (청구 없음)`, guess, tag); // 공태도 수정일을 받아 앱 기록과 순서를 맞춤
   if (svc === null) return false;
@@ -3881,7 +3895,7 @@ function otherQueueRows(rows) {
 // 감정대기에 올릴 타사 수정 (120일 미만). own = 그보다 앞선 우리 감정대기 기록 (우리 수정의 임신으로 판정할 때 씀)
 function otherPendingRows(all, ext) {
   const own = new Map();
-  for (const r of all) if (ext.get(r.tag)?.tech && isPregPending(r) && !(own.get(r.tag) && compareCowRecords(own.get(r.tag), r) > 0)) own.set(r.tag, r);
+  for (const r of all) if (ext.get(r.tag)?.tech && sameGroup(ext.get(r.tag).farmId, r.farmId) && isPregPending(r) && !(own.get(r.tag) && compareCowRecords(own.get(r.tag), r) > 0)) own.set(r.tag, r);
   return [...ext.values()].filter((e) => otherPending(e)).map((e) => ({ ...e, own: own.get(e.tag) })).sort((a, b) => a.d.localeCompare(b.d));
 }
 function pregGroupLabel({ name, owner, n, resp }) {
@@ -3954,7 +3968,7 @@ function renderPregTab() {
 }
 $('pregFarms').addEventListener('click', (e) => {
   const button = e.target.closest('[data-pfarm]');
-  if (button) pickStatusFarm('preg', records().map((r) => groupPrimaryId(r.farmId)).find((id) => String(id) === button.dataset.pfarm) ?? null);
+  if (button) pickStatusFarm('preg', [...records().map((r) => r.farmId), ...FARMS.map((f) => f.id)].map(groupPrimaryId).find((id) => String(id) === button.dataset.pfarm) ?? null);
 });
 function presumedCows() {
   return cowStatusRows('pregnant').filter((row) => !row.confirmed && !row.lastRec?.preg);
@@ -4036,7 +4050,7 @@ function farmCowPool(farmId) {
       info: pr.expected ? `${pr.ext ? `수정 ${pr.ext.svc}${pr.ext.tech ? ' 타사수정' : ''}` : '수정 ' + pr.lastDate} · 분만예정 ${monthDay(pr.expected)}` : '수정일자 없음 · 분만예정 모름', guess };
     if (w) return { ...base, ...extSource, kind: w.ext && w.open ? '다른 수정사 공태' : w.open ? '공태' : '수정대기', ext: e,
       info: w.base ? `${w.actual ? '분만' : '예상분만'} ${w.base}` : '분만일 모름', guess };
-    return { ...base, kind: '기록 없음', info: elsewhere ? `다른 농가에서 타사수정 ${found.d}` : '', guess };
+    return { ...base, kind: '기록 없음', info: elsewhere ? `다른 농가에서 타사수정 ${found.d}` : '', elsewhere, guess };
   });
 }
 function presumedMatches(farmId, digits) {
@@ -4061,8 +4075,8 @@ function renderPresumedSearch() {
         <div class="cow-status-tag">${cowStatusTagHtml(row.tag, row.farmId)}${farmOriginBadge(row.farmId, row.farm)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
         ${row.info ? `<div class="cow-status-meta">${kpnMark(esc(row.info))}</div>` : ''}
         <div class="cow-status-meta">최근: ${kpnMark(esc(cowEvents(row.tag, row.farmId, row.listDay, evIdx) || '기록 없음'))}</div>
-        ${ours ? '' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
-        ${row.judged ? judgedButtons(row) : ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
+        ${ours ? '' : row.elsewhere ? '<div class="cow-status-meta">감정은 그 농가에서 기록하세요</div>' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
+        ${row.elsewhere ? '' : row.judged ? judgedButtons(row) : ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
           : `<button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">공태</button>`}</div>`;
     }
     return `<div class="cow-status-row"><div>

@@ -30,7 +30,7 @@ function make({ ext = {}, cows = [], calvings = {} } = {}) {
   };
   vm.createContext(ctx);
   vm.runInContext([line('validExt'), line('extDay'), line('extPregMap')].join('\n') + '\n'
-    + ['extPregRead', 'calvingOf', 'extEffective', 'parseSvcDay'].map(fn).join('\n')
+    + ['extPregRead', 'calvingOf', 'currentExt', 'extEffective', 'parseSvcDay'].map(fn).join('\n')
     + '\nthis.api = { extEffective, parseSvcDay };', ctx);
   return ctx.api;
 }
