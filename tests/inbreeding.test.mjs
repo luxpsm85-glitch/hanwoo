@@ -125,3 +125,15 @@ test('개체번호 옆 등록 구분·우량 배지', () => {
   assert.deepEqual(read('KPN1|KPN2'), ['KPN1|KPN2', undefined]);
   assert.deepEqual(read(''), [undefined, undefined]);
 });
+
+test('미수 카드: 진짜 회차를 넣고 앞 수정 줄은 빼며, 기록 탭은 그대로', () => {
+  const stub = `const esc=(x)=>String(x??'');const fl=(a)=>a;const ownerOf=()=>'';const priceLabel=()=>'';const won=String;const billable=()=>true;const pstate=()=>null;const PLABEL={};const due=()=>0;const AI_ON=new Set();const aiBadge=()=>'';const canFirst=()=>false;const regBadges=()=>'';`;
+  const start = h.indexOf('function recCard('), end = h.indexOf('\n}', start) + 2;
+  const card = new Function(stub + h.slice(start, end) + ';return recCard;')();
+  const r = { id: 'x', tag: '002100000001', date: '2026-12-24', time: '10:00', kpn: 'KPN1', farm: '시험' };
+  const unpaid = card(r, true, { round: 3, sameHeat: false });
+  assert.match(unpaid, />3회차</);
+  assert.doesNotMatch(unpaid, /첫 수정|전 수정/);
+  assert.match(card(r, true, { round: 1, sameHeat: false, prevText: '' }), /앱 기록상 첫 수정/);
+  assert.doesNotMatch(h, /\.map\(recCard\)/); // 순번이 '수정 가능', 배열이 '회차'로 잘못 들어가던 오류
+});
