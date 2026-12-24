@@ -30,10 +30,10 @@ test('버전 일치: APP_VER 와 sw.js CACHE 가 같은 번호', () => {
 });
 
 test('상단 메뉴 분할: 농가관리·매출·설정 각각 독립 섹션과 메뉴 항목 존재', () => {
-  const menu = html.slice(html.indexOf('id="headerMenu"'), html.indexOf('</div>', html.indexOf('id="headerMenu"')));
-  assert.ok(menu.includes('data-tab="farm-manage">농가관리</button>'));
-  assert.ok(menu.includes('data-tab="revenue">매출</button>'));
-  assert.ok(menu.includes('data-tab="settings">설정</button>'));
+  const menu = html.slice(html.indexOf('id="headerMenu"'), html.indexOf('</dialog>', html.indexOf('id="headerMenu"')));
+  assert.ok(menu.includes('data-tab="farm-manage" data-title="농가관리">'));
+  assert.ok(menu.includes('data-tab="revenue" data-title="매출">'));
+  assert.ok(menu.includes('data-tab="settings" data-title="설정">'));
 
   const fm = sectionOf('tab-farm-manage');
   assert.ok(fm.includes('id="farmGroupRows"'));

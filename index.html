@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#eef2ef">
+<meta name="theme-color" content="#f2f4f3">
 <link rel="manifest" href="manifest.json">
 <title>수정 기록</title>
 <style>
@@ -15,19 +15,6 @@
   #headerDate { min-height:40px; padding:0 6px; border:1px solid rgba(255,255,255,.5); border-radius:8px; background:none; font-size:14px; color:#fff; white-space:nowrap; }
   .header-tools { position:relative; display:flex; align-items:center; justify-content:flex-end; gap:4px; }
   #net { min-width:0; text-align:right; overflow-wrap:anywhere; font-size:12px; line-height:1.15; padding:3px 4px; border-radius:10px; background:rgba(255,255,255,.18); }
-  #headerMenuButton { flex:none; min-width:40px; min-height:40px; padding:0; border:1px solid rgba(255,255,255,.5); border-radius:8px; color:#fff; background:none; font-size:20px; display:inline-flex; align-items:center; justify-content:center; }
-  .menu-icon { position:relative; width:18px; height:14px; display:block; }
-  .menu-icon span { position:absolute; left:0; width:100%; height:2px; background:currentColor; border-radius:2px; transition:transform 200ms var(--ease-spring), opacity 150ms ease; }
-  .menu-icon span:nth-child(1) { top:0; }
-  .menu-icon span:nth-child(2) { top:6px; }
-  .menu-icon span:nth-child(3) { top:12px; }
-  #headerMenuButton[aria-expanded="true"] .menu-icon span:nth-child(1) { transform:translateY(6px) rotate(45deg); }
-  #headerMenuButton[aria-expanded="true"] .menu-icon span:nth-child(2) { opacity:0; transform:scaleX(0); }
-  #headerMenuButton[aria-expanded="true"] .menu-icon span:nth-child(3) { transform:translateY(-6px) rotate(-45deg); }
-  #headerMenu { left:auto; width:120px; opacity:0; transform:translateY(-6px) scale(0.96); transform-origin:top right; visibility:hidden; pointer-events:none; transition:opacity 180ms ease, transform 180ms var(--ease-spring), visibility 180ms; }
-  #headerMenu.is-open { opacity:1; transform:translateY(0) scale(1); visibility:visible; pointer-events:auto; }
-  #headerMenu button { min-height:44px; }
-  #headerMenu [aria-current="page"] { background:var(--g2); color:var(--g); font-weight:700; }
   .bottom { position:fixed; left:0; right:0; bottom:0; z-index:6; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
   nav { position:relative; display:flex; max-width:560px; margin:0 auto; }
   nav button { flex:1; min-width:0; min-height:52px; border:0; background:none; padding:11px 0 12px; font-size:14px; white-space:nowrap; color:var(--mut); border-top:3px solid transparent; }
@@ -88,7 +75,7 @@
   .cow-status-warning { display:inline-block; margin-top:2px; white-space:normal; }
   .cow-status-meta { color:var(--mut); font-size:12px; overflow-wrap:anywhere; }
   .cow-status-days { flex:none; text-align:right; font-size:19px; white-space:nowrap; }
-  .cow-status-days small { display:block; font-size:11px; }
+  .cow-status-days small { display:block; font-size:12px; }
   .cow-status-old summary { min-height:44px; padding:10px 8px; cursor:pointer; font-size:14px; }
   .x { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; color:var(--red); font-size:14px; }
   .toast { position:fixed; left:50%; bottom:140px; transform:translateX(-50%); background:#222; color:#fff; padding:12px 18px; border-radius:10px; font-size:16px; z-index:9; display:none; max-width:90%; }
@@ -154,9 +141,9 @@
   .batch-num small { font-size:13px; font-weight:700; }
   .batch-line .x { min-width:26px; min-height:28px; padding:0; }
   .batch-summary { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; font-size:14px; line-height:1.3; min-height:calc(3 * 1.3em); font-weight:600; color:#2f3a32; word-break:keep-all; }
-  .batch-flag { flex:none; align-self:flex-start; padding:2px 4px; font-size:10px; font-weight:700; }
+  .batch-flag { flex:none; align-self:flex-start; padding:2px 4px; font-size:12px; font-weight:700; }
   .batch-duplicate { flex:none; width:8px; height:8px; border-radius:50%; background:var(--red); }
-  .batch-sire-toggle { flex:none; align-self:flex-start; min-height:28px; border:1px solid var(--line); background:#fff; padding:2px 5px; font-size:11px; }
+  .batch-sire-toggle { flex:none; align-self:flex-start; min-height:28px; border:1px solid var(--line); background:#fff; padding:2px 5px; font-size:12px; }
   .batch-price { margin-top:3px; padding:2px 6px; border-radius:6px; background:#fff3d6; color:#6b4a00; font-size:13px; font-weight:700; line-height:1.3; overflow-wrap:anywhere; }
   .batch-memo-row { display:flex; gap:4px; align-items:center; margin-top:3px; }
   .batch-memo-row .batch-sire-toggle { align-self:stretch; min-height:34px; }
@@ -166,7 +153,7 @@
   .batch-semen .seg { flex:none; }
   .batch-semen .batch-kpn { flex:1; min-width:0; min-height:32px; padding:2px 1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; letter-spacing:-.4px; }
   #tab-input .batch-side .seg button { min-height:32px; padding:2px 0; font-size:13px; white-space:nowrap; }
-  #tab-input .batch-semen .seg button { flex:none; min-width:0; padding:2px 2px; font-size:11px; letter-spacing:-.5px; }
+  #tab-input .batch-semen .seg button { flex:none; min-width:0; padding:2px 2px; font-size:12px; letter-spacing:-.5px; }
   #tab-input .batch-sire { min-height:36px; margin-top:3px; font-size:14px; }
   .batch-act { margin:0; }
   .batch-act button:disabled { color:#a5aca6; background:#f3f4f2; }
@@ -228,7 +215,7 @@
   .calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; text-align:center; }
   .calendar-week { padding:6px 0; font-size:13px; color:var(--mut); }
   .calendar-day { min-height:44px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:0; border:2px solid transparent; border-radius:8px; background:#f1f3f0; color:var(--tx); font-size:16px; line-height:1.1; }
-  .calendar-day small { font-size:11px; font-weight:700; }
+  .calendar-day small { font-size:12px; font-weight:700; }
   .schedule-edit { flex:1; min-width:0; min-height:36px; font-size:16px; }
   .schedule-text { cursor:text; }
   .calendar-day.has-schedule { background:var(--g); color:#fff; }
@@ -266,7 +253,7 @@
   .schedule-item.done { background:var(--g2); }
   .schedule-actions { display:flex; align-items:center; gap:5px; flex-shrink:0; }
   .schedule-actions button { min-height:36px; min-width:34px; padding:2px 5px; font-size:12.5px; border-radius:8px; white-space:nowrap; }
-  .schedule-actions [data-action="done"] { width:27px; height:26px; min-width:0; min-height:0; padding:0; font-size:10px; }
+  .schedule-actions [data-action="done"] { width:27px; height:26px; min-width:0; min-height:0; padding:0; font-size:12px; }
   .schedule-actions [data-action="assign"] { border-color:var(--g); color:var(--g); font-weight:700; }
   .schedule-handle { touch-action:none; user-select:none; -webkit-user-select:none; width:56px; min-height:36px; padding:0; font-size:22px; cursor:grab; flex-shrink:0; align-self:stretch; }
   .schedule-item.is-todo .schedule-handle { width:46px; }
@@ -298,16 +285,16 @@
   .conception-legend span::before { content:""; display:inline-block; width:10px; height:9px; margin-right:4px; background:var(--g); }
   .conception-legend span + span::before { height:3px; vertical-align:middle; background:var(--rate-b); }
   .conception-grid { display:grid; grid-template-columns:26px repeat(12, minmax(0, 1fr)); text-align:center; font-variant-numeric:tabular-nums; }
-  .conception-axis { position:relative; height:108px; color:#505b52; font-size:10px; }
+  .conception-axis { position:relative; height:108px; color:#505b52; font-size:11px; }
   .conception-axis span { position:absolute; top:0; right:3px; transform:translateY(-50%); }
   .conception-axis span:nth-child(2) { top:50%; }
   .conception-axis span:last-child { top:100%; }
   .conception-plot { position:relative; height:108px; background:linear-gradient(var(--line),var(--line)) center / 100% 1px no-repeat; box-shadow:inset 0 1px var(--line), inset 0 -1px var(--line); }
   .conception-bar { position:absolute; bottom:0; left:25%; width:50%; height:var(--a); min-height:2px; background:var(--g); }
   .conception-marker { position:absolute; left:10%; width:80%; bottom:clamp(0px, calc(var(--b) - 1px), calc(100% - 2px)); height:2px; background:var(--rate-b); box-shadow:0 0 0 1px #fff; }
-  .conception-value, .conception-month { font-size:10px; line-height:1.45; }
-  .conception-value { height:17px; font-size:9px; letter-spacing:-0.15px; font-weight:700; }
-  .conception-n { color:#505b52; font-size:9px; overflow-wrap:anywhere; }
+  .conception-value, .conception-month { font-size:11px; line-height:1.45; }
+  .conception-value { height:17px; font-size:11px; letter-spacing:-0.5px; font-weight:700; }
+  .conception-n { color:#505b52; font-size:11px; letter-spacing:-0.4px; overflow-wrap:anywhere; }
   .conception-note { padding:0 2px; color:#505b52; font-size:13px; line-height:1.55; }
   .conception-sum { margin:0 0 10px; font-size:15px; font-weight:700; }
   .conception-back { min-height:48px; margin-bottom:8px; padding:0 14px; border:1px solid var(--g); border-radius:10px; background:#fff; color:var(--g); font-size:16px; font-weight:700; }
@@ -395,10 +382,10 @@
   .revenue-up { color:var(--g); }
   .revenue-down { color:var(--red); }
   /* UI 움직임(마이크로인터랙션) — 세컨브레인 적용 */
-  .save button, .seg button, .chip:not(.schedule-handle), .btn1, .btn2, .pay, .status-action, .conception-farm, .cow-match, .farm-selected, #headerDate, #headerMenuButton, nav button {
+  .save button, .seg button, .chip:not(.schedule-handle), .btn1, .btn2, .pay, .status-action, .conception-farm, .cow-match, .farm-selected, #headerDate, #headerBack, nav button, .cow-tabs button, .menu-grid button {
     transition:transform 140ms var(--ease-spring), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
   }
-  .seg button:active:not(:disabled), .chip:not(.schedule-handle):active:not(:disabled), .btn1:active:not(:disabled), .btn2:active:not(:disabled), .pay:active:not(:disabled), .status-action:active:not(:disabled), .conception-farm:active:not(:disabled), .cow-match:active:not(:disabled), .farm-selected:active:not(:disabled), #headerDate:active:not(:disabled), #headerMenuButton:active:not(:disabled), nav button:active:not(:disabled) {
+  .seg button:active:not(:disabled), .chip:not(.schedule-handle):active:not(:disabled), .btn1:active:not(:disabled), .btn2:active:not(:disabled), .pay:active:not(:disabled), .status-action:active:not(:disabled), .conception-farm:active:not(:disabled), .cow-match:active:not(:disabled), .farm-selected:active:not(:disabled), #headerDate:active:not(:disabled), #headerBack:active, nav button:active:not(:disabled), .cow-tabs button:active, .menu-grid button:active {
     transform:scale(0.96);
   }
   .save button:active:not(:disabled) { transform:scale(0.98); }
@@ -429,14 +416,11 @@
   header { background:var(--bg); color:var(--tx); padding:6px 12px; }
   header h1 { font-size:21px; font-weight:800; letter-spacing:-.03em; }
   #headerDate { border:0; border-radius:20px; padding:0 13px; background:#fff; color:var(--tx); font-size:14px; font-weight:700; box-shadow:var(--shadow-1); }
-  #headerMenuButton { border:0; border-radius:20px; background:#fff; color:var(--tx); box-shadow:var(--shadow-1); }
   #net { display:flex; align-items:center; gap:5px; padding:0 2px; background:none; color:var(--mut); font-weight:600; }
   #net::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:#24a35a; }
   #net[data-state="wait"]::before { background:#d9821b; animation:pulse 1.1s ease-in-out infinite alternate; }
   #net[data-state="off"]::before { background:var(--red); }
   @keyframes pulse { to { opacity:.3; } }
-  #headerMenu { width:156px; padding:6px; border:0; border-radius:var(--r-card); box-shadow:var(--shadow-2); max-height:none; }
-  #headerMenu button { border:0; border-radius:var(--r-ctl); font-size:16px; font-weight:600; }
 
   /* 아래 탭: 그림 + 글자, 고른 탭 뒤로 알약이 미끄러진다 */
   .bottom { border-top:0; box-shadow:0 -1px 0 rgba(20,40,28,.08), 0 -6px 20px rgba(20,40,28,.05); }
@@ -471,7 +455,7 @@
   .seg button.on { box-shadow:0 1px 3px rgba(16,36,24,.28); }
   #payChoice { background:none; padding:0; }
   .ddlist { border:0; border-radius:16px; box-shadow:var(--shadow-2); }
-  .ddlist:not(#headerMenu):not(.hide) { animation:dropIn 180ms var(--ease-spring); }
+  .ddlist:not(.hide) { animation:dropIn 180ms var(--ease-spring); }
   @keyframes dropIn { from { opacity:0; transform:translateY(-6px); } }
 
   /* 기록: 숫자 띠, 그리고 버튼을 아래 한 줄로 내린 기록 카드 */
@@ -497,10 +481,10 @@
   .cow-status-farm h2 { padding:13px 14px 7px; font-size:17px; letter-spacing:-.02em; color:var(--tx); background:none; }
   .cow-status-row { min-height:54px; padding:6px 12px 6px 14px; border-top:0; box-shadow:inset 0 1px 0 #e8edea; }
   .cow-status-tag { font-size:14px; color:#4e5952; }
-  .cow-status-tag .badge { padding:2px 5px; font-size:11.5px; }
-  .badge.reg, .cow-status-tag .badge.reg { padding:2px 5px; font-size:11px; line-height:1.3; vertical-align:middle; text-decoration:none; display:inline-block; }
+  .cow-status-tag .badge { padding:2px 5px; font-size:12px; }
+  .badge.reg, .cow-status-tag .badge.reg { padding:2px 5px; font-size:12px; line-height:1.3; vertical-align:middle; text-decoration:none; display:inline-block; }
   .regs { display:inline-block; white-space:nowrap; }
-  .badge.age, .cow-status-tag .badge.age { padding:2px 5px; font-size:11px; line-height:1.3; vertical-align:middle; display:inline-block; text-decoration:none; background:#dcebfb; color:#134a86; }
+  .badge.age, .cow-status-tag .badge.age { padding:2px 5px; font-size:12px; line-height:1.3; vertical-align:middle; display:inline-block; text-decoration:none; background:#dcebfb; color:#134a86; }
   .kpn-hl { display:inline-block; padding:0 6px; border-radius:6px; background:#ffe27a; color:#3b2a00; font-size:1.12em; line-height:1.4; font-weight:800; white-space:nowrap; }
   #tab-input .batch-semen .batch-kpn.on { background:#ffe27a; border-color:#d9a900; color:#3b2a00; font-size:13px; font-weight:800; }
   .own-preg { min-height:36px; margin-top:4px; padding:4px 10px; border:1px solid #e8c9ae; }
@@ -604,7 +588,77 @@
   @keyframes drawCheck { from { stroke-dashoffset:36; } to { stroke-dashoffset:0; } }
   .card[data-farm] { transition:transform 140ms var(--ease-spring); }
   .card[data-farm]:active, .conception-farm:active { transform:scale(.98) !important; }
-  @media (max-width:365px) { header h1 { font-size:18px; } #headerDate { padding:0 9px; font-size:13px; } nav button { font-size:11.5px; } .cow-status-row { padding:9px 10px; } }
+  /* ---------- v66: 하단 탭 5개 · 소 현황 하단 탭 · 전체 메뉴 · 새 색과 움직임 ---------- */
+  :root { --bg:#f2f4f3; --g:#0f7446; --g2:#e0f3e8; --line:#dfe4e1; --tx:#16201b; --mut:#59645e; --nav-h:64px; --sub-h:0px; --fill:#f2f5f3; --r-card:22px; --r-ctl:14px; --shadow-1:0 1px 2px rgba(20,40,28,.04), 0 6px 20px rgba(20,40,28,.05); --ease-out:cubic-bezier(.22, 1, .36, 1); }
+  body[data-nav="cow"] { --sub-h:58px; }
+  header { padding:8px 14px; transition:box-shadow 200ms ease; }
+  header.is-scrolled { box-shadow:0 1px 0 rgba(20,40,28,.07), 0 8px 18px -10px rgba(20,40,28,.16); }
+  body[data-nav="cow"] header.is-scrolled { box-shadow:none; }
+  .header-lead { display:flex; align-items:center; min-width:0; min-height:40px; }
+  header h1 { font-size:22px; }
+  #headerBack { flex:none; width:44px; height:44px; margin:-2px 0 -2px -12px; padding:0; border:0; background:none; color:var(--tx); }
+  #headerBack svg { display:block; width:26px; height:26px; margin:auto; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  body[data-nav="all"] #headerDate { visibility:hidden; width:0; padding:0; overflow:hidden; }
+
+  .card, .cow-status-farm, .conception-farm { border-color:transparent; }
+  .btn1 { border-radius:16px; }
+  .save button { border-radius:18px; box-shadow:0 8px 22px rgba(15,116,70,.3); }
+  .btn1:not(:disabled), .save button:not(:disabled) { background:linear-gradient(180deg, #158552, #0f7446); }
+  .sum { border:0; border-radius:var(--r-card); padding:18px 6px 16px; color:#fff; background:linear-gradient(135deg, #17895a, #0b5936); box-shadow:0 10px 26px rgba(11,89,54,.24); }
+  .sum div + div { border-left-color:rgba(255,255,255,.22); }
+  .sum .mut { color:#e2f5ea; font-weight:600; }
+  .sum b { font-size:25px; }
+  #sCredit { color:#ffe08a; }
+
+  .bottom { background:#fff; border-radius:22px 22px 0 0; box-shadow:0 -1px 0 rgba(20,40,28,.05), 0 -10px 30px rgba(20,40,28,.09); }
+  nav button { justify-content:flex-start; gap:4px; padding:7px 0 6px; font-size:12.5px; }
+  nav button svg { box-sizing:content-box; height:24px; padding:3px 0; transition:transform 260ms var(--ease-out); }
+  nav button.on svg { animation:navPop 340ms var(--ease-out); }
+  @keyframes navPop { 0% { transform:scale(.8); } 55% { transform:scale(1.13); } }
+  nav button[data-nav="input"] svg { width:24px; padding:3px 15px; border-radius:15px; background:var(--g); color:#fff; stroke-width:2.6; box-shadow:0 4px 12px rgba(15,116,70,.32); }
+  .nav-indicator { top:7px; }
+  .nav-indicator::after { width:54px; }
+
+  .cow-tabs-wrap { display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden; transition:grid-template-rows 260ms var(--ease-out), opacity 180ms ease, visibility 260ms; }
+  body[data-nav="cow"] .cow-tabs-wrap { grid-template-rows:1fr; opacity:1; visibility:visible; }
+  .cow-tabs { position:relative; display:flex; width:100%; max-width:560px; min-height:0; margin:0 auto; overflow:hidden; }
+  .cow-tabs button { position:relative; z-index:1; flex:1; min-width:0; height:58px; padding:8px 0 0; border:0; background:none; color:var(--mut); font-size:16px; font-weight:700; letter-spacing:-.03em; }
+  .cow-tabs button.on { color:#fff; }
+  .cow-tabs { padding:0 12px; }
+  .cow-tabs::before { content:""; position:absolute; top:10px; left:12px; right:12px; height:46px; border-radius:16px; background:#e9eeeb; }
+  .cow-tabs-indicator { position:absolute; top:13px; left:0; height:40px; pointer-events:none; transition:transform 300ms var(--ease-out), width 300ms var(--ease-out); }
+  .cow-tabs-indicator::after { content:""; position:absolute; inset:0 3px; border-radius:13px; background:var(--g); box-shadow:0 3px 10px rgba(15,116,70,.3); }
+  .cow-tabs-indicator.is-instant { transition:none; }
+  body.kb .cow-tabs-wrap { display:none; }
+  body[data-nav="cow"] main { padding-bottom:calc(var(--nav-h) + var(--sub-h) + 28px + var(--safe-b)); }
+  .toast { bottom:calc(var(--nav-h) + var(--sub-h) + 84px + var(--safe-b)); }
+
+  .menu-head { display:flex; align-items:center; justify-content:space-between; }
+  #menuSheet .sheet { position:relative; padding-top:24px; }
+  #menuSheet .sheet::before { content:""; position:absolute; top:10px; left:50%; width:40px; height:5px; margin-left:-20px; border-radius:3px; background:#cbd4ce; }
+  #menuSheet .menu-head::before { display:none; }
+  #menuTitle { font-size:22px; }
+  #menuTitle:focus { outline:none; }
+  #menuClose { min-height:44px; color:var(--mut); }
+  #menuSheet h3 { margin:16px 4px 8px; font-size:14px; font-weight:700; color:var(--mut); }
+  .menu-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+  .menu-grid button { display:flex; flex-direction:column; align-items:center; gap:8px; min-height:92px; padding:14px 4px 10px; border:0; border-radius:20px; background:var(--fill); color:var(--tx); font-size:15px; font-weight:700; letter-spacing:-.03em; }
+  .menu-grid [aria-current="page"] { background:var(--g2); color:#0b5936; }
+  .menu-ic { display:grid; place-items:center; width:42px; height:42px; border-radius:15px; background:#fff; color:var(--g); box-shadow:0 2px 8px rgba(20,40,28,.08); }
+  .menu-ic svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .menu-name small { display:block; margin-top:2px; font-size:12.5px; font-weight:700; color:var(--red); }
+  .menu-name small:empty { display:none; }
+  #menuSheet[open] .menu-grid button { animation:riseIn 340ms var(--ease-out) backwards; }
+  #menuSheet[open] .menu-grid:nth-of-type(3) button { animation-delay:50ms; }
+  #menuSheet[open] .menu-grid:nth-of-type(4) button { animation-delay:100ms; }
+
+  @keyframes riseIn { from { opacity:0; transform:translateY(14px); } }
+  .tab-enter .cow-status-farm, .tab-enter .card, .tab-enter .sum { animation:riseIn 360ms var(--ease-out) backwards; }
+  .tab-enter .cow-status-farm:nth-child(2), .tab-enter .card:nth-child(2) { animation-delay:35ms; }
+  .tab-enter .cow-status-farm:nth-child(3), .tab-enter .card:nth-child(3) { animation-delay:70ms; }
+  .tab-enter .cow-status-farm:nth-child(n+4), .tab-enter .card:nth-child(n+4) { animation-delay:105ms; }
+  #tab-schedule.tab-enter .schedule-dock .card { animation:none; }
+  @media (max-width:365px) { header h1 { font-size:18px; } #headerDate { padding:0 9px; font-size:13px; } nav button { font-size:12px; } .cow-status-row { padding:9px 10px; } }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration:0.01ms !important; transition-delay:0s !important; animation-duration:0.01ms !important; animation-delay:0s !important; animation-iteration-count:1 !important; }
   }
@@ -613,22 +667,12 @@
 <body>
 <div id="storageAlert" class="hide" role="alert"><span id="storageMessage"></span><button id="storageClose" type="button">닫기</button></div>
 <header>
-  <h1 id="headerTitle">수정 입력</h1>
-  <button id="headerDate" type="button" aria-label="수정일 변경"><time id="headerDay"></time></button>
-  <div class="header-tools">
-    <span id="net">확인 중</span>
-    <button id="headerMenuButton" type="button" aria-label="메뉴" aria-expanded="false" aria-controls="headerMenu"><span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span></button>
-    <div class="ddlist" id="headerMenu" inert>
-      <button type="button" data-tab="unpaid">미수</button>
-      <button type="button" data-tab="revenue">매출</button>
-      <button type="button" data-tab="preg-log">감정일지</button>
-      <button type="button" data-tab="conception">성과지표</button>
-      <button type="button" data-tab="calf">송아지 판매</button>
-      <button type="button" data-tab="farm-manage">농가관리</button>
-      <button type="button" data-tab="absence">부재 기간</button>
-      <button type="button" data-tab="settings">설정</button>
-    </div>
+  <div class="header-lead">
+    <button id="headerBack" class="hide" type="button" aria-label="뒤로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="headerTitle">수정 입력</h1>
   </div>
+  <button id="headerDate" type="button" aria-label="수정일 변경"><time id="headerDay"></time></button>
+  <div class="header-tools"><span id="net">확인 중</span></div>
 </header>
 
 <main>
@@ -963,16 +1007,45 @@
 </main>
 
 <div class="bottom">
-  <nav>
-    <button type="button" data-tab="breed-wait" data-title="수정대기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M17 3v4h4"/></svg>수정대기</button>
-    <button type="button" data-tab="pregnant" data-title="임신"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z"/></svg>임신</button>
-    <button type="button" data-tab="preg" data-title="감정대기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/><path d="M8.300 11.200l1.900 1.900 3.500-3.800"/></svg>감정대기</button>
-    <button type="button" data-tab="list" data-title="수정 기록"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.500" width="14" height="17" rx="3"/><path d="M9 8.500h6M9 12h6M9 15.500h3.500"/></svg>기록</button>
-    <button type="button" data-tab="input" data-title="수정 입력" class="on" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 8.300v7.400M8.300 12h7.400"/></svg>입력</button>
-    <button type="button" data-tab="schedule" data-title="일정"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/></svg>일정</button>
+  <div class="cow-tabs-wrap" id="cowTabsWrap" inert>
+    <div class="cow-tabs" id="cowTabs" role="group" aria-label="소 현황에서 볼 목록">
+      <span class="cow-tabs-indicator" id="cowTabsIndicator" aria-hidden="true"></span>
+      <button type="button" data-tab="breed-wait">수정대기</button>
+      <button type="button" data-tab="pregnant">임신</button>
+      <button type="button" data-tab="preg">감정대기</button>
+    </div>
+  </div>
+  <nav aria-label="주 메뉴">
+    <button type="button" data-nav="cow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4c0 2.200 1 3.500 3 4M19 4c0 2.200-1 3.500-3 4"/><path d="M8 8c1-.8 2.500-1 4-1s3 .2 4 1l3 .8c0 1.900-1.300 3-3 3l-.6 5.200c-.2 2-1.600 3.500-3.400 3.500s-3.200-1.500-3.400-3.500L8 11.800c-1.700 0-3-1.100-3-3z"/><path d="M10.500 17.300h3"/></svg>소 현황</button>
+    <button type="button" data-nav="list"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.500" width="14" height="17" rx="3"/><path d="M9 8.500h6M9 12h6M9 15.500h3.500"/></svg>기록</button>
+    <button type="button" data-nav="input" class="on" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>입력</button>
+    <button type="button" data-nav="schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/></svg>일정</button>
+    <button type="button" data-nav="all" id="menuButton" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="4.500" width="6" height="6" rx="2"/><rect x="13.500" y="4.500" width="6" height="6" rx="2"/><rect x="4.500" y="13.500" width="6" height="6" rx="2"/><rect x="13.500" y="13.500" width="6" height="6" rx="2"/></svg>전체</button>
     <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
   </nav>
 </div>
+<dialog id="menuSheet" class="btm" aria-labelledby="menuTitle">
+  <div class="sheet" id="headerMenu">
+    <div class="menu-head"><div class="t" id="menuTitle" tabindex="-1" autofocus>전체 메뉴</div><button type="button" class="x" id="menuClose">닫기</button></div>
+    <h3>돈</h3>
+    <div class="menu-grid">
+      <button type="button" data-tab="unpaid" data-title="미수"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="6" width="17" height="12" rx="3"/><path d="M3.500 10h17M7 14.500h3"/></svg></span><span class="menu-name">미수<small id="menuUnpaid"></small></span></button>
+      <button type="button" data-tab="revenue" data-title="매출"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8"/><path d="M15.500 7H20v4.500"/></svg></span><span class="menu-name">매출</span></button>
+      <button type="button" data-tab="calf" data-title="송아지 판매"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.500 4H19a1 1 0 0 1 1 1v6.500l-8 8a2 2 0 0 1-2.800 0L4.500 14.800a2 2 0 0 1 0-2.800z"/><circle cx="15.800" cy="8.200" r="1.200"/></svg></span><span class="menu-name">송아지 판매</span></button>
+    </div>
+    <h3>성적</h3>
+    <div class="menu-grid">
+      <button type="button" data-tab="conception" data-title="성과지표"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19v-6M12 19V5M18 19v-9"/></svg></span><span class="menu-name">성과지표</span></button>
+      <button type="button" data-tab="preg-log" data-title="감정일지"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h11a1.500 1.500 0 0 1 1.500 1.500V20H7.500A2 2 0 0 1 5.500 18V4.500A.5.5 0 0 1 6 4z"/><path d="M9 9l1.800 1.800L14.500 7.500M9 15h6"/></svg></span><span class="menu-name">감정일지</span></button>
+    </div>
+    <h3>관리</h3>
+    <div class="menu-grid">
+      <button type="button" data-tab="farm-manage" data-title="농가관리"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10l8-5.500L20 10v10z"/><path d="M9.500 20v-6h5v6"/></svg></span><span class="menu-name">농가관리</span></button>
+      <button type="button" data-tab="absence" data-title="부재 기간"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M10 13.500l4 4M14 13.500l-4 4"/></svg></span><span class="menu-name">부재 기간</span></button>
+      <button type="button" data-tab="settings" data-title="설정"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.500M12 18v2.500M3.500 12H6M18 12h2.500M6 6l1.800 1.800M16.200 16.200L18 18M18 6l-1.800 1.800M7.800 16.200L6 18"/></svg></span><span class="menu-name">설정</span></button>
+    </div>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status"></div>
 <div id="saveNotice" class="hide" role="status"></div>
 <dialog id="recordEdit" class="btm" aria-labelledby="recordEditTitle">
@@ -5949,9 +6022,9 @@ async function sync() {
 }
 function updateSyncInfo() {
   const n = allRecs().filter((r) => !r.synced).length, last = LS.get('lastSync', null), url = LS.get('sheetUrl', '') && LS.get('sheetKey', '');
-  $('net').textContent = navigator.onLine ? (n ? `대기 ${n}` : '온라인') : `오프라인${n ? ' · 대기 ' + n : ''}`;
+  $('net').textContent = navigator.onLine ? (n ? `보낼 것 ${n}` : '온라인') : `오프라인${n ? ' · 보낼 것 ' + n : ''}`;
   $('net').dataset.state = !navigator.onLine ? 'off' : n ? 'wait' : 'ok';
-  $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>전송 대기 ${esc(n)}건${last ? '<br>마지막 전송 ' + esc(new Date(last).toLocaleString('ko-KR')) : ''}`;
+  $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>보낼 것 ${esc(n)}건${last ? '<br>마지막 전송 ' + esc(new Date(last).toLocaleString('ko-KR')) : ''}`;
 }
 $('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
 $('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) { toast('계좌 문구가 저장되지 않았습니다'); $('payAccount').value = LS.get('payAccount', ''); } });
@@ -6804,6 +6877,7 @@ dragToClose($('scheduleCalendar'), () => $('calendarClose').click());
 dragToClose($('recentBg').firstElementChild, () => $('recentClose').click());
 dragToClose($('payBg').firstElementChild, () => $('payCancel').click());
 dragToClose($('saveAsk'), () => $('saveAsk').close());
+dragToClose($('menuSheet'), () => $('menuSheet').close());
 // 저장 확인 창. run(ask)을 처음 부를 때는 확인 글만 받고 멈춘다(ask가 false → 아무것도 저장 안 함).
 // [저장]을 누르면 run을 처음부터 다시 돌려 모든 검사를 새로 하고, 글과 대상(key)이 그대로일 때만 저장한다. 달라졌으면 다시 묻는다.
 let askRun = null, askText = '', askKey = '', askAt = 0;
@@ -6918,46 +6992,110 @@ function playFlipTop(root, selector, keyFn, beforeMap, duration = 200, skipEl = 
 let curTab = 'input';
 const tabScroll = {};
 const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence', 'calf', 'farm-manage', 'revenue'];
-const navOrder = [...document.querySelectorAll('.bottom nav button')].map((b) => b.dataset.tab);
-const headerMenuButton = $('headerMenuButton'), headerMenu = $('headerMenu');
-const isHeaderMenuOpen = () => headerMenu.classList.contains('is-open');
-function setHeaderMenu(open) {
-  headerMenu.classList.toggle('is-open', open);
-  headerMenu.inert = !open;
-  headerMenuButton.setAttribute('aria-expanded', String(open));
+const COW_TABS = ['breed-wait', 'pregnant', 'preg'];
+const navOrder = [...COW_TABS, 'list', 'input', 'schedule']; // 좌우로 밀 때의 차례
+const navKeyOf = (t) => (COW_TABS.includes(t) ? 'cow' : navOrder.includes(t) ? t : 'all');
+let lastCowTab = 'breed-wait'; // 소 현황을 누르면 마지막에 보던 목록으로
+const navBtnOf = (t) => document.querySelector(`.bottom nav button[data-nav="${navKeyOf(t)}"]`);
+const cowBtnOf = (t) => document.querySelector(`#cowTabs button[data-tab="${t}"]`);
+const navBars = () => [$('navIndicator'), $('cowTabsIndicator')];
+function placeBar(bar, a, b = null, p = 0) {
+  if (!bar || !a) return;
+  const to = b || a;
+  bar.style.width = `${a.offsetWidth + (to.offsetWidth - a.offsetWidth) * p}px`;
+  bar.style.transform = `translateX(${a.offsetLeft + (to.offsetLeft - a.offsetLeft) * p}px)`;
 }
 function updateNavIndicator(instant = false) {
-  const nav = document.querySelector('.bottom nav'), bar = $('navIndicator');
-  if (!nav || !bar) return;
-  nav.classList.add('has-indicator');
-  const active = nav.querySelector('button.on');
-  if (!active) { bar.classList.remove('is-visible'); return; }
-  if (instant) bar.classList.add('is-instant');
-  bar.style.width = `${active.offsetWidth}px`;
-  bar.style.transform = `translateX(${active.offsetLeft}px)`;
-  bar.classList.add('is-visible');
-  if (instant) { void bar.offsetWidth; bar.classList.remove('is-instant'); }
+  for (const [bar, btn] of [[$('navIndicator'), navBtnOf(curTab)], [$('cowTabsIndicator'), cowBtnOf(curTab)]]) {
+    if (!btn) continue;
+    if (instant) bar.classList.add('is-instant');
+    placeBar(bar, btn);
+    bar.classList.add('is-visible');
+    if (instant) { void bar.offsetWidth; bar.classList.remove('is-instant'); }
+  }
 }
 addEventListener('resize', () => updateNavIndicator(true));
 function setActiveTab(t, { instantIndicator = false } = {}) {
   if (!tabNames.includes(t)) return false;
   if (t !== curTab) statusFarmPickers[curTab]?.close();
+  const key = navKeyOf(t), changed = t !== curTab, wasCow = document.body.dataset.nav === 'cow';
   curTab = t;
-  setHeaderMenu(false);
-  for (const b of document.querySelectorAll('.bottom nav button')) { b.classList.toggle('on', b.dataset.tab === t); if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  if (key === 'cow') lastCowTab = t;
+  if ($('menuSheet').open) $('menuSheet').close();
+  document.body.dataset.nav = key;
+  $('cowTabsWrap').inert = key !== 'cow';
+  const mark = (b, on) => { b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); };
+  for (const b of document.querySelectorAll('.bottom nav button')) mark(b, b.dataset.nav === key);
+  for (const b of document.querySelectorAll('#cowTabs button, #headerMenu [data-tab]')) mark(b, b.dataset.tab === t);
+  if (key === 'cow' && !wasCow) { const bar = $('cowTabsIndicator'); bar.classList.add('is-instant'); placeBar(bar, cowBtnOf(t)); void bar.offsetWidth; bar.classList.remove('is-instant'); }
   updateNavIndicator(instantIndicator);
   for (const s of tabNames) $('tab-' + s).classList.toggle('hide', s !== t);
-  let title = document.querySelector('.bottom nav button.on')?.dataset.title || '수정 기록';
-  for (const b of headerMenu.querySelectorAll('button')) {
-    if (b.dataset.tab === t) {
-      b.setAttribute('aria-current', 'page');
-      title = b.textContent;
-    } else b.removeAttribute('aria-current');
+  const title = { cow: '소 현황', list: '수정 기록', input: '수정 입력', schedule: '일정' }[key]
+    || document.querySelector(`#headerMenu [data-tab="${t}"]`)?.dataset.title || '수정 기록';
+  $('headerBack').classList.toggle('hide', key !== 'all');
+  if ($('headerTitle').textContent !== title) {
+    $('headerTitle').textContent = title;
+    if (changed && !instantIndicator && !prefersReducedMotion()) $('headerTitle').animate([{ opacity: 0, transform: 'translateY(7px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
-  $('headerTitle').textContent = title;
   if (t !== 'input') { closeKpn(); closeFarmSearch(); }
+  tabTrail = trailFor(t);
+  syncHistory();
   return true;
 }
+// ---------- 폰 뒤로가기 ----------
+// 브라우저 기록 한 칸마다 '지금까지 열린 화면 줄'(trail)을 적는다: 입력(첫 화면) → 아래 탭 → 전체 메뉴 화면 → 농가 상세 → 열린 창.
+// 뒤로를 누르면 맨 뒤 하나만 닫는다. 탭을 여러 번 바꿔도 줄이 길어지지 않아 뒤로를 여러 번 누를 일이 없다.
+let tabTrail = ['input'], trailReady = false, trailWait = 0;
+const LAYER_CLOSE = { scheduleCalendar: 'calendarClose', recentBg: 'recentClose', payBg: 'payCancel' };
+function trailFor(t) {
+  if (t === 'input') return ['input'];
+  if (navOrder.includes(t)) return ['input', t];
+  return [...tabTrail.filter((x) => navOrder.includes(x)), t];
+}
+const openLayer = () => [...document.querySelectorAll('dialog[open], .sheet-bg.is-open')].pop() || null;
+const detailBack = () => (curTab === 'unpaid' && !$('unpaidDetail').classList.contains('hide') ? $('unpaidBack')
+  : curTab === 'conception' ? document.querySelector('#conceptionDetail:not(.hide) .conception-back, #conceptionDetail:not(.hide) #conceptionBack') : null);
+const trailNow = () => [...tabTrail, ...(detailBack() ? ['#detail'] : []), ...(openLayer() ? ['#layer'] : [])];
+const trailOf = (state) => (Array.isArray(state?.trail) && state.trail.length ? state.trail : ['input']);
+function syncHistory() {
+  if (!trailReady || trailWait) return;
+  const have = trailOf(history.state), want = trailNow();
+  if (have.join() === want.join()) return;
+  if (have.length > want.length) {
+    trailWait = setTimeout(() => { trailWait = 0; }, 1000);
+    history.go(want.length - have.length); // popstate가 온 뒤 나머지를 맞춘다
+    return;
+  }
+  history.replaceState({ trail: want.slice(0, have.length) }, '');
+  for (let i = have.length; i < want.length; i++) history.pushState({ trail: want.slice(0, i + 1) }, '');
+}
+function closeLayer(el) {
+  if (LAYER_CLOSE[el.id]) { $(LAYER_CLOSE[el.id]).click(); return; }
+  if (el.dispatchEvent(new Event('cancel', { cancelable: true })) && el.open) el.close();
+}
+addEventListener('popstate', (e) => {
+  if (trailWait) { clearTimeout(trailWait); trailWait = 0; syncHistory(); return; }
+  if (!trailReady) return;
+  const have = trailOf(e.state);
+  if (have.length < trailNow().length) {
+    const layer = openLayer(), detail = detailBack();
+    if (layer) closeLayer(layer);
+    else if (detail) detail.click();
+    else showTab(have.filter((x) => tabNames.includes(x)).pop() || 'input');
+  }
+  syncHistory();
+});
+function startHistory() {
+  const old = trailOf(history.state).filter((x) => tabNames.includes(x));
+  if (old[old.length - 1] === curTab) tabTrail = old; // 새로고침하면 앞 화면 줄을 이어 쓴다
+  if (!history.state?.trail) history.replaceState({ trail: ['input'] }, '');
+  trailReady = true;
+  const watch = new MutationObserver(syncHistory);
+  for (const el of document.querySelectorAll('dialog, .sheet-bg, #unpaidDetail, #conceptionDetail')) watch.observe(el, { attributes: true, attributeFilter: ['open', 'class'] });
+  syncHistory();
+}
+$('headerBack').onclick = () => { if (trailReady && !trailWait && trailOf(history.state).length > 1) history.back(); else showTab('input'); };
+addEventListener('scroll', () => document.querySelector('header').classList.toggle('is-scrolled', scrollY > 6), { passive: true });
 function renderTab(t) {
   if (t === 'input') {
     renderFarms(); renderFarmSelection();
@@ -6985,15 +7123,23 @@ function showTab(t, { fromSwipe = false, skipRender = false, scrollY = null } = 
   setActiveTab(t); if (!fromSwipe && prev !== t) playEnter($('tab-' + t)); if (!skipRender) renderTab(t); scrollTo(0, scrollY ?? tabScroll[t] ?? 0); saveDraft();
   if (!fromSwipe && prev !== t && !prefersReducedMotion()) {
     const i0 = navOrder.indexOf(prev), i1 = navOrder.indexOf(t);
-    if (i0 >= 0 && i1 >= 0) {
-      const dir = i1 > i0 ? 1 : -1;
-      $('tab-' + t).animate([{ transform: `translate3d(${dir * 22}px, 0, 0)`, opacity: 0.6 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    {
+      const deep = i0 < 0 || i1 < 0, dir = i1 < 0 ? 1 : i0 < 0 ? -1 : i1 > i0 ? 1 : -1; // 전체 메뉴 화면은 오른쪽에서 들어오고 왼쪽으로 돌아간다
+      $('tab-' + t).animate([{ transform: `translate3d(${dir * (deep ? 48 : 26)}px, 0, 0)`, opacity: deep ? 0 : 0.4 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }], { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
     }
   }
 }
+function tapTab(t) {
+  if (t !== curTab) return showTab(t);
+  abortSwipe(); renderTab(t); // 보고 있는 탭을 다시 누르면 새로 그리고 맨 위로
+  scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+}
 document.querySelector('.bottom nav').addEventListener('click', (e) => {
-  const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) showTab(t);
+  const key = e.target.closest('button[data-nav]')?.dataset.nav;
+  if (key === 'all') openMenu();
+  else if (key) tapTab(key === 'cow' ? (navKeyOf(curTab) === 'cow' ? curTab : lastCowTab) : key);
 });
+$('cowTabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) tapTab(t); });
 // 좌우로 밀어 아래 탭을 차례로 넘김 (네이티브 ViewPager 방식: 2화면 동시 1:1 추종 + 하단 알약 실시간 보간 + 스프링 착지)
 function swipeRubberBand(dx, width) {
   if (!dx || !width) return 0;
@@ -7016,17 +7162,13 @@ function swipeShouldCommit(dx, vx, width) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let sw = null, settling = null;
   const neighbor = (dx) => { const i = order.indexOf(curTab), j = i + (dx < 0 ? 1 : -1); return i >= 0 && j >= 0 && j < order.length ? order[j] : null; };
-  const navBtnOf = (tab) => document.querySelector(`.bottom nav button[data-tab="${tab}"]`);
   const lerpIndicator = (fromTab, toTab, p) => {
-    const bar = $('navIndicator'), a = navBtnOf(fromTab), b = toTab ? navBtnOf(toTab) : null;
-    if (!bar || !a) return;
-    bar.classList.add('is-instant', 'is-visible');
-    const x0 = a.offsetLeft, w0 = a.offsetWidth;
-    if (!b) { bar.style.width = `${w0}px`; bar.style.transform = `translateX(${x0}px)`; return; }
+    for (const bar of navBars()) bar.classList.add('is-instant', 'is-visible');
     const clamped = Math.max(0, Math.min(1, p));
-    bar.style.width = `${w0 + (b.offsetWidth - w0) * clamped}px`;
-    bar.style.transform = `translateX(${x0 + (b.offsetLeft - x0) * clamped}px)`;
+    placeBar($('navIndicator'), navBtnOf(fromTab), toTab && navBtnOf(toTab), clamped);
+    placeBar($('cowTabsIndicator'), cowBtnOf(fromTab), toTab && cowBtnOf(toTab), clamped);
   };
+  const releaseBars = () => { for (const bar of navBars()) { void bar.offsetWidth; bar.classList.remove('is-instant'); } };
   const cleanupPeer = (peerEl, keepVisible = false) => {
     if (!peerEl) return;
     peerEl.getAnimations().forEach((a) => a.cancel());
@@ -7048,8 +7190,7 @@ function swipeShouldCommit(dx, vx, width) {
     if (!s) return;
     cleanupCur(s.curEl);
     cleanupPeer(s.peerEl, false);
-    const bar = $('navIndicator');
-    if (bar) { void bar.offsetWidth; bar.classList.remove('is-instant'); }
+    releaseBars();
     updateNavIndicator(false);
   };
   const preparePeer = (s, nextTab, dir) => {
@@ -7075,7 +7216,7 @@ function swipeShouldCommit(dx, vx, width) {
   };
   document.addEventListener('touchstart', (e) => {
     if (sw) abortSwipe(); else flushSettling();
-    if (e.touches.length !== 1 || document.querySelector('dialog[open], .sheet-bg.is-open') || isHeaderMenuOpen()) return;
+    if (e.touches.length !== 1 || document.querySelector('dialog[open], .sheet-bg.is-open')) return;
     if (!order.includes(curTab)) return;
     if (e.target.closest('input, textarea, select, dialog, .ddlist, .schedule-handle, .bottom')) return;
     for (let el = e.target; el && el !== document.body; el = el.parentElement) {
@@ -7123,8 +7264,7 @@ function swipeShouldCommit(dx, vx, width) {
   const finish = (cancelled) => {
     const s = sw; sw = null;
     if (!s || s.lock !== 'x') return;
-    const bar = $('navIndicator');
-    if (bar) { void bar.offsetWidth; bar.classList.remove('is-instant'); }
+    releaseBars();
     const vx = swipeVelocity(s.samples, performance.now());
     const dx = s.dx, w = s.w, dir = s.dir;
     const hasSelection = !!(window.getSelection && String(window.getSelection()));
@@ -7155,11 +7295,8 @@ function swipeShouldCommit(dx, vx, width) {
       showTab(s.nextTab, { fromSwipe: true, skipRender: s.rendered.has(s.nextTab), scrollY: s.peerScroll ?? 0 });
     };
     if (still.matches) { commit(); return; }
-    const targetBtn = navBtnOf(s.nextTab);
-    if (bar && targetBtn) {
-      bar.style.width = `${targetBtn.offsetWidth}px`;
-      bar.style.transform = `translateX(${targetBtn.offsetLeft}px)`;
-    }
+    placeBar($('navIndicator'), navBtnOf(s.nextTab));
+    placeBar($('cowTabsIndicator'), cowBtnOf(s.nextTab));
     const a1 = s.curEl.animate([{ transform: curFrom }, { transform: `translate3d(${-dir * w}px, 0, 0)` }], { duration: dur, easing: ease, fill: 'forwards' });
     const a2 = s.peerEl.animate([{ transform: peerFrom }, { transform: 'translate3d(0, 0, 0)' }], { duration: dur, easing: ease, fill: 'forwards' });
     let finished = false;
@@ -7171,20 +7308,18 @@ function swipeShouldCommit(dx, vx, width) {
   document.addEventListener('touchend', () => finish(false), { passive: true });
   document.addEventListener('touchcancel', () => finish(true), { passive: true });
 }
-headerMenuButton.addEventListener('click', () => setHeaderMenu(!isHeaderMenuOpen()));
-headerMenu.addEventListener('click', (e) => {
-  const button = e.target.closest('button[data-tab]');
-  if (!button) return;
-  showTab(button.dataset.tab);
-  headerMenuButton.focus({ preventScroll: true });
-});
-document.addEventListener('click', (e) => {
-  if (isHeaderMenuOpen() && !headerMenuButton.contains(e.target) && !headerMenu.contains(e.target)) setHeaderMenu(false);
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !isHeaderMenuOpen()) return;
-  setHeaderMenu(false);
-  headerMenuButton.focus({ preventScroll: true });
+function openMenu() {
+  if ($('menuSheet').open) return;
+  const n = unpaidGroups(records().filter((r) => due(r) > 0), true).length;
+  $('menuUnpaid').textContent = n ? `${n}곳` : '';
+  hideKeyboard();
+  $('menuSheet').showModal();
+}
+$('menuClose').onclick = () => $('menuSheet').close();
+$('menuSheet').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) { e.currentTarget.close(); return; }
+  const t = e.target.closest('button[data-tab]')?.dataset.tab;
+  if (t) showTab(t);
 });
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('is-on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('is-on'), Math.min(5000, Math.max(2500, String(m).length * 80))); }
@@ -7267,6 +7402,7 @@ function migrateTodayPrice() {
   // 꺼지기 전 보던 탭을 데이터 불러오기 전에 먼저 띄워서 '입력 화면이 깜빡 떴다 바뀌는' 현상 제거
   { const d0 = LS.get('draft', null); if (d0 && Date.now() - d0.t < DRAFT_MS && d0.tab && d0.tab !== 'input') setActiveTab(d0.tab, { instantIndicator: true }); else updateNavIndicator(true); }
   const setupNow = await autoSetup();
+  startHistory();
   if (!isPublic && LS.get('sheetUrl', '')) $('moveCard').classList.remove('hide');
   await loadData();
   renderFarms(); renderCows();
