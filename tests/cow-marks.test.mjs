@@ -43,7 +43,7 @@ const source = [
     'extPregRead', 'extEffective', 'extFarm', 'cowStatusRows', 'cowStatusTagHtml', 'presumedCows', 'pregListOf',
     'pregSearchPool', 'judgedRows', 'farmCowPool', 'pregText', 'calvingDate', 'unpaidGroups', 'renderRecent', 'bkRead', 'validFarmGroups',
     'renderPregTab', 'pregQueueRows', 'pregGroupLabel', 'pregTechLabel', 'heatGroup', 'heatAnchor', 'pregUpdate', 'setPreg', 'recordsChanged',
-    'backupSnapshot', 'applyBackup', 'normalizeAbsence', 'otherServices', 'otherOf', 'otherStatusText', 'otherPendingRows', 'otherQueueRows',
+    'backupSnapshot', 'applyBackup', 'normalizeAbsence', 'otherServices', 'latestExt', 'judgesOther', 'ownLastDay', 'otherOf', 'otherStatusText', 'otherPendingRows', 'otherQueueRows',
     'extStatusRowHtml', 'pregCardState', 'planPregCards'].map(fn),
   decl('validExcludedFarms'),
   html.split('\n').find((line) => line.startsWith('function refreshLater(')),
@@ -296,6 +296,38 @@ test('입력 카드의 임신·공태: 타사 수정이 최근이면 우리 기�
   assert.deepEqual(plan.exts.map((x) => [x.tag, x.want, x.other.d]), [[tag(1), 'Y', '2026-11-20']]);
   assert.deepEqual(plan.items.map((x) => x.rec.id), ['rec-2']);
   assert.equal(plan.problems.length, 0);
+});
+
+test('타사 감정이 더 최근이면 입력 카드의 임신을 우리 옛 기록(책임수정 청구)에 붙이지 않는다', async () => {
+  const x = { farmId: 'f', farm: '', tag: tag(1), result: 'N', at: '2026-12-20', svc: '2026-11-20' };
+  const e = setup({ records: [rec(1, { date: '2026-10-01', resp: true })], extPreg: { a: x } });
+  await e.load([techFarm([svc(1, '2026-11-20', 1)])]);
+  const plan = (cid) => e.json("planPregCards([{ mid: '000', nine: '000000001', act: 'preg', cid: '" + cid + "' }], 'f', '" + day + "', records())");
+  const p = plan('c1');
+  assert.equal(p.items.length + p.exts.length, 0);
+  assert.match(p.problems[0].reason, /다른 수정사 감정/);
+  // 저장이 중간에 실패해 타사 감정만 남은 카드는 다시 저장해도 같은 대상
+  e.run("LS.set('extPreg', { 'x-c1': " + JSON.stringify(x) + " })");
+  assert.deepEqual(plan('c1').exts.map((y) => y.other.d), ['2026-11-20']);
+  assert.equal(plan('c1').items.length, 0);
+});
+
+test('더 앞 수정일로 뒤늦게 남긴 감정은 최신 타사 수정을 가리지 않는다', async () => {
+  const x = (n, result, svcDay) => ({ farmId: 'f', farm: '', tag: tag(n), result, at: '2026-12-20', svc: svcDay });
+  const e = setup({ records: [rec(2, { date: '2026-11-15' })], extPreg: { a: x(1, 'N', '2026-10-01'), b: x(2, 'Y', '2026-10-01'), c: x(3, 'Y', '2026-10-01'), d: x(4, 'N', '') } });
+  await e.load([techFarm([1, 2, 3, 4].map((n) => svc(n, '2026-12-01', 1)))]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => !!e.json("extEffective().get('" + tag(n) + "') || {}").tech), [true, true, false, false]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => e.run("!!otherOf('" + tag(n) + "')")), [true, true, false, false]);
+});
+
+test('다른 농가에서 받은 타사 수정은 이 농가의 감정 대상으로 쓰지 않는다', async () => {
+  const e = setup({ records: [rec(1, { date: '2026-10-01', resp: true })] });
+  await e.load([farm([row(1)]), techFarm([svc(1, '2026-11-20', 1)], 'x')]);
+  const p = e.json("planPregCards([{ mid: '000', nine: '000000001', act: 'preg', cid: 'c1' }], 'f', '" + day + "', records())");
+  assert.match(p.problems[0].reason, /다른 농가에 더 늦은 타사 수정/);
+  const own = e.json("farmCowPool('f').find((c) => c.tag === '" + tag(1) + "')");
+  assert.equal(own.kind, '기록 없음');
+  assert.match(own.info, /다른 농가에서 타사수정 2026-11-20/);
 });
 
 test('개월령: 생년월일 칸을 읽어 번호 옆에 붙이고, 모르거나 틀린 값은 붙이지 않는다', async () => {
