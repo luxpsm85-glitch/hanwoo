@@ -825,6 +825,11 @@
 
 <!-- 농가관리 -->
 <section id="tab-farm-manage" class="hide" aria-label="농가관리">
+  <div class="card hide" id="tempFarmCard">
+    <h2>신규(임시) 농가</h2>
+    <p class="mut">정식 농가 자료가 들어오면 소 번호를 대조해 자동으로 합칩니다.</p>
+    <div id="tempFarmRows"></div>
+  </div>
   <div class="card">
     <h2>농가 묶기</h2>
     <div id="farmGroupRows"></div>
@@ -1293,12 +1298,12 @@ async function sheetCall(action, extra = {}) {
 }
 // 농가·소·정액 목록: 휴대폰에 저장해 둔 것이 있으면 그걸로 바로 연다(시트 기다리지 않음).
 // 시트의 새 목록은 화면을 되살린 뒤 뒤에서 받아 바꾼다(refreshLists). 저장본이 없을 때만 시트를 기다림.
-let listsFromCache = false;
+let listsFromCache = false, sheetListsFresh = false; // sheetListsFresh: 이번에 시트에서 새 목록을 받았는지 (임시 농가 합치기는 이때만)
 async function loadLists() {
   const c0 = LS.get('lists', null);
   if (c0 && c0.farms && c0.farms.length) { listsFromCache = true; return c0; }
   if (navigator.onLine && LS.get('sheetUrl', '')) {
-    try { const j = await sheetCall('lists'); if (j.farms.length) { LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() }); return j; } } catch (e) { /* 아래로 */ }
+    try { const j = await sheetCall('lists'); if (j.farms.length) { LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() }); sheetListsFresh = true; return j; } } catch (e) { /* 아래로 */ }
   }
   const c = LS.get('lists', null);
   if (c && c.farms && c.farms.length) return c;
@@ -1412,9 +1417,10 @@ async function loadData() {
   }
 }
 // 받은 목록을 앱에 넣음 (처음 열 때, 뒤에서 새로 받았을 때 공통)
-function copyLocalFarmCows(local, target) {
-  const known = new Set(target.cows.map(cowTag));
-  target.cows.push(...(local.cows || []).filter((c) => !known.has(cowTag(c))));
+function copyLocalFarmCows(local, target, farms = FARMS) {
+  // 이미 있는 소와, 정식 목록에서 다른 농가에 있는 소는 옮기지 않는다
+  const known = new Set(farms.filter((f) => !f.isNew).concat(target).flatMap((f) => (f.cows || []).map(cowTag)));
+  target.cows.push(...(local.cows || []).filter((c) => !known.has(cowTag(c))).map((c) => ({ ...c, local: true }))); // local: 정식 목록에 없는 소 (합치기 근거로 쓰지 않음)
 }
 function useLists(f, s) {
   // 시트 행: [개체번호12, 마지막수정일, 혈통, 최근수정일?, 수정사인덱스?, H/R:상태:날짜?]
@@ -1442,7 +1448,7 @@ function useLists(f, s) {
   for (const x of LS.get('myFarms', [])) {
     if (f.some((y) => y.id === x.id)) continue;
     const target = x.replacedBy && f.find((y) => y.id === x.replacedBy);
-    if (target) copyLocalFarmCows(x, target);
+    if (target) copyLocalFarmCows(x, target, f);
     f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
   }
   FARMS = f; SEMEN = s;
@@ -1468,6 +1474,7 @@ async function refreshLists() {
     LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
     const oldFarm = st.farm;
     useLists(j.farms, j.semen);
+    sheetListsFresh = true;
     const f = oldFarm && FARMS.find((x) => x.id === oldFarm.id);
     if (oldFarm) {
       st.farm = f || { ...oldFarm, cows: [], missing: true };
@@ -1489,6 +1496,7 @@ async function refreshLists() {
     if (!$('recentBg').inert) renderRecent();
     if (editRecord) renderRecordEditMark();
     if (kpnCow) renderKpn({ refresh: true });
+    linkTemporaryFarms();
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
 }
@@ -1699,8 +1707,8 @@ function renderFarms() {
   const hidden = exact.some((f) => !inputFarm(f));
   const same = exact.some((f) => farmNameKey(f.name) === q);
   const appRates = list.length ? farmAppEstimatedRates() : null;
-  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>새 농가</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${groupSize(f) ? `<small>${esc(groupSize(f))}</small>` : ''}${rateBadgeHtml(f, appRates)}</button>`).join('')
-    + (hidden ? `<span class="mut">${esc(HIDDEN_FARM_HINT)}</span>` : q && !isCho(q) && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 새 농가로 입력</button>` : '');
+  $('farmChips').innerHTML = list.map((f) => `<button class="chip" data-id="${esc(f.id)}">${gradeBadgeHtml(f)}${esc(fl(f.name, f.owner))}${f.isNew ? '<small>신규 · 임시</small>' : ''}${f.s < 1.5 ? '<small style="color:var(--warn)">비슷한 이름</small>' : ''}${groupSize(f) ? `<small>${esc(groupSize(f))}</small>` : ''}${rateBadgeHtml(f, appRates)}</button>`).join('')
+    + (hidden ? `<span class="mut">${esc(HIDDEN_FARM_HINT)}</span>` : q && !isCho(q) && !same ? `<button class="chip" data-new="1" style="border-style:dashed">＋ '${esc(raw)}' 신규(임시)로 입력</button>` : '');
 }
 // 목록에 없는 농가를 폰에 만들어 둠 (시트 기록에는 농가 이름이 그대로 올라감)
 function newFarm(name) {
@@ -1785,7 +1793,7 @@ $('farmChips').addEventListener('click', (e) => {
     if (exactFarms(name).some((f) => !inputFarm(f))) return toast(HIDDEN_FARM_HINT);
     if (!confirm(`'${name}' 농가를 새로 만들까요?\n(농가 목록에 없는 농가로 기록됩니다)`)) return;
     if (!confirmFarmChange()) return;
-    const f = newFarm(name); if (f) { selectFarm(f); $('farmHint').textContent = '새 농가'; toast('새 농가를 만들었습니다. 개체번호를 입력하세요'); $('cowQ').focus(); }
+    const f = newFarm(name); if (f) { selectFarm(f); $('farmHint').textContent = '신규 · 임시'; toast('신규 농가로 입력합니다. 정식 자료가 오면 소 번호로 합칩니다'); $('cowQ').focus(); }
     return;
   }
   const b = e.target.closest('[data-id]');
@@ -2069,7 +2077,7 @@ function addNewFarmCows(batch, ins, farm, day) {
     if (!c.manual) continue;
     const id = cardFarmId(c, farm.id), f = id === farm.id ? farm : farmById(id);
     if (!f || f.cows.some((known) => cowTag(known) === cowTag(c))) continue;
-    f.cows.unshift(...newCowRows([c], insTags, day));
+    f.cows.unshift(...newCowRows([c], insTags, day).map((x) => f.isNew ? x : { ...x, local: true }));
     added.add(f);
   }
   for (const f of added) saveMyFarm(f);
@@ -3025,7 +3033,21 @@ function saveFarmSettings(groups, excluded = excludedFarmIds(), rejected = null)
   farmSettingsChanged();
   return true;
 }
+function renderTempFarms() {
+  const links = temporaryFarmLinks();
+  $('tempFarmCard').classList.toggle('hide', !links.length);
+  $('tempFarmRows').innerHTML = links.map((x) => `<div class="frow"><span class="m"><strong>${esc(x.name)}</strong> <span class="mut">소 ${x.cows}두</span><br><span class="mut">${esc(x.target ? `정식 ${namedFarm(x.target)} · ${x.why || `소 ${x.hit}두 일치`}` : x.why)}</span></span>
+      ${x.why ? '' : `<button type="button" class="chip" data-temp-link="${esc(x.id)}">합치기</button>`}</div>`).join('');
+}
+$('tempFarmRows').addEventListener('click', (e) => {
+  const id = e.target.closest('[data-temp-link]')?.dataset.tempLink;
+  if (!id) return;
+  if (!sheetListsFresh) return toast('인터넷에 연결해 새 농가 목록을 받은 뒤 합칠 수 있습니다');
+  if (farmInputBusy()) return toast('입력 중인 소를 먼저 저장하거나 비우세요');
+  linkTemporaryFarms(id);
+});
 function renderFarmSettings() {
+  renderTempFarms();
   const groups = farmGroups(), byParent = new Map();
   for (const [child, parent] of Object.entries(groups)) {
     if (!byParent.has(parent)) byParent.set(parent, []);
@@ -3043,7 +3065,7 @@ function renderFarmSettings() {
 }
 function selectFarmGroupTarget(id) {
   if (Object.hasOwn(farmGroups(), id)) return toast('이미 다른 묶음의 하위 농가입니다');
-  farmGroupTarget = id; renderFarmSettings(); $('farmGroupChild').focus();
+  farmGroupTarget = currentFarmId(id); renderFarmSettings(); $('farmGroupChild').focus();
 }
 farmSearch('farmGroupPrimary', 'farmGroupPrimaryList', () => FARMS.filter((f) => currentFarmId(f.id) === f.id), selectFarmGroupTarget);
 farmSearch('farmGroupChild', 'farmGroupChildList', () => FARMS.filter((f) => f.id !== farmGroupTarget && currentFarmId(f.id) === f.id), (id) => {
@@ -5764,7 +5786,7 @@ function saveRecordEdit(id, { tag, kpn, semenBy, memo }) {
     if (!/^\d{12}$/.test(tag)) return '개체번호는 숫자 12자리로 입력하세요';
     if (!kpn.trim()) return '정액을 선택하세요';
     if (tag !== r.tag && all.some((x) => !x.deleted && x.id !== id && x.date === r.date
-      && (x.farmId && r.farmId ? x.farmId === r.farmId : x.farm === r.farm) && x.tag === tag)
+      && (x.farmId && r.farmId ? currentFarmId(x.farmId) === currentFarmId(r.farmId) : x.farm === r.farm) && x.tag === tag)
       && !confirm('같은 날 같은 농가에 이 개체의 기록이 있습니다. 계속할까요?')) return false;
     if (!confirm('개체번호/정액을 바꾸면 옛 기록은 삭제로, 새 기록으로 다시 저장됩니다. 한우AI도 밤에 지우고 다시 등록합니다. 진행할까요?')) return false;
     const newId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -6315,7 +6337,8 @@ $('sheetTest').addEventListener('click', async () => {
     const j = await sheetCall('lists');
     LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
     $('sheetMsg').textContent = `연결됨 · 농가 ${j.farms.length}곳, 정액 ${j.semen.length}종 받음`;
-    await loadData(); sync();
+    sheetListsFresh = true;
+    await loadData(); linkTemporaryFarms(); sync();
   } catch (e) { $('sheetMsg').textContent = '연결 실패: ' + e.message; }
 });
 // 시트에서 기록을 바로잡았을 때(날짜·농가 등) 앱을 새 버전으로 열면 한 번 자동으로 받는다. 다음에 또 바로잡으면 번호를 올림.
@@ -6343,6 +6366,48 @@ function temporaryFarmPairs(local, before, after, farms) {
   }
   return [...pairs].filter(([, id]) => targets.get(id) === 1);
 }
+// 신규(임시) 농가마다 정식 농가 후보를 찾는다. 이름만 같다고 합치지 않고, 정식 목록에서 그 농가에만 있는 소 번호가 맞아야 한다.
+// why가 비어 있으면 합칠 수 있다.
+function temporaryFarmLinks() {
+  const waiting = LS.get('myFarms', []).filter((f) => f.isNew && !f.replacedBy && String(f.id).startsWith('n'));
+  if (!waiting.length) return [];
+  const official = FARMS.filter((f) => !f.isNew), respKeys = new Set(respNames().map(farmNameKey)), rows = allRecs();
+  const owners = new Map(); // 개체번호 → 그 소가 있는 정식 농가들
+  for (const f of official) for (const c of f.cows || []) {
+    if (c.local) continue;
+    const tag = cowTag(c);
+    if (!owners.has(tag)) owners.set(tag, new Set());
+    owners.get(tag).add(f.id);
+  }
+  const inGroup = (id) => groupMemberIds(id).length > 1, off = (id) => `${isExcludedFarm(id)}/${isExcludedFarm(groupPrimaryId(id))}`;
+  return waiting.map((f) => {
+    const tags = new Set([...(f.cows || []).map(cowTag), ...rows.filter((r) => r.farmId === f.id && !r.deleted && r.tag).map((r) => r.tag)]);
+    const found = exactFarms(f.name, official), target = found.length === 1 ? found[0] : null;
+    // 판매·도축으로 숨긴 소는 지금 그 농가에 있다는 근거가 못 된다
+    const gone = new Set((target?.cows || []).filter((c) => c.h).map(cowTag));
+    let hit = 0;
+    if (target) for (const tag of tags) { const at = owners.get(tag); if (at?.size === 1 && at.has(target.id) && !gone.has(tag)) hit++; }
+    // 책임수정 단가는 농가 이름 글자 그대로 찾으므로, 띄어쓰기만 달라도 이름이 바뀌는 것으로 본다
+    const respRisk = !!target && target.name !== f.name && [f.name, target.name].some((n) => respKeys.has(farmNameKey(n)));
+    const why = found.length > 1 ? '같은 이름의 정식 농가가 여러 곳입니다' : !target ? '정식 자료를 기다리는 중'
+      : !hit ? '이름은 같지만 맞는 소 번호가 아직 없습니다' : hit * 2 <= tags.size ? `소 ${tags.size}두 중 ${hit}두만 맞습니다`
+      : respRisk ? '책임수정 농가인데 이름이 달라 청구가 바뀔 수 있습니다'
+      : off(f.id) !== off(target.id) ? '거래중단 설정이 서로 다릅니다'
+      : inGroup(f.id) && inGroup(target.id) ? '두 농가가 이미 묶음에 들어 있습니다' : '';
+    return { id: f.id, name: f.name, cows: tags.size, target: target?.id ?? null, hit, why };
+  });
+}
+const farmInputBusy = () => !!(st.batch.length || pendingDraft || $('cowQ').value || $('cowNine').value);
+// 새 정식 목록을 받은 뒤 부른다. 기록·금액·시트는 고치지 않고 임시 번호가 정식 농가를 가리키게만 한다. 입력 중이면 다음에 한다.
+function linkTemporaryFarms(only = null) {
+  if (!sheetListsFresh || farmInputBusy()) return false;
+  const links = temporaryFarmLinks().filter((x) => !x.why && (only === null || x.id === only));
+  if (!links.length) return false;
+  migrateFarmSettings(links.map((x) => [x.id, x.target]));
+  const done = links.filter((x) => currentFarmId(x.id) === x.target);
+  if (done.length) toast(`신규 ${done.map((x) => x.name).join(', ')} 농가를 정식 자료와 합쳤습니다`);
+  return !!done.length;
+}
 function remapFarmSettings(groups, excluded, pairs) {
   let next = { ...groups };
   const hidden = new Set(excluded), moved = new Map();
@@ -6358,8 +6423,8 @@ function remapFarmSettings(groups, excluded, pairs) {
 }
 function markReplacedFarms(pairs) {
   if (!pairs.size) return;
-  const local = LS.get('myFarms', []).map((f) => pairs.has(f.id) ? { ...f, replacedBy: pairs.get(f.id) } : f);
-  if (!LS.set('myFarms', local)) return toast('임시 농가 목록을 정리하지 못했습니다');
+  const before = LS.get('myFarms', []), local = before.map((f) => pairs.has(f.id) ? { ...f, replacedBy: pairs.get(f.id) } : f);
+  if (JSON.stringify(local) !== JSON.stringify(before) && !LS.set('myFarms', local)) return toast('임시 농가 목록을 정리하지 못했습니다');
   for (const [oldId, id] of pairs) {
     const old = farmById(oldId), target = farmById(id);
     if (!old || !target) continue;
@@ -6378,11 +6443,17 @@ function markReplacedFarms(pairs) {
 function migrateFarmSettings(pairs) {
   if (!pairs.length) return;
   const groups = farmGroups(), excluded = excludedFarmIds(), next = remapFarmSettings(groups, excluded, pairs);
-  const groupOk = JSON.stringify(next.groups) === JSON.stringify(groups) || LS.set('farmGroups', next.groups);
-  const excludeOk = JSON.stringify(next.excluded) === JSON.stringify(excluded) || LS.set('excludedFarms', next.excluded);
-  if (!groupOk || !excludeOk) return toast('일부 임시 농가 설정을 옮기지 못했습니다. 설정을 확인하세요');
+  // 묶음·제외·임시 농가를 함께 저장하고, 하나라도 실패하면 모두 되돌린다
+  const values = {};
+  if (JSON.stringify(next.groups) !== JSON.stringify(groups)) values.farmGroups = next.groups;
+  if (JSON.stringify(next.excluded) !== JSON.stringify(excluded)) values.excludedFarms = next.excluded;
+  if (next.moved.size) values.myFarms = LS.get('myFarms', []).map((f) => next.moved.has(f.id) ? { ...f, replacedBy: next.moved.get(f.id) } : f);
+  if (!writeFarmConfig(values)) return toast('임시 농가를 정식 농가로 옮기지 못했습니다. 저장 공간을 확인하세요');
   if (next.moved.size !== pairs.length) toast('임시 농가와 정식 농가의 묶음 설정이 충돌합니다. 설정을 확인하세요');
   markReplacedFarms(next.moved);
+  // 농가관리에서 고르던 대표·명단에 옛 임시 번호가 남지 않게
+  farmGroupTarget = farmGroupTarget && groupPrimaryId(farmGroupTarget);
+  if (farmRosterPreview) { farmRosterPreview = null; renderFarmRoster(); }
   farmSettingsChanged();
 }
 // 시트에 있는데 휴대폰에 없는 기록을 받아 옴 (휴대폰을 바꿨을 때)
@@ -6434,7 +6505,7 @@ async function pullRecordsOnce() {
     // 개체번호가 숫자로 온 새 기록은 12자리 글자로 (앞 0 살림)
     const addOk = add.map((r) => (typeof r.tag === 'number' ? { ...r, tag: String(r.tag).padStart(12, '0') } : r));
     if (!saveAll([...addOk, ...merged])) throw new Error('저장 안 됨');
-    if (fresh && fix) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS));
+    if (fresh && fix) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS).filter(([a, b]) => isExcludedFarm(a) === isExcludedFarm(b))); // 거래중단이 다르면 옮기지 않음 (입력 중인 소가 숨지 않게)
     LS.set('histVer', HIST_VER);
     $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo(); renderList(); renderUnpaid();
@@ -7200,6 +7271,8 @@ function migrateTodayPrice() {
   await loadData();
   renderFarms(); renderCows();
   restoreDraft(); // 화면이 꺼졌다 켜져 새로 불러온 경우 입력 중이던 내용 복구
+  // 초안을 되살린 뒤에, 시트에서 방금 받은 목록일 때만 (폰에 저장된 옛 목록이면 아래 refreshLists가 새 목록을 받고 합친다)
+  try { linkTemporaryFarms(); } catch { /* 합치기가 실패해도 앱은 연다 */ }
   initGps(); updateSyncInfo();
   refreshLists(); // 기다리지 않음: 화면은 이미 마지막 자리, 새 목록은 뒤에서
   if (setupNow) {
