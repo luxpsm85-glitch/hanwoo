@@ -60,7 +60,7 @@ function setup(data = {}, farms = [
   const noop = () => {};
   const ctx = vm.createContext({
     st: { farm: farms[0], batch: [], priceType: '50000' }, FARMS: farms,
-    localStorage: ls, LS, brokenKeys: new Set(), pendingDraft: null, restoring: false, farmRosterPreview: null, curTab: 'input',
+    localStorage: ls, LS, brokenKeys: new Set(), pendingDraft: null, restoring: false, farmRosterPreview: null, farmGroupTarget: null, sheetListsFresh: true, curTab: 'input',
     AUTO_FARM_KM: 0.3, setSheetOpen: noop, renderTab: noop,
     day, inputAmpm: '01', pos: null, RESP_FEE: 100000, OWN_TECH_NAME: '수정사 A',
     farmCowInseminationsCache: undefined,
@@ -150,7 +150,7 @@ test('저장 단추는 수정·보류에 카드 원래 소속을 쓰고 대표 �
   }
   assert.deepEqual(e.LS.get('recentFarms'), ['a']);
   assert.deepEqual(e.LS.get('farmKpn'), { a: { KPN1: 1 } });
-  assert.deepEqual(e.json('FARMS[1].cows[0]'), cow(9));
+  assert.deepEqual(e.json('FARMS[1].cows[0]'), cow(9, { local: true }));
   assert.deepEqual(e.json("(() => { const h = LS.get('holds', []); return mergeHolds(h,[{...h[0],farmId:'a',farm:'A농장',note:'갱신'}]).next.map(r=>[r.farmId,r.farm,r.note]); })()"), [['x', 'A-1', '갱신']]);
 });
 
@@ -487,9 +487,9 @@ function setupTemp(local, data = {}, farms) {
   return e;
 }
 test('신규(임시) 농가: 기록이 이미 정식 번호여도 소 번호가 맞으면 정식 농가로 합치고 기록·금액은 그대로 둔다', () => {
-  for (const farmId of ['n1', 'b']) {
+  for (const farmId of ['b']) {
     const records = [row('r', farmId, 3, day, { farm: 'B농장', price: 50000, received: 10000, synced: true })];
-    const e = setupTemp([temp('n1', 'B 농장', [cow(3), cow(77)])], { records });
+    const e = setupTemp([temp('n1', 'B 농장', [cow(3), ...(farmId === 'n1' ? [] : [cow(4)]), cow(77)])], { records }, [farm('a', 'A농장'), farm('b', 'B농장', [cow(3), cow(4)])]);
     e.run('linkTemporaryFarms()');
     assert.equal(e.LS.get('myFarms')[0].replacedBy, 'b');
     assert.deepEqual(e.LS.get('records'), records);
@@ -505,7 +505,7 @@ test('신규(임시) 농가: 기록이 이미 정식 번호여도 소 번호가 
 });
 test('신규(임시) 농가: 이름만 같거나 소가 다른 농가에 있거나 같은 이름이 둘이면 자동으로 합치지 않는다', () => {
   const twins = [farm('b', 'B농장', [cow(3)]), farm('c', 'B농장', [cow(4)])];
-  for (const [cows, farms] of [[[], undefined], [[cow(77)], undefined], [[cow(1)], undefined], [[cow(3), cow(2)], undefined], [[cow(3)], twins], [[cow(3)], [farm('b', 'B농장', [cow(3)]), farm('a', 'A농장', [cow(3)])]]]) {
+  for (const [cows, farms] of [[[], undefined], [[cow(77)], undefined], [[cow(1)], undefined], [[cow(3), cow(2)], undefined], [[cow(3)], twins], [[cow(3), cow(77)], undefined], [[cow(3)], [farm('b', 'B농장', [cow(3, { h: { s: '판매', d: '' } })])]], [[cow(3)], [farm('b', 'B농장', [cow(3)]), farm('a', 'A농장', [cow(3)])]]]) {
     const e = setupTemp([temp('n1', 'B농장', cows)], {}, farms);
     e.run('linkTemporaryFarms()');
     assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
@@ -549,7 +549,8 @@ test('신규(임시) 농가: 입력 중이거나 거래중단이 다르면 미�
   }
 });
 test('신규(임시) 농가: 앞서 합친 임시 농가에서 옮겨 온 소는 다음 합치기의 근거가 아니다', () => {
-  const e = setupTemp([temp('n1', 'B농장', [cow(3), cow(77)]), temp('n2', 'B농장', [cow(77)])]);
+  const e = setupTemp([temp('n1', 'B농장', [cow(3)]), temp('n2', 'B농장', [cow(77)])]);
+  e.run("copyLocalFarmCows({cows:[{mid:'002',nine:'" + cow(77).nine + "'}]}, farmById('b'))");
   e.run('linkTemporaryFarms()'); e.run('linkTemporaryFarms()');
   assert.deepEqual(e.LS.get('myFarms').map((f) => f.replacedBy), ['b', undefined]);
 });
@@ -557,11 +558,21 @@ test('신규(임시) 농가: 저장이 하나라도 실패하면 묶음과 임�
   const e = setupTemp([temp('n1', 'B농장', [cow(3)])], { farmGroups: { n1: 'a' } });
   const set = e.LS.set;
   e.LS.set = (k, v) => k === 'myFarms' ? false : set(k, v);
+  e.ctx.farmGroupTarget = 'n1';
   assert.equal(e.run('linkTemporaryFarms()'), false);
   assert.deepEqual(e.LS.get('farmGroups'), { n1: 'a' });
   assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
   assert.match(e.messages.at(-1), /옮기지 못했습니다/);
+  let writes = 0;
+  e.LS.set = (k, v) => { if (k === 'myFarms') writes++; return set(k, v); };
+  assert.equal(e.run('linkTemporaryFarms()'), true);
+  assert.equal(writes, 1, '임시 농가 저장은 한 번만');
+  assert.equal(e.ctx.farmGroupTarget, 'a', '고르던 대표도 옛 임시 번호로 남지 않는다');
 });
-test('신규(임시) 농가 합치기는 초안을 되살린 뒤, 방금 받은 목록으로만 한다', () => {
-  assert.ok(html.indexOf('if (!listsFromCache) try { linkTemporaryFarms()') > html.indexOf('restoreDraft(); // 화면이'));
+test('신규(임시) 농가 합치기는 초안을 되살린 뒤, 시트에서 방금 받은 목록으로만 한다', () => {
+  const e = setupTemp([temp('n1', 'B농장', [cow(3)])]);
+  e.ctx.sheetListsFresh = false;
+  assert.equal(e.run('linkTemporaryFarms()'), false);
+  assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
+  assert.ok(html.indexOf('  try { linkTemporaryFarms()') > html.indexOf('restoreDraft(); // 화면이'));
 });

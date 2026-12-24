@@ -1291,12 +1291,12 @@ async function sheetCall(action, extra = {}) {
 }
 // 농가·소·정액 목록: 휴대폰에 저장해 둔 것이 있으면 그걸로 바로 연다(시트 기다리지 않음).
 // 시트의 새 목록은 화면을 되살린 뒤 뒤에서 받아 바꾼다(refreshLists). 저장본이 없을 때만 시트를 기다림.
-let listsFromCache = false;
+let listsFromCache = false, sheetListsFresh = false; // sheetListsFresh: 이번에 시트에서 새 목록을 받았는지 (임시 농가 합치기는 이때만)
 async function loadLists() {
   const c0 = LS.get('lists', null);
   if (c0 && c0.farms && c0.farms.length) { listsFromCache = true; return c0; }
   if (navigator.onLine && LS.get('sheetUrl', '')) {
-    try { const j = await sheetCall('lists'); if (j.farms.length) { LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() }); return j; } } catch (e) { /* 아래로 */ }
+    try { const j = await sheetCall('lists'); if (j.farms.length) { LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() }); sheetListsFresh = true; return j; } } catch (e) { /* 아래로 */ }
   }
   const c = LS.get('lists', null);
   if (c && c.farms && c.farms.length) return c;
@@ -1464,6 +1464,7 @@ async function refreshLists() {
     LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
     const oldFarm = st.farm;
     useLists(j.farms, j.semen);
+    sheetListsFresh = true;
     const f = oldFarm && FARMS.find((x) => x.id === oldFarm.id);
     if (oldFarm) {
       st.farm = f || { ...oldFarm, cows: [], missing: true };
@@ -2053,7 +2054,7 @@ function addNewFarmCows(batch, ins, farm, day) {
     if (!c.manual) continue;
     const id = cardFarmId(c, farm.id), f = id === farm.id ? farm : farmById(id);
     if (!f || f.cows.some((known) => cowTag(known) === cowTag(c))) continue;
-    f.cows.unshift(...newCowRows([c], insTags, day));
+    f.cows.unshift(...newCowRows([c], insTags, day).map((x) => f.isNew ? x : { ...x, local: true }));
     added.add(f);
   }
   for (const f of added) saveMyFarm(f);
@@ -3013,6 +3014,7 @@ function renderTempFarms() {
 $('tempFarmRows').addEventListener('click', (e) => {
   const id = e.target.closest('[data-temp-link]')?.dataset.tempLink;
   if (!id) return;
+  if (!sheetListsFresh) return toast('인터넷에 연결해 새 농가 목록을 받은 뒤 합칠 수 있습니다');
   if (farmInputBusy()) return toast('입력 중인 소를 먼저 저장하거나 비우세요');
   linkTemporaryFarms(id);
 });
@@ -6232,26 +6234,28 @@ function temporaryFarmLinks() {
     if (!owners.has(tag)) owners.set(tag, new Set());
     owners.get(tag).add(f.id);
   }
-  const inGroup = (id) => groupMemberIds(id).length > 1, off = (id) => isExcludedFarm(id) || isExcludedFarm(groupPrimaryId(id));
+  const inGroup = (id) => groupMemberIds(id).length > 1, off = (id) => `${isExcludedFarm(id)}/${isExcludedFarm(groupPrimaryId(id))}`;
   return waiting.map((f) => {
     const tags = new Set([...(f.cows || []).map(cowTag), ...rows.filter((r) => r.farmId === f.id && !r.deleted && r.tag).map((r) => r.tag)]);
     const found = exactFarms(f.name, official), target = found.length === 1 ? found[0] : null;
-    let hit = 0, miss = 0;
-    if (target) for (const tag of tags) { const at = owners.get(tag); if (!at) continue; if (at.size === 1 && at.has(target.id)) hit++; else miss++; }
+    // 판매·도축으로 숨긴 소는 지금 그 농가에 있다는 근거가 못 된다
+    const gone = new Set((target?.cows || []).filter((c) => c.h).map(cowTag));
+    let hit = 0;
+    if (target) for (const tag of tags) { const at = owners.get(tag); if (at?.size === 1 && at.has(target.id) && !gone.has(tag)) hit++; }
     // 책임수정 단가는 농가 이름 글자 그대로 찾으므로, 띄어쓰기만 달라도 이름이 바뀌는 것으로 본다
     const respRisk = !!target && target.name !== f.name && [f.name, target.name].some((n) => respKeys.has(farmNameKey(n)));
     const why = found.length > 1 ? '같은 이름의 정식 농가가 여러 곳입니다' : !target ? '정식 자료를 기다리는 중'
-      : !hit ? '이름은 같지만 맞는 소 번호가 아직 없습니다' : hit <= miss ? `소 번호가 ${hit}두만 맞고 ${miss}두는 다른 농가에도 있습니다`
+      : !hit ? '이름은 같지만 맞는 소 번호가 아직 없습니다' : hit * 2 <= tags.size ? `소 ${tags.size}두 중 ${hit}두만 맞습니다`
       : respRisk ? '책임수정 농가인데 이름이 달라 청구가 바뀔 수 있습니다'
       : off(f.id) !== off(target.id) ? '거래중단 설정이 서로 다릅니다'
       : inGroup(f.id) && inGroup(target.id) ? '두 농가가 이미 묶음에 들어 있습니다' : '';
-    return { id: f.id, name: f.name, cows: tags.size, target: target?.id ?? null, hit, miss, why };
+    return { id: f.id, name: f.name, cows: tags.size, target: target?.id ?? null, hit, why };
   });
 }
 const farmInputBusy = () => !!(st.batch.length || pendingDraft || $('cowQ').value || $('cowNine').value);
 // 새 정식 목록을 받은 뒤 부른다. 기록·금액·시트는 고치지 않고 임시 번호가 정식 농가를 가리키게만 한다. 입력 중이면 다음에 한다.
 function linkTemporaryFarms(only = null) {
-  if (farmInputBusy()) return false;
+  if (!sheetListsFresh || farmInputBusy()) return false;
   const links = temporaryFarmLinks().filter((x) => !x.why && (only === null || x.id === only));
   if (!links.length) return false;
   migrateFarmSettings(links.map((x) => [x.id, x.target]));
@@ -6274,8 +6278,8 @@ function remapFarmSettings(groups, excluded, pairs) {
 }
 function markReplacedFarms(pairs) {
   if (!pairs.size) return;
-  const local = LS.get('myFarms', []).map((f) => pairs.has(f.id) ? { ...f, replacedBy: pairs.get(f.id) } : f);
-  if (!LS.set('myFarms', local)) return toast('임시 농가 목록을 정리하지 못했습니다');
+  const before = LS.get('myFarms', []), local = before.map((f) => pairs.has(f.id) ? { ...f, replacedBy: pairs.get(f.id) } : f);
+  if (JSON.stringify(local) !== JSON.stringify(before) && !LS.set('myFarms', local)) return toast('임시 농가 목록을 정리하지 못했습니다');
   for (const [oldId, id] of pairs) {
     const old = farmById(oldId), target = farmById(id);
     if (!old || !target) continue;
@@ -6302,6 +6306,9 @@ function migrateFarmSettings(pairs) {
   if (!writeFarmConfig(values)) return toast('임시 농가를 정식 농가로 옮기지 못했습니다. 저장 공간을 확인하세요');
   if (next.moved.size !== pairs.length) toast('임시 농가와 정식 농가의 묶음 설정이 충돌합니다. 설정을 확인하세요');
   markReplacedFarms(next.moved);
+  // 농가관리에서 고르던 대표·명단에 옛 임시 번호가 남지 않게
+  farmGroupTarget = farmGroupTarget && groupPrimaryId(farmGroupTarget);
+  if (farmRosterPreview) { farmRosterPreview = null; renderFarmRoster(); }
   farmSettingsChanged();
 }
 // 시트에 있는데 휴대폰에 없는 기록을 받아 옴 (휴대폰을 바꿨을 때)
@@ -6353,7 +6360,7 @@ async function pullRecordsOnce() {
     // 개체번호가 숫자로 온 새 기록은 12자리 글자로 (앞 0 살림)
     const addOk = add.map((r) => (typeof r.tag === 'number' ? { ...r, tag: String(r.tag).padStart(12, '0') } : r));
     if (!saveAll([...addOk, ...merged])) throw new Error('저장 안 됨');
-    if (fresh && fix) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS));
+    if (fresh && fix && !farmInputBusy()) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS));
     LS.set('histVer', HIST_VER);
     $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo(); renderList(); renderUnpaid();
@@ -7119,8 +7126,8 @@ function migrateTodayPrice() {
   await loadData();
   renderFarms(); renderCows();
   restoreDraft(); // 화면이 꺼졌다 켜져 새로 불러온 경우 입력 중이던 내용 복구
-  // 초안을 되살린 뒤에, 방금 받은 목록일 때만 (폰에 저장된 옛 목록이면 아래 refreshLists가 새 목록을 받고 합친다)
-  if (!listsFromCache) try { linkTemporaryFarms(); } catch { /* 합치기가 실패해도 앱은 연다 */ }
+  // 초안을 되살린 뒤에, 시트에서 방금 받은 목록일 때만 (폰에 저장된 옛 목록이면 아래 refreshLists가 새 목록을 받고 합친다)
+  try { linkTemporaryFarms(); } catch { /* 합치기가 실패해도 앱은 연다 */ }
   initGps(); updateSyncInfo();
   refreshLists(); // 기다리지 않음: 화면은 이미 마지막 자리, 새 목록은 뒤에서
   if (setupNow) {
