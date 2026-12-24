@@ -69,7 +69,8 @@ function setup(data = {}, farms = [
       return dom.get(id);
     },
     today: () => day, daysAgo: (d) => (Date.parse(day) - Date.parse(d)) / 864e5,
-    calvingOf: () => null, extPregMap: () => LS.get('extPreg', {}), extEffective: () => new Map(),
+    calvingOf: () => null, extPregMap: () => LS.get('extPreg', {}), extEffective: () => new Map(), otherServices: () => new Map(), otherOf: () => null, otherPendingRows: () => [], otherPending: () => false,
+    document: {},
     extPregWrite: (change) => LS.set('extPreg', change(LS.get('extPreg', {}))),
     crypto: { randomUUID: () => 'test' }, askSvcDay: () => '', extPregSaved: noop,
     presumedCows: () => [], judgedRows: () => [], cowStatusRows: () => [], isPregPending: (r) => !r.preg,

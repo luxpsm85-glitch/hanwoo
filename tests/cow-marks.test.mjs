@@ -37,13 +37,14 @@ const source = [
     'allRecs', 'records', 'saveRecords', 'isCowStatusTab', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder', 'depUnpaid',
     'extDay', 'extPregMap', 'PREG_FROM', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate', 'compareCowRecords',
     'shiftDay', 'expectedCalvingDay', 'PRESUMED_PREG_DAYS', 'BREED_WAIT_DAY', 'farmCowKey', 'isPregPending', 'isHerdPregPending',
-    'laterOtherFarm', 'pregLocked', 'pregSig', 'judgedInfo'].map(decl),
+    'laterOtherFarm', 'pregLocked', 'pregSig', 'judgedInfo', 'OWN_TECH_NAME', 'UNCHECKED_TECHS', 'otherPending', 'othersText'].map(decl),
   ...['copyLocalFarmCows', 'useLists', 'invalidateCowHistory', 'cowHistoryIndex', 'cowHistory', 'cowRounds', 'farmCowRounds', 'lastStintRows',
     'farmCowInseminations', 'groupCowRecords', 'calvingOf', 'inseminationsBeforeCalving', 'nextCowRound',
     'extPregRead', 'extEffective', 'extFarm', 'cowStatusRows', 'cowStatusTagHtml', 'presumedCows', 'pregListOf',
     'pregSearchPool', 'judgedRows', 'farmCowPool', 'pregText', 'calvingDate', 'unpaidGroups', 'renderRecent', 'bkRead', 'validFarmGroups',
     'renderPregTab', 'pregQueueRows', 'pregGroupLabel', 'pregTechLabel', 'heatGroup', 'heatAnchor', 'pregUpdate', 'setPreg', 'recordsChanged',
-    'backupSnapshot', 'applyBackup', 'normalizeAbsence'].map(fn),
+    'backupSnapshot', 'applyBackup', 'normalizeAbsence', 'otherServices', 'otherOf', 'otherStatusText', 'otherPendingRows', 'otherQueueRows',
+    'extStatusRowHtml', 'pregCardState', 'planPregCards'].map(fn),
   decl('validExcludedFarms'),
   html.split('\n').find((line) => line.startsWith('function refreshLater(')),
 ].join('\n');
@@ -60,7 +61,7 @@ function setup(data = {}) {
   };
   const ctx = vm.createContext({
     $, FARMS: [], SEMEN: [], st: { farm: null, batch: [], kpn: 'KPN1' },
-    cowHistoryCache: undefined, farmCowInseminationsCache: undefined, farmCowRoundsCache: undefined,
+    cowHistoryCache: undefined, farmCowInseminationsCache: undefined, farmCowRoundsCache: undefined, otherServicesCache: undefined,
     LATER: new Map(), BYTAG: new Map(), CALV: {}, brokenKeys: new Set(),
     localStorage: { getItem: (k) => raw.get(k) ?? null },
     LS: { get: (k, d) => raw.has(k) ? JSON.parse(raw.get(k)) : d, set: (k, v) => (raw.set(k, JSON.stringify(v)), true) },
@@ -243,4 +244,77 @@ test('옛 백업을 복원해도 캐시의 숨김 표시와 기존 로컬 농가
   assert.deepEqual(e.json('FARMS.map(f => activeCows(f).map(cowTag))'), [[tag(2)], [tag(99)]]);
   assert.equal(e.run("backupSnapshot().farmPrice.f"), '50000');
   assert.equal(e.run("Object.hasOwn(backupSnapshot(), 'farms')"), false);
+});
+
+// ---------- insem-v65: 타사 수정 포함·개월령·정액번호 강조 ----------
+const TECHS = ['박상민', '다른수정사', '미등록', '이름 미상 타수정사'];
+const svc = (n, ld, lt, last = '') => [tag(n), last, '', ld, lt];
+const techFarm = (cows, id = 'f') => ({ ...farm(cows, id), techs: TECHS });
+
+test('타사 수정: 120일 미만은 감정대기, 120일부터 추정임신, 285일부터 수정대기', async () => {
+  const e = setup();
+  await e.load([techFarm([svc(1, '2026-11-20', 1), svc(2, '2026-07-01', 1), svc(3, '2026-02-01', 1), svc(4, '2026-11-20', 0), svc(5, '2026-11-20', 2), svc(6, '2026-11-20', 3)])]);
+  assert.deepEqual(e.json('[...otherServices().keys()]'), [tag(1), tag(2), tag(3)]); // 본사·미등록·이름 미상은 빠진다
+  assert.deepEqual(e.json('otherPendingRows(records(), extEffective()).map(o => o.tag)'), [tag(1)]);
+  assert.deepEqual(e.json("cowStatusRows('pregnant').map(r => [r.tag, r.confirmed])"), [[tag(2), false]]);
+  assert.deepEqual(e.json("cowStatusRows('breed-wait').map(r => r.tag)"), [tag(3)]);
+  e.run('renderPregTab()');
+  assert.match(e.$('pregFarms').innerHTML, /다른 수정사/);
+  assert.match(e.$('pregTotal').textContent, /감정 대기 1두 .*타사 1/);
+  assert.match(e.run("pregText('f')"), /1두[\s\S]*다른 수정사 · 2026-11-20/);
+  assert.equal(e.json('records().length'), 0); // 수정 기록을 만들지 않는다 (미수·매출·수태율 그대로)
+});
+
+test('타사 수정이 우리 수정보다 늦을 때만 따르고, 같은 발정·뒤의 감정은 우리 기록을 따른다', async () => {
+  const e = setup({ records: [
+    rec(1, { date: '2026-10-01' }), rec(2, { date: '2026-11-20' }), rec(3, { date: '2026-10-01', preg: 'Y', pregAt: '2026-12-10' }),
+    rec(4, { date: '2026-10-01', preg: 'Y', pregAt: '2026-11-01' }), rec(5, { date: '2026-12-01' }),
+  ] });
+  await e.load([techFarm([1, 2, 3, 4, 5].map((n) => svc(n, '2026-11-21', 1)))]);
+  assert.deepEqual(e.json('[...otherServices().keys()]'), [tag(1), tag(4)]);
+  assert.deepEqual(e.json("pregSearchPool('f').filter(x => x.tech).map(x => x.tag)"), [tag(1), tag(4)]);
+  assert.equal(e.json('otherPendingRows(records(), extEffective())').find((o) => o.tag === tag(1)).own.id, 'rec-1');
+  assert.equal(e.run("setPreg('rec-1', 'Y')"), true); // 우리 수정의 임신으로 판정하면 우리 기록을 따른다
+  assert.deepEqual(e.json('[...extEffective().keys()]'), [tag(4)]);
+});
+
+test('타사 수정 뒤의 다른 수정사 감정·분만을 따른다', async () => {
+  const x = (n, result, at) => ({ farmId: 'f', farm: '', tag: tag(n), result, at, svc: '2026-11-20' });
+  const e = setup({ extPreg: { a: x(1, 'Y', '2026-12-20'), b: { ...x(2, 'N', '2026-11-01'), svc: '2026-10-01' } }, calvings: { [tag(3)]: '2026-12-10' } });
+  await e.load([techFarm([1, 2, 3].map((n) => svc(n, '2026-11-20', 1)))]);
+  assert.equal(e.json("extEffective().get('" + tag(1) + "')").result, 'Y');
+  assert.equal(e.json("extEffective().get('" + tag(2) + "')").tech, true);
+  assert.equal(e.run("otherOf('" + tag(1) + "')"), null);
+  assert.equal(e.run("otherOf('" + tag(3) + "')"), null);
+  assert.deepEqual(e.json("cowStatusRows('breed-wait').map(r => [r.tag, r.actual])"), [[tag(3), true]]);
+});
+
+test('입력 카드의 임신·공태: 타사 수정이 최근이면 우리 기록에 붙이지 않는다', async () => {
+  const e = setup({ records: [rec(1, { date: '2026-10-01' }), rec(2, { date: '2026-10-01' })] });
+  await e.load([techFarm([svc(1, '2026-11-20', 1), svc(2, '2026-09-01', 1)])]);
+  const plan = e.json("planPregCards([1, 2].map((n) => ({ mid: '000', nine: String(n).padStart(9, '0'), act: 'preg', cid: 'c' + n })), 'f', '" + day + "', records())");
+  assert.deepEqual(plan.exts.map((x) => [x.tag, x.want, x.other.d]), [[tag(1), 'Y', '2026-11-20']]);
+  assert.deepEqual(plan.items.map((x) => x.rec.id), ['rec-2']);
+  assert.equal(plan.problems.length, 0);
+});
+
+test('개월령: 생년월일 칸을 읽어 번호 옆에 붙이고, 모르거나 틀린 값은 붙이지 않는다', async () => {
+  const e = setup();
+  await e.load([farm([[tag(1), '', 'KPN1|||||G|251224'], [tag(2), '', '||||||251225'], [tag(3), '', '||||||259999'], [tag(4), '', '||||||270101'], [tag(5), '', 'KPN1|||||G']])]);
+  const text = (n) => e.run("regBadges('" + tag(n) + "')").replace(/<[^>]*>/g, '').trim().replace(/\s+/g, ' ');
+  assert.deepEqual([1, 2, 3, 4, 5].map(text), ['12개월 고등', '11개월', '', '', '고등']);
+});
+
+test('정액번호만 강조한다', () => {
+  const e = setup();
+  assert.equal(e.run("kpnMark('26.11.9 · KPN1741 · 3회차')"), '26.11.9 · <span class="kpn-hl">KPN1741</span> · 3회차');
+  assert.equal(e.run("kpnMark('2026-11-09 3회차')"), '2026-11-09 3회차');
+});
+
+test('일정: 날짜 단추 순서와 입력 카드 자리', () => {
+  const nav = between('<div class="schedule-nav">', '</div>');
+  assert.deepEqual([...nav.matchAll(/id="(schedule(?:Pick|Todo|Tomorrow|Today))"/g)].map((m) => m[1]), ['schedulePick', 'scheduleTodo', 'scheduleTomorrow', 'scheduleToday']);
+  const shift = vm.runInNewContext('(' + fn('scheduleFormShift') + ')');
+  assert.equal(shift(300, 900, 60, 500), 240); // 카드가 화면보다 크면 맨 위를 헤더 아래에
+  assert.equal(shift(300, 700, 60, 500), 200); // 들어가면 저장 단추를 키보드 바로 위에
 });

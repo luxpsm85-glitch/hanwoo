@@ -23,7 +23,7 @@ function make({ ext = {}, cows = [], calvings = {} } = {}) {
   const ctx = {
     localStorage: { getItem: (k) => store[k] ?? null },
     LS: { get: (k, d) => (k === 'calvings' ? calvings : d) },
-    farmCowInseminations: () => cows,
+    farmCowInseminations: () => cows, otherServices: () => new Map(),
     validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || '') && !Number.isNaN(Date.parse(t)),
     localDay: (iso) => String(iso).slice(0, 10),
     today: () => '2026-12-09',
