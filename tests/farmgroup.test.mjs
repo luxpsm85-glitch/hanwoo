@@ -34,7 +34,7 @@ const source = [
     'depAlloc', 'depFarmIds', 'depCandidateIds', 'depPlan', 'unpaidGroups', 'unpaidText',
     'parseFarmRoster', 'planFarmRoster', 'farmGroupConflict', 'namedFarm', 'planFarmGroupResp', 'writeFarmConfig', 'saveFarmSettings',
     'farmSettingsChanged', 'renderFarmRoster', 'cowFarmSelect', 'calvingInseminationDay', 'bkRead', 'backupSnapshot',
-    'validFarmGroups', 'restoreFarmSettings', 'applyBackup', 'temporaryFarmPairs', 'remapFarmSettings',
+    'validFarmGroups', 'restoreFarmSettings', 'applyBackup', 'temporaryFarmPairs', 'temporaryFarmLinks', 'linkTemporaryFarms', 'migrateFarmSettings', 'remapFarmSettings',
     'scheduleInputFarm', 'farmScore', 'rankFarms', 'farmMatches', 'groupedFarmMatches', 'inputFarmMatches', 'lev'].map(fn),
   between("$('farmRosterApply').addEventListener('click'", '// ---------- 임신감정 ----------'),
   between("$('recentList').addEventListener('click'", '// ---------- 목록 ----------'),
@@ -478,4 +478,59 @@ test('묶음 없는 농가의 입금에서 시트 농가명이 겹치는 농장�
   e.ctx.FARMS[2].owner = 'A농장';
   assert.deepEqual(e.json("depCandidateIds({farm:'A농장',payer:'B농장'})"), ['a']);
   assert.deepEqual(e.json("depPlan({farm:'A농장',payer:'B농장',amount:50000}).alloc.items.map(x=>x.id)"), ['a']);
+});
+
+const temp = (id, name, cows = []) => ({ id, name, owner: '', cows, kpns: [], isNew: true });
+function setupTemp(local, data = {}, farms) {
+  const e = setup({ farmGroups: {}, myFarms: local, ...data }, farms);
+  e.ctx.FARMS.push(...local.map((f) => ({ ...f, cows: f.cows.slice() })));
+  return e;
+}
+test('신규(임시) 농가: 기록이 이미 정식 번호여도 소 번호가 맞으면 정식 농가로 합치고 기록·금액은 그대로 둔다', () => {
+  for (const farmId of ['n1', 'b']) {
+    const records = [row('r', farmId, 3, day, { farm: 'B농장', price: 50000, received: 10000, synced: true })];
+    const e = setupTemp([temp('n1', 'B 농장', [cow(3), cow(77)])], { records });
+    e.run('linkTemporaryFarms()');
+    assert.equal(e.LS.get('myFarms')[0].replacedBy, 'b');
+    assert.deepEqual(e.LS.get('records'), records);
+    assert.equal(e.json("inputFarmMatches('B농장').map(f=>f.id)")[0], 'b');
+    assert.ok(!e.json("inputFarmMatches('B농장').map(f=>f.id)").includes('n1'));
+    assert.equal(e.run("sameGroup('n1','b')"), true);
+    assert.ok(e.run("farmById('b').cows.some(c=>c.nine==='" + cow(77).nine + "')"), '목록에 없던 소도 이어진다');
+    assert.match(e.messages.at(-1), /합쳤습니다/);
+    const n = e.messages.length;
+    e.run('linkTemporaryFarms()');
+    assert.equal(e.messages.length, n, '두 번 합치지 않는다');
+  }
+});
+test('신규(임시) 농가: 이름만 같거나 소가 다른 농가에 있거나 같은 이름이 둘이면 자동으로 합치지 않는다', () => {
+  const twins = [farm('b', 'B농장', [cow(3)]), farm('c', 'B농장', [cow(4)])];
+  for (const [cows, farms] of [[[], undefined], [[cow(77)], undefined], [[cow(1)], undefined], [[cow(3), cow(2)], undefined], [[cow(3)], twins]]) {
+    const e = setupTemp([temp('n1', 'B농장', cows)], {}, farms);
+    e.run('linkTemporaryFarms()');
+    assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
+  }
+});
+test('신규(임시) 농가: 농장주 이름으로 넣은 곳도 합치되 책임수정 이름이 걸리면 멈춘다', () => {
+  const local = [temp('n1', 'A-1 농장주', [cow(2)])];
+  const ok = setupTemp(local);
+  ok.run('linkTemporaryFarms()');
+  assert.equal(ok.LS.get('myFarms')[0].replacedBy, 'x');
+  for (const name of ['A-1', 'A-1 농장주']) {
+    const e = setupTemp(local, { respFarms: [name] });
+    e.run('linkTemporaryFarms()');
+    assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
+  }
+});
+test('신규(임시) 농가: 이미 둘 다 묶여 있으면 그대로 두고, 임시만 묶였으면 묶음을 정식 번호로 옮긴다', () => {
+  const both = setupTemp([temp('n1', 'B농장', [cow(3)])], { farmGroups: { n1: 'b' } });
+  both.run('linkTemporaryFarms()');
+  assert.deepEqual(both.LS.get('farmGroups'), { n1: 'b' });
+  assert.deepEqual(both.messages, []);
+  const one = setupTemp([temp('n1', 'B농장', [cow(3)])], { farmGroups: { n1: 'a' } });
+  one.run('linkTemporaryFarms()');
+  assert.deepEqual(one.LS.get('farmGroups'), { b: 'a' });
+});
+test('신규(임시) 농가 합치기는 초안을 되살린 뒤에 부른다', () => {
+  assert.ok(html.indexOf('linkTemporaryFarms(); // 초안') > html.indexOf('restoreDraft(); // 화면이'));
 });
