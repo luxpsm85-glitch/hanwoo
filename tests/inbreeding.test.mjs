@@ -110,3 +110,18 @@ for (const [a,b,c,value,alert,tone] of [
   assert.ok(api.inbLabel('X',chain).includes(alert));
   assert.equal(api.inbTone('X',chain),tone);
 });
+
+test('개체번호 옆 등록 구분·우량 배지', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(h.slice(h.indexOf('const cowTag = '), h.indexOf('function refreshBatchCows(')) + ';globalThis.set=(m)=>{COWREG=new Map(m)};globalThis.badges=regBadges;', ctx);
+  const text = (t) => ctx.badges(t).replace(/<[^>]*>/g, '').trim().replace(/\s+/g, ' ');
+  ctx.set([['a','GS'], ['b','HP'], ['c','B'], ['d','U'], ['e','P'], ['f','x']]);
+  assert.deepEqual(['a','b','c','d','e','f','없음'].map(text), ['고등 초우량', '혈통 우량', '기초', '미등록', '우량', '', '']);
+  const src = h.slice(h.indexOf('  for (const x of f) x.cows'), h.indexOf("  const geo = LS.get('farmGeo'", h.indexOf('  for (const x of f) x.cows')));
+  const read = (s) => { const f = [{ cows: [['002100000001', '', s]] }]; new Function('f', src)(f); return [f[0].cows[0].a?.join('|'), f[0].cows[0].reg]; };
+  assert.deepEqual(read('KPN1|||||GP'), ['KPN1||||', 'GP']);
+  assert.deepEqual(read('|||||H'), [undefined, 'H']);
+  assert.deepEqual(read('||||U'), ['||||U', 'U']); // 등록 칸이 없는 옛 목록
+  assert.deepEqual(read('KPN1|KPN2'), ['KPN1|KPN2', undefined]);
+  assert.deepEqual(read(''), [undefined, undefined]);
+});

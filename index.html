@@ -497,6 +497,14 @@
   .cow-status-row { min-height:54px; padding:6px 12px 6px 14px; border-top:0; box-shadow:inset 0 1px 0 #e8edea; }
   .cow-status-tag { font-size:14px; color:#4e5952; }
   .cow-status-tag .badge { padding:2px 5px; font-size:11.5px; }
+  .badge.reg, .cow-status-tag .badge.reg { padding:2px 5px; font-size:11px; line-height:1.3; vertical-align:middle; text-decoration:none; display:inline-block; }
+  .regs { display:inline-block; white-space:nowrap; }
+  .reg-G { background:#17663c; color:#fff; }
+  .reg-H { background:#e3e8e5; color:#3f4a43; }
+  .reg-B { background:#efe6d6; color:#6b4a12; }
+  .reg-U { background:var(--warnbg); color:var(--warn); }
+  .reg-P { background:#dfeafd; color:#1c4fa3; }
+  .reg-S { background:#5b2a9d; color:#fff; }
   .cow-status-tag b { margin:0 1px; font-size:18px; color:var(--tx); }
   .cow-status-meta { margin-top:2px; line-height:1.4; }
   .cow-status-days { letter-spacing:-.02em; }
@@ -1088,7 +1096,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v61'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v62'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1383,7 +1391,9 @@ function useLists(f, s) {
   for (const x of f) x.cows = (x.cows || []).map((c) => {
     if (!Array.isArray(c)) return c;
     const [tag, last, ancestry, ld, lt] = c;
-    const cow = { mid: tag.slice(0, 3), nine: tag.slice(3), last: last || '', a: ancestry ? ancestry.split('|') : undefined };
+    const a = ancestry ? ancestry.split('|') : [], reg = a[5] || (a[4] === 'U' || a[4] === 'B' ? a[4] : ''); // 여섯째 칸 = 등록 구분·우량
+    const cow = { mid: tag.slice(0, 3), nine: tag.slice(3), last: last || '', a: a.slice(0, 5).some(Boolean) ? a.slice(0, 5) : undefined };
+    if (reg) cow.reg = reg;
     if (ld) cow.ld = ld;
     if (Number.isInteger(lt)) cow.lt = lt;
     return cow;
@@ -1398,6 +1408,7 @@ function useLists(f, s) {
     f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
   }
   FARMS = f; SEMEN = s;
+  COWREG = new Map(f.flatMap((x) => x.cows.filter((c) => c.reg).map((c) => [cowTag(c), c.reg])));
   invalidateCowHistory();
   $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
 }
@@ -1782,6 +1793,13 @@ function renderFarmSelection() {
 // 목록에 있는 소와 번호가 겹쳐도 다른 소일 수 있어, 언제든 9자리 직접 입력으로 넘어갈 수 있게 함
 const MANUAL_CHIP = '<button class="cow-match" data-manual="1" style="border-style:dashed">목록에 없는 소 · 직접 입력</button>';
 const cowTag = (c) => c.mid + c.nine;
+// 개체번호 옆 표시 (대표 지시 2026-12-24): 종개협 등록 구분(고등·혈통·기초·미등록) + 우량·초우량. 모르는 소는 아무것도 붙이지 않는다
+let COWREG = new Map();
+const REG_LABEL = { G: '고등', H: '혈통', B: '기초', U: '미등록', P: '우량', S: '초우량' };
+function regBadges(tag) {
+  const html = [...(COWREG.get(tag) || '')].filter((k) => Object.hasOwn(REG_LABEL, k)).map((k) => `<span class="badge reg reg-${k}">${REG_LABEL[k]}</span>`).join(' ');
+  return html && ` <span class="regs">${html}</span>`;
+}
 function refreshBatchCows(f) {
   if (!st.batch.length) return;
   for (const c of st.batch) {
@@ -1955,7 +1973,7 @@ function renderCows(manualOpen = false, fromSearch = false) {
     const index = m.length ? cowHistoryIndex() : null;
     $('cowChips').innerHTML = (m.length ? m.slice(0, 5).map((c) => {
       const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
-      return `<button class="cow-match" data-i="${esc(cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}
+      return `<button class="cow-match" data-i="${esc(cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}${regBadges(cowTag(c))}
         <span class="cow-history">${esc(cowHistory(c, index.get(cowTag(c))))}</span>${lastInsem ? `<span class="cow-history cow-last-insem">${lastInsem}</span>` : ''}${farmOriginBadge(c._farmId, c._farmName)}</button>`;
     }).join('') : '<span class="mut">이 농가에 해당하는 소가 없습니다</span>')
       + (m.length > 5 ? `<span class="mut">외 ${esc(m.length - 5)}마리</span>` : '') + MANUAL_CHIP;
@@ -2295,10 +2313,10 @@ function checkDup() {
             <div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(1, -2).join(" "))}</div>
             <div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>
             ${dup ? `<span class="batch-duplicate" role="img" title="${esc(duplicateLabel)}" aria-label="${esc(duplicateLabel)}"></span>` : ''}
+            ${regBadges(cowTag(c))}
             ${farmOriginBadge(c._farmId, c._farmName)}
             ${c.chooseFarm ? cowFarmSelect(c, i) : ''}
             ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
-            ${pedUnreg(c.a) ? `<span class="badge wait batch-flag" data-unreg${pedUnreg(cowChain(c)) ? '' : ' hidden'} title="종축개량협회에 혈통 등록이 없는 소">혈통 미등록</span>` : ''}
             <button class="x" type="button" data-remove="${esc(i)}" aria-label="${esc(tag)} 제거">✕</button>
           </div>
           <span class="batch-summary" title="${esc(summaryFull)}" aria-label="${esc(summaryFull)}">${esc(summary)}</span>
@@ -2346,8 +2364,6 @@ $('batchList').addEventListener('input', (e) => {
     line.querySelector('[data-inb]').textContent = batchInb(c); line.style.color = inbTone(c.kpn, a);
     ped.textContent = pedGens(a); ped.classList.toggle('wait', !a[0]);
   }
-  const unreg = b.closest('.batch-item').querySelector('[data-unreg]');
-  if (unreg) unreg.hidden = !pedUnreg(cowChain(c));
   saveDraft();
 });
 $('batchList').addEventListener('change', (e) => {
@@ -3328,7 +3344,7 @@ function cowStatusGroups(rows) {
 }
 function cowStatusTagHtml(tag) {
   const [mid, first, four, end] = fmtTag(tag.slice(0, 3), tag.slice(3)).split(' ');
-  return `${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}`;
+  return `${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(tag)}`;
 }
 function cowStatusTechLabel(row) {
   if (!row) return '';
@@ -3765,7 +3781,7 @@ function renderPresumedSearch() {
     if (row.pool) { // 농가를 고른 검색: 상태·최근 일·분만예정
       const ours = !!row.id, wait = row.kind === '감정대기' || row.kind === '추정임신' || row.kind === '수정대기';
       return `<div class="cow-status-row"><div>
-        <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${farmOriginBadge(row.farmId, row.farm)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
+        <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(row.tag)}${farmOriginBadge(row.farmId, row.farm)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
         ${row.info ? `<div class="cow-status-meta">${esc(row.info)}</div>` : ''}
         <div class="cow-status-meta">최근: ${esc(cowEvents(row.tag, row.farmId, row.listDay, evIdx) || '기록 없음')}</div>
         ${ours ? '' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
@@ -3774,7 +3790,7 @@ function renderPresumedSearch() {
     }
     return `<div class="cow-status-row"><div>
       <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(row.farmId, row.farm)}</div>
-      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${row.kind === '감정대기' || row.kind === '임신 확인' ? '' : row.kind === '공태' ? ' due' : ' wait'}">${esc(row.kind)}</span></div>
+      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(row.tag)} <span class="badge${row.kind === '감정대기' || row.kind === '임신 확인' ? '' : row.kind === '공태' ? ' due' : ' wait'}">${esc(row.kind)}</span></div>
       <div class="cow-status-meta">${row.judged ? esc(judgedInfo(row)) : `수정 ${esc(row.date)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}일`}</div></div>
       ${row.judged ? judgedButtons(row) : row.id
         ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
@@ -3835,13 +3851,13 @@ function renderPregLog() {
         const time = Number.isFinite(at) ? new Date(at).toTimeString().slice(0, 5) : '';
         if (r.ext) return `<div class="cow-status-row"><div>
           <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
-          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
+          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(r.tag)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
           <div class="cow-status-meta">${r.ext.svc ? `수정 ${esc(r.ext.svc)}` : '수정일 모름'}${time ? ' · ' + esc(time) : ''}</div></div>
           <button type="button" class="pay status-action" data-log-ext="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
           <button type="button" class="x status-action" data-log-ext="" data-id="${esc(r.id)}">감정 취소</button></div>`;
         return `<div class="cow-status-row"><div>
           <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
-          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
+          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(r.tag)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}${pregLocked(r) ? ' · 수금 있음' : ''}</div></div>
           <button type="button" class="x status-action" style="color:var(--mut);margin-right:10px" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button>
           <button type="button" class="${other === 'Y' ? 'pay' : 'x'} status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button></div>`;
@@ -5262,7 +5278,7 @@ function renderRecent() {
       const p = pstate(r);
       return `<div class="mut">${esc(r.date)} · ${esc(r.kpn)} · ${p === null ? '감정 대기' : esc(PLABEL[p] || '과거')}${r.resp ? ' · 책임수정' : ''}</div>`;
     }).join('') || '<div class="mut">수정 이력 없음</div>';
-    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(f?.name ?? x.farm, ownerOf(f?.id ?? x.farmId)))} · ${esc(fmtTag(x.mid, x.nine))}</div>
+    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(f?.name ?? x.farm, ownerOf(f?.id ?? x.farmId)))} · ${esc(fmtTag(x.mid, x.nine))}${regBadges(cowTag(x))}</div>
       <div class="mut">${esc(new Date(x.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 선택 ${saved ? '<span class="badge">저장됨</span>' : '<span class="badge wait">미저장</span>'}</div></div>
       <button class="pay" data-ri="${esc(i)}">선택</button></div>
       <div style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px">${rows}</div></div>`;
@@ -5462,7 +5478,7 @@ function renderList() {
   $('semenSum').textContent = `수정사 정액 ${tech}개 · 농가 정액 ${farm}개${tech + farm < rs.length ? ' · 공급 기록 있는 건만' : ''}`;
   const gone = allRecs().filter((r) => r.deleted && r.date === d).sort((a, b) => b.created.localeCompare(a.created));
   const holds = holdState().valid.filter((h) => h.date === d).sort((a, b) => String(b.created).localeCompare(String(a.created)));
-  const holdHtml = holds.map((h) => `<div class="hold-card frow"><div class="m"><div style="font-weight:700">${esc(fl(h.farm || '', ownerOf(h.farmId, h.owner)))} · ${esc(fmtTag(h.tag.slice(0, 3), h.tag.slice(3)))}</div>
+  const holdHtml = holds.map((h) => `<div class="hold-card frow"><div class="m"><div style="font-weight:700">${esc(fl(h.farm || '', ownerOf(h.farmId, h.owner)))} · ${esc(fmtTag(h.tag.slice(0, 3), h.tag.slice(3)))}${regBadges(h.tag)}</div>
     <div class="mut"><span class="badge wait">검진만 · 수정 보류</span> ${esc(h.note)}</div></div>
     <button class="x" type="button" data-hdel="${esc(h.id)}">삭제</button></div>`).join('');
   $('list').innerHTML = (rs.length ? rs.map((r) => recCard(r, true, ctxOf(r))).join('') : holds.length ? '' : '<div class="mut" style="text-align:center;padding:30px">기록이 없습니다</div>') + holdHtml
@@ -5477,7 +5493,7 @@ function delCard(r) {
   return `
     <div class="card rec" style="opacity:.55">
       <div class="m">
-        <div class="t" style="text-decoration:line-through">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))}</div>
+        <div class="t" style="text-decoration:line-through">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))} · ${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))}${regBadges(r.tag)}</div>
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time || '')} · ${esc(r.kpn)} · 지움 ${r.deletedAt ? esc(new Date(r.deletedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) : ''}</div>
         <div class="mut">${aiBadge(r)}</div>
       </div>
@@ -5506,7 +5522,7 @@ function recCard(r, editable = false, ctx = null) {
   return `
     <div class="card rec">
       <div class="m">
-        <div class="rec-tag">${esc(r.tag.slice(0, 3))} ${esc(r.tag.slice(3, 7))} <b>${esc(r.tag.slice(7, 11))}</b> ${esc(r.tag.slice(11))}</div>
+        <div class="rec-tag">${esc(r.tag.slice(0, 3))} ${esc(r.tag.slice(3, 7))} <b>${esc(r.tag.slice(7, 11))}</b> ${esc(r.tag.slice(11))}${regBadges(r.tag)}</div>
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
         ${ctx ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${esc(r.kpn)} · ${esc(priceLabel(r))}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
