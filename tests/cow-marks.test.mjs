@@ -32,15 +32,17 @@ const source = [
   between('const paysOf =', '// 이력에서 합계'),
   between('const revenueEntry =', 'const revenueMonthLabel ='),
   between('const editLockedMsg =', "$('recordEditCancel').addEventListener"),
-  ...['esc', 'fl', 'ownerOf', 'fmtTag', 'monthDay', 'ymd', 'ACTS', 'cardAct', 'insCards', 'newCid', 'MANUAL_CHIP',
-    'allRecs', 'records', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder', 'depUnpaid',
+  between('const saveAll =', 'function recordsChanged('),
+  ...['esc', 'fl', 'ownerOf', 'fmtTag', 'monthDay', 'ymd', 'ACTS', 'cardAct', 'insCards', 'newCid', 'MANUAL_CHIP', 'won', 'RESP_FEE',
+    'allRecs', 'records', 'saveRecords', 'isCowStatusTab', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder', 'depUnpaid',
     'extDay', 'extPregMap', 'PREG_FROM', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate', 'compareCowRecords',
     'shiftDay', 'expectedCalvingDay', 'PRESUMED_PREG_DAYS', 'BREED_WAIT_DAY', 'farmCowKey', 'isPregPending', 'isHerdPregPending',
-    'laterOtherFarm', 'pregLocked', 'judgedInfo'].map(decl),
+    'laterOtherFarm', 'pregLocked', 'pregSig', 'judgedInfo'].map(decl),
   ...['copyLocalFarmCows', 'useLists', 'invalidateCowHistory', 'cowHistoryIndex', 'cowHistory', 'cowRounds', 'farmCowRounds', 'lastStintRows',
     'farmCowInseminations', 'groupCowRecords', 'calvingOf', 'inseminationsBeforeCalving', 'nextCowRound',
     'extPregRead', 'extEffective', 'extFarm', 'cowStatusRows', 'cowStatusTagHtml', 'presumedCows', 'pregListOf',
     'pregSearchPool', 'judgedRows', 'farmCowPool', 'pregText', 'calvingDate', 'unpaidGroups', 'renderRecent', 'bkRead', 'validFarmGroups',
+    'renderPregTab', 'pregQueueRows', 'pregGroupLabel', 'pregTechLabel', 'heatGroup', 'heatAnchor', 'pregUpdate', 'setPreg', 'recordsChanged',
     'backupSnapshot', 'applyBackup', 'normalizeAbsence'].map(fn),
   decl('validExcludedFarms'),
   html.split('\n').find((line) => line.startsWith('function refreshLater(')),
@@ -52,7 +54,7 @@ function setup(data = {}) {
   const $ = (id) => {
     if (!dom.has(id)) dom.set(id, {
       value: '', options: [{ value: '000' }], children: [], focus: noop, addEventListener: noop, querySelector: () => null,
-      classList: { add: noop, remove: noop }, showModal() { this.open = true; },
+      classList: { add: noop, remove: noop, toggle: noop }, showModal() { this.open = true; },
     });
     return dom.get(id);
   };
@@ -65,6 +67,8 @@ function setup(data = {}) {
     navigator: { onLine: false }, fetch: () => assert.fail('오프라인 시험에서 요청을 보냄'),
     today: () => day, daysAgo: (d) => (Date.parse(day) - Date.parse(d)) / 864e5, localDay: (d) => d.slice(0, 10),
     kpnName: String, cowLastInsemText: () => '', holdState: () => ({ valid: [] }),
+    pregFarm: null, statusFarmPickers: { preg: { update: noop } }, respNames: () => [],
+    curTab: 'preg', renderPresumedSearch: noop, confirm: () => true, renderList: noop, renderUnpaid: noop, sync: noop,
     closeKpn: noop, respSingleOnly: () => false, addRecentCow: noop, selectLastBatchCow: noop, validate: noop,
     toast: (message) => assert.fail(message),
   });
@@ -135,6 +139,63 @@ test('수정 기록·시트 목록·다른 수정사 감정에서 들어온 숨�
   assert.match(e.run("pregText('f')"), /기준 · 1두/);
   assert.deepEqual(e.json("farmCowPool('f').map(r => r.tag).sort()"), [tag(4), tag(7), tag(8)]);
   assert.match(e.run(`cowStatusTagHtml('${tag(7)}', 'f')`), /정산 남음/);
+});
+
+test('숨긴 날 뒤 수정한 소는 감정대기와 공유문구에 나오고 임신 확인 시 책임수정 미수가 생긴다', async () => {
+  const after = '2026-12-21';
+  const e = setup({ records: [
+    rec(1, { id: 'prior', date: markedDay, kpn: 'KPN2' }),
+    rec(1, { date: after, resp: true, price: 0 }),
+    rec(2, { date: markedDay }),
+    rec(2, { id: 'deleted', date: after, deleted: true }),
+    rec(3, { date: after, preg: 'N' }),
+    rec(4, { date: '2026-07-01' }),
+    rec(5, { farmId: 'x', date: after }),
+  ] });
+  await e.load([farm([row(1, hidden), row(2, hidden), row(3, hidden), row(4, 'H:판매:2026-06-01'), row(5, hidden)]), farm([], 'x')]);
+  assert.deepEqual(e.json('activeCows(FARMS[0]).map(cowTag)'), [tag(1), tag(3), tag(4), tag(5)]);
+  e.run("pregFarm = 'f'; renderPregTab()");
+  assert.match(e.$('pregTotal').textContent, /감정 대기 1두 \(책임수정 1두\)/);
+  assert.match(e.$('pregList').innerHTML, /data-preg="Y" data-id="rec-1"/);
+  assert.deepEqual(e.json("pregSearchPool('f').map(r => [r.id, r.kind])"), [['rec-1', '감정대기'], ['rec-4', '추정임신']]);
+  assert.match(e.run("pregText('f')"), /KPN1\+KPN2 · 2026-12-21 수정/);
+  assert.deepEqual(e.json("cowStatusRows('breed-wait').map(r => r.tag)"), [tag(3)]);
+  assert.equal(e.run("setPreg('rec-1', 'Y')"), true);
+  assert.equal(e.run("due(records().find(r => r.id === 'rec-1'))"), 100000);
+  assert.equal(e.run("cowStatusRows('pregnant').find(r => r.lastRec?.id === 'rec-1').confirmed"), true);
+  assert.equal(e.run("judgedRows('f').find(r => r.id === 'rec-1').kind"), '임신 확인');
+});
+
+test('날짜 없는 숨김·리마크의 꼬리표를 표시하고 앱 기록이 있는 소는 숨김을 푼다', async () => {
+  const e = setup({ records: [rec(2)] });
+  await e.load([farm([row(1, 'H:판매:', '2026-12-22'), row(2, 'H:판매:'), row(3, 'R:거래농가이동:')])]);
+  assert.deepEqual(e.json('FARMS[0].cows.map(c => c.h || c.r)'), [
+    { s: '판매', d: '' }, { s: '판매', d: '' }, { s: '거래농가이동', d: '' },
+  ]);
+  assert.equal(e.run('cowMarkText(FARMS[0].cows[0])'), '숨김: 판매');
+  assert.equal(e.run('cowMarkText(FARMS[0].cows[2])'), '거래농가이동·정산 남음');
+  assert.deepEqual(e.json('activeCows(FARMS[0]).map(cowTag)'), [tag(2), tag(3)]);
+  assert.deepEqual(e.json("pregSearchPool('f').map(r => r.tag)"), [tag(2)]);
+  e.run('saveRecords([])');
+  assert.deepEqual(e.json('activeCows(FARMS[0]).map(cowTag)'), [tag(3)]);
+});
+
+test('farmCowInseminations는 숨김 소의 시트 날짜를 제외하고 묶음 농가와 타사 감정을 유지한다', async () => {
+  const e = setup({
+    farmGroups: { x: 'f' },
+    extPreg: { external: { farmId: 'x', tag: tag(1), result: 'Y', svc: '2026-08-01', at: '2026-12-20T12:00:00Z' } },
+  });
+  await e.load([
+    farm([row(1, hidden, '2026-12-22'), row(2, hidden, '2026-07-01')]),
+    farm([row(1, '', '2026-07-01')], 'x'),
+  ]);
+  assert.deepEqual(e.json('farmCowInseminations().map(({ cow }) => [cow.tag, cow.sourceId, cow.lastDate])'), [
+    [tag(1), 'x', '2026-07-01'],
+  ]);
+  assert.equal(e.run('extEffective().size'), 1);
+  assert.deepEqual(e.json("cowStatusRows('pregnant').map(r => [r.tag, r.ext?.result])"), [[tag(1), 'Y']]);
+  e.run(`saveRecords([${JSON.stringify(rec(1, { date: '2026-12-21' }))}])`);
+  assert.deepEqual(e.json('farmCowInseminations().map(({ cow }) => [cow.tag, cow.lastDate])'), [[tag(1), '2026-12-21']]);
 });
 
 test('숨김·리마크 전후 수정 기록·책임수정 청구·미수·매출 집계가 같다', async () => {

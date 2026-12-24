@@ -1213,10 +1213,22 @@ function cardFarmFields(c, f) {
 const inputFarmIds = (id) => isExcludedFarm(groupPrimaryId(id)) ? [] : groupMemberIds(id).filter((member) => !isExcludedFarm(member));
 const cowListMarks = new Map(); // 같은 개체도 이동 전후 농가의 표시는 서로 다를 수 있음
 const cowListMark = (farmId, tag) => cowListMarks.get(currentFarmId(farmId))?.get(tag);
-const isHiddenCow = (farmId, tag) => !!cowListMark(farmId, tag)?.h;
+let latestCowRecordDays;
+function isHiddenCow(farmId, tag, hidden = cowListMark(farmId, tag)?.h) {
+  if (!hidden) return false;
+  if (!latestCowRecordDays) {
+    latestCowRecordDays = new Map();
+    for (const r of records()) {
+      const date = validDay(r.date) ? r.date : '';
+      if (!latestCowRecordDays.has(r.tag) || date > latestCowRecordDays.get(r.tag)) latestCowRecordDays.set(r.tag, date);
+    }
+  }
+  return hidden.d ? (latestCowRecordDays.get(tag) ?? '') <= hidden.d : !latestCowRecordDays.has(tag);
+}
 function activeCows(farm) {
   const id = currentFarmId(farm.id);
-  return (farm.cows || []).filter((c) => !c.h && (id === farm.id || !isHiddenCow(id, cowTag(c))));
+  return (farm.cows || []).filter((c) => (!c.h || !isHiddenCow(id, cowTag(c), c.h))
+    && (id === farm.id || !isHiddenCow(id, cowTag(c))));
 }
 function groupCows(farm, ids = groupMemberIds(farm.id), includeHidden = false) {
   if (ids.length === 1 && ids[0] === farm.id && groupMemberIds(farm.id).length === 1) return includeHidden ? (farm.cows || []) : activeCows(farm);
@@ -1406,9 +1418,9 @@ function useLists(f, s) {
     if (ld) cow.ld = ld;
     if (Number.isInteger(lt)) cow.lt = lt;
     if (typeof mark === 'string') {
-      const parts = /^([HR]):([^:\r\n]+):(\d{4}-\d{2}-\d{2})$/.exec(mark);
-      if (parts && parts[2].trim() && validDay(parts[3])) {
-        const [, kind, status, date] = parts;
+      const parts = /^([HR]):([^:\r\n]+):(\d{4}-\d{2}-\d{2})?$/.exec(mark);
+      if (parts && parts[2].trim() && (!parts[3] || validDay(parts[3]))) {
+        const [, kind, status, date = ''] = parts;
         cow[kind === 'H' ? 'h' : 'r'] = { s: status.trim(), d: date };
       }
     }
@@ -1473,7 +1485,7 @@ async function refreshLists() {
 const allRecs = () => LS.get('records', []); // 지운 기록 포함
 let cowHistoryCache, farmCowInseminationsCache, farmCowRoundsCache;
 function invalidateCowHistory() {
-  cowHistoryCache = farmCowInseminationsCache = farmCowRoundsCache = undefined;
+  cowHistoryCache = farmCowInseminationsCache = farmCowRoundsCache = latestCowRecordDays = undefined;
 }
 const saveAll = (r, { keepDraft = false } = {}) => {
   if (!LS.set('records', r)) return false;
@@ -1826,8 +1838,8 @@ function regBadges(tag) {
   return html && ` <span class="regs">${html}</span>`;
 }
 function cowMarkText(cow) {
-  if (cow?.h) return `숨김: ${cow.h.s} (${cow.h.d})`;
-  if (cow?.r) return `${cow.r.s}(${cow.r.d})·정산 남음`;
+  if (cow?.h) return `숨김: ${cow.h.s}${cow.h.d ? ` (${cow.h.d})` : ''}`;
+  if (cow?.r) return `${cow.r.s}${cow.r.d ? `(${cow.r.d})` : ''}·정산 남음`;
   return '';
 }
 function cowMarkBadge(farmId, tag) {
@@ -1881,7 +1893,7 @@ function farmCowInseminations() {
   const recTags = new Set([...groups.values()].map((h) => h.tag || h.last?.tag)); // 앱 기록이 있는 소 (농가 상관없이)
   for (const farm of FARMS) {
     if (currentFarmId(farm.id) !== farm.id) continue;
-    for (const c of farm.cows) {
+    for (const c of activeCows(farm)) {
       if (!validDay(c.last)) continue;
       const tag = cowTag(c), key = farmCowKey({ farmId: farm.id, tag });
       if (recTags.has(tag)) continue; // 다른 농가에 앱 기록이 있으면 옛 농가 목록 날짜로 소를 하나 더 만들지 않음
