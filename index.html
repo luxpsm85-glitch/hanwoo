@@ -7077,7 +7077,7 @@ function setActiveTab(t, { instantIndicator = false } = {}) {
 // ---------- 폰 뒤로가기 ----------
 // 브라우저 기록 한 칸마다 '지금까지 열린 화면 줄'(trail)을 적는다: 입력(첫 화면) → 아래 탭 → 전체 메뉴 화면 → 농가 상세 → 열린 창.
 // 뒤로를 누르면 맨 뒤 하나만 닫는다. 탭을 여러 번 바꿔도 줄이 길어지지 않아 뒤로를 여러 번 누를 일이 없다.
-let tabTrail = ['input'], trailReady = false, trailWait = 0;
+let tabTrail = ['input'], trailReady = false, trailWait = 0, backAfterWait = false;
 const LAYER_CLOSE = { scheduleCalendar: 'calendarClose', recentBg: 'recentClose', payBg: 'payCancel' };
 function trailFor(t) {
   if (t === 'input') return ['input'];
@@ -7094,7 +7094,7 @@ function syncHistory() {
   const have = trailOf(history.state), want = trailNow();
   if (have.join() === want.join()) return;
   if (have.length > want.length) {
-    trailWait = setTimeout(() => { trailWait = 0; }, 1000);
+    trailWait = setTimeout(() => { trailWait = 0; backAfterWait = false; }, 1000);
     history.go(want.length - have.length); // popstate가 온 뒤 나머지를 맞춘다
     return;
   }
@@ -7102,11 +7102,13 @@ function syncHistory() {
   for (let i = have.length; i < want.length; i++) history.pushState({ trail: want.slice(0, i + 1) }, '');
 }
 function closeLayer(el) {
+  // 고친 수금 금액은 뒤로가기 한 번에 사라지지 않게 묻는다
+  if (el.id === 'payBg' && ($('payDiscount').value || $('payAmount').value !== $('payAmount').dataset.total) && !confirm('입력한 금액을 지우고 닫을까요?')) return;
   if (LAYER_CLOSE[el.id]) { $(LAYER_CLOSE[el.id]).click(); return; }
   if (el.dispatchEvent(new Event('cancel', { cancelable: true })) && el.open) el.close();
 }
 addEventListener('popstate', (e) => {
-  if (trailWait) { clearTimeout(trailWait); trailWait = 0; syncHistory(); return; }
+  if (trailWait) { clearTimeout(trailWait); trailWait = 0; syncHistory(); if (backAfterWait && !trailWait) { backAfterWait = false; goBack(); } return; }
   if (!trailReady) return;
   const have = trailOf(e.state);
   if (have.length < trailNow().length) {
@@ -7126,7 +7128,14 @@ function startHistory() {
   for (const el of document.querySelectorAll('dialog, .sheet-bg, #unpaidDetail, #conceptionDetail')) watch.observe(el, { attributes: true, attributeFilter: ['open', 'class'] });
   syncHistory();
 }
-$('headerBack').onclick = () => { if (trailReady && !trailWait && trailOf(history.state).length > 1) history.back(); else showTab('input'); };
+function goBack() {
+  if (trailWait) { backAfterWait = true; return; } // 앞의 이동이 끝난 뒤에 이어서
+  if (trailReady && trailOf(history.state).length > 1) history.back(); else showTab('input');
+}
+$('headerBack').onclick = goBack;
+// 키보드가 떠 있는 동안 숨겨진 소 현황 하단 탭은 너비가 0이므로, 다시 보일 때 선택 표시를 맞춘다
+let cowTabsWidth = 0;
+new ResizeObserver(() => { const w = $('cowTabs').offsetWidth; if (w && w !== cowTabsWidth) updateNavIndicator(true); cowTabsWidth = w; }).observe($('cowTabs'));
 addEventListener('scroll', () => document.querySelector('header').classList.toggle('is-scrolled', scrollY > 6), { passive: true });
 function renderTab(t) {
   if (t === 'input') {
@@ -7162,14 +7171,15 @@ function showTab(t, { fromSwipe = false, skipRender = false, scrollY = null } = 
   }
 }
 function tapTab(t) {
+  abortSwipe(); // 밀던 전환을 먼저 끝낸 뒤 지금 탭과 비교
   if (t !== curTab) return showTab(t);
-  abortSwipe(); renderTab(t); // 보고 있는 탭을 다시 누르면 새로 그리고 맨 위로
+  renderTab(t); // 보고 있는 탭을 다시 누르면 새로 그리고 맨 위로
   scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 }
 document.querySelector('.bottom nav').addEventListener('click', (e) => {
   const key = e.target.closest('button[data-nav]')?.dataset.nav;
   if (key === 'all') openMenu();
-  else if (key) tapTab(key === 'cow' ? (navKeyOf(curTab) === 'cow' ? curTab : lastCowTab) : key);
+  else if (key) { abortSwipe(); tapTab(key === 'cow' ? (navKeyOf(curTab) === 'cow' ? curTab : lastCowTab) : key); }
 });
 $('cowTabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) tapTab(t); });
 // 좌우로 밀어 아래 탭을 차례로 넘김 (네이티브 ViewPager 방식: 2화면 동시 1:1 추종 + 하단 알약 실시간 보간 + 스프링 착지)
@@ -7344,7 +7354,7 @@ function openMenu() {
   if ($('menuSheet').open) return;
   const n = unpaidGroups(records().filter((r) => due(r) > 0), true).length;
   $('menuUnpaid').textContent = n ? `${n}곳` : '';
-  hideKeyboard();
+  if (document.activeElement?.matches('input, textarea, select')) hideKeyboard();
   $('menuSheet').showModal();
 }
 $('menuClose').onclick = () => $('menuSheet').close();
