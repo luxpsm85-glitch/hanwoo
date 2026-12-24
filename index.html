@@ -1434,6 +1434,8 @@ async function refreshLists() {
     if (!restorePendingDraft()) renderCows(!$('cowManual').classList.contains('hide'));
     renderFarms(); checkDup(); validate();
     if (curTab === 'schedule') renderScheduleSuggestions();
+    if (curTab === 'list') renderList(); // 개체번호 옆 등록·우량 배지
+    if (curTab === 'unpaid') renderUnpaid();
     if (isCowStatusTab(curTab)) renderCowStatusTab(curTab);
     if (curTab === 'preg') renderPregTab();
     if (curTab === 'preg-log') renderPregLog();
