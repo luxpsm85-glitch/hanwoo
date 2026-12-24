@@ -76,8 +76,8 @@
   #recordEditKpn { width:100%; min-height:44px; }
   #recordEdit #kpnPicker, #recordEdit #kpnList { position:static; }
   #recordEdit #kpnList { max-height:180px; }
-  #recordEditMsg { margin:0; color:var(--warn); }
-  #recordEditMsg:empty { display:none; }
+  #recordEditMsg, #recordEditMark { margin:0; color:var(--warn); }
+  #recordEditMsg:empty, #recordEditMark:empty { display:none; }
   .badge { font-size:12px; padding:2px 7px; border-radius:8px; background:var(--g2); color:var(--g); white-space:nowrap; }
   .badge.wait { background:var(--warnbg); color:var(--warn); }
   .cow-status-total { margin:8px 2px; font-weight:700; }
@@ -988,6 +988,7 @@
       <label class="lbl" for="recordEditMemo">메모</label>
       <textarea id="recordEditMemo" rows="2"></textarea>
     </div>
+    <p class="mut" id="recordEditMark" role="status"></p>
     <p class="mut" id="recordEditMsg" role="alert"></p>
     <div class="row">
       <button type="button" class="btn2" id="recordEditCancel">취소</button>
@@ -1096,7 +1097,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v62'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v63'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1210,12 +1211,20 @@ function cardFarmFields(c, f) {
   return { farmId, farm: c._farmName ?? source?.name ?? f.name, owner: c._owner ?? source?.owner ?? f.owner ?? '' };
 }
 const inputFarmIds = (id) => isExcludedFarm(groupPrimaryId(id)) ? [] : groupMemberIds(id).filter((member) => !isExcludedFarm(member));
-function groupCows(farm, ids = groupMemberIds(farm.id)) {
-  if (ids.length === 1 && ids[0] === farm.id && groupMemberIds(farm.id).length === 1) return farm.cows || [];
+const cowListMarks = new Map(); // 같은 개체도 이동 전후 농가의 표시는 서로 다를 수 있음
+const cowListMark = (farmId, tag) => cowListMarks.get(currentFarmId(farmId))?.get(tag);
+const isHiddenCow = (farmId, tag) => !!cowListMark(farmId, tag)?.h;
+function activeCows(farm) {
+  const id = currentFarmId(farm.id);
+  return (farm.cows || []).filter((c) => !c.h && (id === farm.id || !isHiddenCow(id, cowTag(c))));
+}
+function groupCows(farm, ids = groupMemberIds(farm.id), includeHidden = false) {
+  if (ids.length === 1 && ids[0] === farm.id && groupMemberIds(farm.id).length === 1) return includeHidden ? (farm.cows || []) : activeCows(farm);
   const cows = new Map();
   for (const id of ids) {
     const f = id === farm.id ? farm : farmById(id);
-    for (const c of f?.cows || []) {
+    if (!f) continue;
+    for (const c of includeHidden ? (f.cows || []) : activeCows(f)) {
       const tag = cowTag(c), prev = cows.get(tag);
       if (!prev || (c.last || '') > (prev.last || '')) cows.set(tag, { ...c, ...farmIdentity(f) });
     }
@@ -1387,15 +1396,22 @@ function copyLocalFarmCows(local, target) {
   target.cows.push(...(local.cows || []).filter((c) => !known.has(cowTag(c))));
 }
 function useLists(f, s) {
-  // 시트에서 받은 소 목록은 [개체번호12, 마지막수정일, '아비|외조부|…', 최근수정일?, 수정사인덱스?] 형태
+  // 시트 행: [개체번호12, 마지막수정일, 혈통, 최근수정일?, 수정사인덱스?, H/R:상태:날짜?]
   for (const x of f) x.cows = (x.cows || []).map((c) => {
     if (!Array.isArray(c)) return c;
-    const [tag, last, ancestry, ld, lt] = c;
+    const [tag, last, ancestry, ld, lt, mark] = c;
     const a = ancestry ? ancestry.split('|') : [], reg = a[5] || (a[4] === 'U' || a[4] === 'B' ? a[4] : ''); // 여섯째 칸 = 등록 구분·우량
     const cow = { mid: tag.slice(0, 3), nine: tag.slice(3), last: last || '', a: a.slice(0, 5).some(Boolean) ? a.slice(0, 5) : undefined };
     if (reg) cow.reg = reg;
     if (ld) cow.ld = ld;
     if (Number.isInteger(lt)) cow.lt = lt;
+    if (typeof mark === 'string') {
+      const parts = /^([HR]):([^:\r\n]+):(\d{4}-\d{2}-\d{2})$/.exec(mark);
+      if (parts && parts[2].trim() && validDay(parts[3])) {
+        const [, kind, status, date] = parts;
+        cow[kind === 'H' ? 'h' : 'r'] = { s: status.trim(), d: date };
+      }
+    }
     return cow;
   });
   const geo = LS.get('farmGeo', {});
@@ -1409,8 +1425,13 @@ function useLists(f, s) {
   }
   FARMS = f; SEMEN = s;
   COWREG = new Map(f.flatMap((x) => x.cows.filter((c) => c.reg).map((c) => [cowTag(c), c.reg])));
+  cowListMarks.clear();
+  for (const farm of f) {
+    const marked = farm.cows.filter((c) => c.h || c.r);
+    if (marked.length) cowListMarks.set(farm.id, new Map(marked.map((c) => [cowTag(c), c])));
+  }
   invalidateCowHistory();
-  $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + x.cows.length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
+  $('dataInfo').textContent = `농가 ${FARMS.length}곳 · 소 ${FARMS.reduce((a, x) => a + activeCows(x).length, 0).toLocaleString()}두 · 정액 ${SEMEN.length}종`;
 }
 // 저장본으로 열었거나 초안의 농가가 없을 때 시트에서 새 목록을 받음
 let refreshingLists = false;
@@ -1442,6 +1463,8 @@ async function refreshLists() {
     if (curTab === 'conception') renderConception();
     if (curTab === 'farm-manage' && !document.hidden) renderFarmSettings();
     if (curTab === 'revenue' && !document.hidden) renderRevenue();
+    if (!$('recentBg').inert) renderRecent();
+    if (editRecord) renderRecordEditMark();
     if (kpnCow) renderKpn({ refresh: true });
   } catch (e) { /* 다음에 열 때 다시 */ }
   finally { refreshingLists = false; }
@@ -1787,7 +1810,7 @@ function renderFarmSelection() {
   const name = fl(f.name, f.owner);
   const grade = gradeBadgeHtml(f), rate = rateBadgeHtml(f);
   const sel = $('farmSel');
-  sel.innerHTML = `${grade}<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>${esc(groupSize(f) || `소 ${f.cows.length}두`)}${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}${rate}`;
+  sel.innerHTML = `${grade}<strong>${esc(name)}</strong> ${f.isNew ? '<span class="badge wait">새 농가</span> ' : ''}${f.missing ? '<span class="badge wait">농가 목록에 없음</span>' : `<small>${esc(groupSize(f) || `소 ${activeCows(f).length}두`)}${farmRateLabel(f.id) ? ' · ' + esc(farmRateLabel(f.id)) : ''}</small>`}${rate}`;
   sel.setAttribute('aria-label', `${grade || rate ? sel.textContent.trim() : name} · 농가 변경`);
 }
 
@@ -1801,6 +1824,15 @@ const REG_LABEL = { G: '고등', H: '혈통', B: '기초', U: '미등록', P: '�
 function regBadges(tag) {
   const html = [...(COWREG.get(tag) || '')].filter((k) => Object.hasOwn(REG_LABEL, k)).map((k) => `<span class="badge reg reg-${k}">${REG_LABEL[k]}</span>`).join(' ');
   return html && ` <span class="regs">${html}</span>`;
+}
+function cowMarkText(cow) {
+  if (cow?.h) return `숨김: ${cow.h.s} (${cow.h.d})`;
+  if (cow?.r) return `${cow.r.s}(${cow.r.d})·정산 남음`;
+  return '';
+}
+function cowMarkBadge(farmId, tag) {
+  const cow = cowListMark(farmId, tag), label = cowMarkText(cow);
+  return label ? ` <span class="badge ${cow.h ? 'wait' : 'due'}">${esc(label)}</span>` : '';
 }
 function refreshBatchCows(f) {
   if (!st.batch.length) return;
@@ -1975,7 +2007,7 @@ function renderCows(manualOpen = false, fromSearch = false) {
     const index = m.length ? cowHistoryIndex() : null;
     $('cowChips').innerHTML = (m.length ? m.slice(0, 5).map((c) => {
       const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
-      return `<button class="cow-match" data-i="${esc(cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}${regBadges(cowTag(c))}
+      return `<button class="cow-match" data-i="${esc(cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}${regBadges(cowTag(c))}${cowMarkBadge(cardFarmId(c, st.farm.id), cowTag(c))}
         <span class="cow-history">${esc(cowHistory(c, index.get(cowTag(c))))}</span>${lastInsem ? `<span class="cow-history cow-last-insem">${lastInsem}</span>` : ''}${farmOriginBadge(c._farmId, c._farmName)}</button>`;
     }).join('') : '<span class="mut">이 농가에 해당하는 소가 없습니다</span>')
       + (m.length > 5 ? `<span class="mut">외 ${esc(m.length - 5)}마리</span>` : '') + MANUAL_CHIP;
@@ -2008,7 +2040,12 @@ function addNewFarmCows(batch, ins, farm, day) {
 }
 function inputCow(c, farm) {
   const ids = inputFarmIds(farm.id);
-  const known = groupMemberIds(farm.id).length > 1 && c.manual && !c._farmId && groupCows(farm, ids).find((x) => cowTag(x) === cowTag(c));
+  const tag = cowTag(c), grouped = groupMemberIds(farm.id).length > 1;
+  const known = c.manual && !c._farmId && (
+    (grouped && groupCows(farm, ids).find((x) => cowTag(x) === tag))
+    || (isHiddenCow(farm.id, tag) && farm.cows.find((x) => cowTag(x) === tag))
+    || (grouped && groupCows(farm, ids, true).find((x) => x.h && cowTag(x) === tag))
+  );
   if (known) return known._farmId ? known : { ...known, ...farmIdentity(farm) };
   const fields = cardFarmFields(c, farm);
   return { ...c, _farmId: fields.farmId, _farmName: fields.farm, _owner: fields.owner, chooseFarm: !!c.manual && (c.chooseFarm || !c._farmId) && ids.length > 1 };
@@ -2315,7 +2352,7 @@ function checkDup() {
             <div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(1, -2).join(" "))}</div>
             <div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>
             ${dup ? `<span class="batch-duplicate" role="img" title="${esc(duplicateLabel)}" aria-label="${esc(duplicateLabel)}"></span>` : ''}
-            ${regBadges(cowTag(c))}
+            ${regBadges(cowTag(c))}${cowMarkBadge(cardFarmId(c, st.farm.id), cowTag(c))}
             ${farmOriginBadge(c._farmId, c._farmName)}
             ${c.chooseFarm ? cowFarmSelect(c, i) : ''}
             ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
@@ -3162,7 +3199,7 @@ function calvingInseminationDay(row) {
   if (row.lastRec?.preg !== 'N') return row.lastDate;
   const { last, confirmed } = inseminationsBeforeCalving(row, row.base);
   if (confirmed) return confirmed.date;
-  const herdDate = groupCows(row.farm).find((c) => cowTag(c) === row.tag)?.last;
+  const herdDate = groupCows(row.farm, undefined, true).find((c) => cowTag(c) === row.tag)?.last;
   return validDay(herdDate) && herdDate < row.base && (!last || herdDate > last.date) ? herdDate : last?.date;
 }
 // ---------- 다른 수정사 감정 (대표 요청 2026-12-09) ----------
@@ -3291,7 +3328,7 @@ function cowStatusRows(tab, day = today()) {
   const rows = [], calvings = LS.get('calvings', {}), now = Date.parse(day);
   const ext = extEffective(day);
   for (const { cow, services } of farmCowInseminations()) {
-    if (ext.has(cow.tag)) continue; // 다른 수정사 감정이 더 최근이면 그 감정을 따른다
+    if (isHiddenCow(cow.sourceId ?? cow.farm.id, cow.tag) || ext.has(cow.tag)) continue; // 다른 수정사 감정이 더 최근이면 그 감정을 따른다
     const last = Date.parse(cow.lastDate);
     const since = (now - last) / 864e5;
     const calving = calvingOf(cow.tag, calvings);
@@ -3318,6 +3355,7 @@ function cowStatusRows(tab, day = today()) {
     }
   }
   for (const e of ext.values()) {
+    if (isHiddenCow(e.farmId, e.tag)) continue;
     const farm = extFarm(e), since = (now - Date.parse(e.d)) / 864e5, from = e.svc || shiftDay(e.d, -1); // 분만일 하한: 수정일 다음 날, 모르면 감정한 날부터
     const base = { tag: e.tag, farm, ext: e, lastDate: from, calvingFrom: from };
     const expected = e.svc ? expectedCalvingDay(e.svc) : null;
@@ -3344,9 +3382,9 @@ function cowStatusGroups(rows) {
   }
   return [...farms.values()];
 }
-function cowStatusTagHtml(tag) {
+function cowStatusTagHtml(tag, farmId) {
   const [mid, first, four, end] = fmtTag(tag.slice(0, 3), tag.slice(3)).split(' ');
-  return `${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(tag)}`;
+  return `${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(tag)}${cowMarkBadge(farmId, tag)}`;
 }
 function cowStatusTechLabel(row) {
   if (!row) return '';
@@ -3376,7 +3414,7 @@ function cowStatusGroupHtml(rows, pregnant) {
         : row.open ? `공태 판정 · ${row.noCalving ? '분만일 모름 (수정 후 일수)' : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`}`
         : `${row.actual ? '분만' : '예상분만'} ${row.base.slice(5).replace('-', '/')}`;
       return `<div class="cow-status-row">
-        <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(row.sourceId, row.sourceName)} ${pregnant ? `${badge} <span class="badge">${esc(row.round)}회차</span>` : row.open ? '<span class="badge due">공태</span>' : ''}</div>
+        <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag, row.sourceId ?? row.farm.id)}${farmOriginBadge(row.sourceId, row.sourceName)} ${pregnant ? `${badge} <span class="badge">${esc(row.round)}회차</span>` : row.open ? '<span class="badge due">공태</span>' : ''}</div>
           <div class="cow-status-meta">${pregnant ? '수정' : '마지막 수정'} ${esc(row.lastDate)}${tech ? ' ' + esc(tech) : ''}${kpn ? ' ' + esc(kpn) : ''} · ${esc(calving)}</div>
           ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
         <strong class="cow-status-days">${pregnant ? `<small>수정일</small>+${esc(Math.round(row.days))}` : row.noCalving ? `<small>수정 후</small>+${esc(Math.round(row.days))}일` : `분만+${esc(Math.round(row.days))}일`}</strong>
@@ -3392,7 +3430,7 @@ function extStatusRowHtml(row, pregnant) {
     : e.result === 'N' ? `감정 ${checked} 공태${e.svc ? ` · 수정 ${e.svc} 타사수정` : ' · 타사수정'}${row.base ? ` · 분만 ${monthDay(row.base)}` : ''}` : `수정 ${e.svc || '날짜 모름'} 타사수정 · ${row.actual ? '분만' : '예상분만'} ${monthDay(row.base)}`;
   const label = pregnant ? (e.svc ? '수정일' : '감정일') : row.actual || row.base ? '분만' : '감정 후', calvingBtn = pregnant || row.actual || !!row.base;
   return `<div class="cow-status-row">
-    <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag)}${farmOriginBadge(e.farmId, e.farm)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
+    <div><div class="cow-status-tag">${cowStatusTagHtml(row.tag, e.farmId)}${farmOriginBadge(e.farmId, e.farm)} <span class="badge">다른 수정사</span>${!pregnant && e.result === 'N' ? ' <span class="badge due">공태</span>' : ''}</div>
       <div class="cow-status-meta">${esc(meta)}</div>
       ${pregnant && !e.svc ? `<button type="button" class="badge wait cow-status-warning" data-extsvc="${esc(e.id)}">수정일자 없음 · 눌러서 기록</button>` : ''}
       ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
@@ -3600,6 +3638,7 @@ calvingDialog.addEventListener('close', () => { if (!calvingDialog.open) calving
 // 감정대기 (대표 결정 2026-12-05): 감정 안 했고 재수정도 없는 기록 중 마지막 수정(연수정 마지막 날) 후 120일 미만.
 // 120일부터는 임신 탭 '추정'으로 넘어간다. 과거 기록(O)도 같은 기준 — 두 목록 사이에 빠지는 소가 없게.
 const isPregPending = (r) => (pstate(r) === null || pstate(r) === 'O' || (!r.preg && r.pregReopened && !laterJudged(r))) && validDay(r.date) && daysAgo(heatEnd(r)) < PRESUMED_PREG_DAYS && !(validDay(CALV[r.tag]) && CALV[r.tag] > r.date); // 수정 뒤 분만 기록이 있으면 수정대기 쪽
+const isHerdPregPending = (r, ext) => !isHiddenCow(r.farmId, r.tag) && !ext.has(r.tag) && isPregPending(r);
 function pregTechLabel(r) {
   if (!r) return '본사수정';
   if (r.ext) return '타사수정';
@@ -3614,7 +3653,7 @@ function pregTechLabel(r) {
 }
 function pregQueueRows(rows, rounds) {
   return rows.map((r) => `<div class="cow-status-row">
-    <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag)}${farmOriginBadge(r.farmId, r.farm)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
+    <div><div class="cow-status-tag">${cowStatusTagHtml(r.tag, r.farmId)}${farmOriginBadge(r.farmId, r.farm)} <span class="badge">${esc(rounds.get(r.id) || 1)}회차</span>${r.resp ? ' <span class="badge due">책임수정</span>' : ''}</div>
       <div class="cow-status-meta">수정 ${esc(r.date)} ${esc(kpnName(r.kpn))}${r.dupKpn ? ' 외 ' + esc(r.dupKpn.map(kpnName).join(', ')) : ''} · 분만예정 ${esc(calvingDate(r.date))} · ${esc(pregTechLabel(r))}</div></div>
     <strong class="cow-status-days">+${esc(daysAgo(r.date))}일</strong>
     <button type="button" class="pay status-action" data-preg="Y" data-id="${esc(r.id)}">임신</button>
@@ -3632,7 +3671,7 @@ function renderPregTab() {
   const all = records(); refreshLater(all);
   const pending = new Map(), respFarms = new Set(respNames()), ext = extEffective();
   for (const r of all) {
-    if (!isPregPending(r) || ext.has(r.tag)) continue;
+    if (!isHerdPregPending(r, ext)) continue;
     const id = groupPrimaryId(r.farmId);
     if (!pending.has(id)) pending.set(id, []);
     pending.get(id).push(r);
@@ -3694,7 +3733,7 @@ function pregSearchPool(farmId) {
   const all = records(); refreshLater(all);
   const byFarm = new Map();
   const ext = extEffective();
-  for (const r of all) if (isPregPending(r) && !ext.has(r.tag) && (farmId == null || sameGroup(r.farmId, farmId))) { const id = groupPrimaryId(r.farmId); if (!byFarm.has(id)) byFarm.set(id, []); byFarm.get(id).push(r); }
+  for (const r of all) if (isHerdPregPending(r, ext) && (farmId == null || sameGroup(r.farmId, farmId))) { const id = groupPrimaryId(r.farmId); if (!byFarm.has(id)) byFarm.set(id, []); byFarm.get(id).push(r); }
   const pool = [];
   for (const rs of byFarm.values()) for (const r of pregListOf(rs)) pool.push({ kind: '감정대기', tag: r.tag, farmId: r.farmId, farm: r.farm, owner: ownerOf(r.farmId, r.owner), date: heatEnd(r), kpn: r.kpn, days: daysAgo(heatEnd(r)), id: r.id });
   for (const row of presumedCows()) if (farmId == null || sameGroup(row.farm.id, farmId)) pool.push({ kind: '추정임신', tag: row.tag, farmId: row.sourceId ?? row.farm.id, farm: row.sourceName ?? row.farm.name, owner: row.farm.owner, date: row.lastDate, kpn: row.lastRec?.kpn, days: row.days, id: row.lastRec?.id });
@@ -3705,7 +3744,7 @@ function pregSearchPool(farmId) {
 function judgedRows(farmId) {
   const all = records(); refreshLater(all);
   const ext = extEffective(), by = new Map();
-  for (const r of all) if ((r.preg === 'Y' || r.preg === 'N') && validDay(r.date) && (farmId == null || sameGroup(r.farmId, farmId))) { const b = by.get(r.tag); if (!b || compareCowRecords(b, r) < 0) by.set(r.tag, r); }
+  for (const r of all) if ((r.preg === 'Y' || r.preg === 'N') && validDay(r.date) && !isHiddenCow(r.farmId, r.tag) && (farmId == null || sameGroup(r.farmId, farmId))) { const b = by.get(r.tag); if (!b || compareCowRecords(b, r) < 0) by.set(r.tag, r); }
   const out = [];
   for (const r of by.values()) {
     const end = heatEnd(r);
@@ -3740,7 +3779,7 @@ function cowEvents(tag, farmId, listDay, idx = cowEventIndex()) {
 function farmCowPool(farmId) {
   const tags = new Map(), farm = farmById(groupPrimaryId(farmId));
   for (const c of farm ? groupCows(farm) : []) tags.set(cowTag(c), { farmId: cardFarmId(c, farm.id), listDay: validDay(c.last) ? c.last : '' });
-  const add = (r) => { if (sameGroup(r.farmId, farmId) && /^\d{12}$/.test(r.tag || '') && !tags.has(r.tag)) tags.set(r.tag, { farmId: r.farmId, farm: r.farm, owner: r.owner, listDay: '' }); };
+  const add = (r) => { if (sameGroup(r.farmId, farmId) && /^\d{12}$/.test(r.tag || '') && !tags.has(r.tag) && !isHiddenCow(r.farmId, r.tag)) tags.set(r.tag, { farmId: r.farmId, farm: r.farm, owner: r.owner, listDay: '' }); };
   for (const r of records().slice().sort((a, b) => compareCowRecords(b, a))) add(r);
   for (const e of Object.values(extPregMap())) if (validExt(e)) add(e);
   for (const h of holdState().valid) add(h);
@@ -3778,12 +3817,11 @@ function renderPresumedSearch() {
   const matches = presumedMatches(pregFarm, digits), evIdx = matches.some((x) => x.pool) ? cowEventIndex() : null;
   $('presumedList').innerHTML = matches.map((row) => {
     const group = groupFarm(row.farmId, row.farm, row.owner);
-    const [mid, first, four, end] = fmtTag(row.tag.slice(0, 3), row.tag.slice(3)).split(' ');
     const kpn = kpnName(row.kpn);
     if (row.pool) { // 농가를 고른 검색: 상태·최근 일·분만예정
       const ours = !!row.id, wait = row.kind === '감정대기' || row.kind === '추정임신' || row.kind === '수정대기';
       return `<div class="cow-status-row"><div>
-        <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(row.tag)}${farmOriginBadge(row.farmId, row.farm)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
+        <div class="cow-status-tag">${cowStatusTagHtml(row.tag, row.farmId)}${farmOriginBadge(row.farmId, row.farm)} <span class="badge${wait ? ' wait' : row.kind.endsWith('공태') ? ' due' : ''}">${esc(row.kind)}</span></div>
         ${row.info ? `<div class="cow-status-meta">${esc(row.info)}</div>` : ''}
         <div class="cow-status-meta">최근: ${esc(cowEvents(row.tag, row.farmId, row.listDay, evIdx) || '기록 없음')}</div>
         ${ours ? '' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
@@ -3792,7 +3830,7 @@ function renderPresumedSearch() {
     }
     return `<div class="cow-status-row"><div>
       <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(row.farmId, row.farm)}</div>
-      <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(row.tag)} <span class="badge${row.kind === '감정대기' || row.kind === '임신 확인' ? '' : row.kind === '공태' ? ' due' : ' wait'}">${esc(row.kind)}</span></div>
+      <div class="cow-status-tag">${cowStatusTagHtml(row.tag, row.farmId)} <span class="badge${row.kind === '감정대기' || row.kind === '임신 확인' ? '' : row.kind === '공태' ? ' due' : ' wait'}">${esc(row.kind)}</span></div>
       <div class="cow-status-meta">${row.judged ? esc(judgedInfo(row)) : `수정 ${esc(row.date)}${kpn ? ' ' + esc(kpn) : ''} · +${esc(row.days)}일`}</div></div>
       ${row.judged ? judgedButtons(row) : row.id
         ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
@@ -3847,19 +3885,18 @@ function renderPregLog() {
     const heading = date ? `${date.slice(5).replace('-', '/')}(${weekday(date, 'short')})` : '날짜 모름';
     return `<div class="cow-status-farm"><h2>${esc(heading)} · ${esc(pregLogCounts(rows))}</h2>
       ${rows.map(({ r, at }) => {
-        const [mid, first, four, end] = fmtTag(r.tag.slice(0, 3), r.tag.slice(3)).split(' ');
         const other = r.preg === 'Y' ? 'N' : 'Y';
         const group = groupFarm(r.farmId, r.farm, ownerOf(r.farmId, r.owner));
         const time = Number.isFinite(at) ? new Date(at).toTimeString().slice(0, 5) : '';
         if (r.ext) return `<div class="cow-status-row"><div>
           <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
-          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(r.tag)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
+          <div class="cow-status-tag">${cowStatusTagHtml(r.tag, r.farmId)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
           <div class="cow-status-meta">${r.ext.svc ? `수정 ${esc(r.ext.svc)}` : '수정일 모름'}${time ? ' · ' + esc(time) : ''}</div></div>
           <button type="button" class="pay status-action" data-log-ext="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
           <button type="button" class="x status-action" data-log-ext="" data-id="${esc(r.id)}">감정 취소</button></div>`;
         return `<div class="cow-status-row"><div>
           <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
-          <div class="cow-status-tag">${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(r.tag)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
+          <div class="cow-status-tag">${cowStatusTagHtml(r.tag, r.farmId)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + esc(kpnName(r.kpn)) : ''}${time ? ' · ' + esc(time) : ''}${pregLocked(r) ? ' · 수금 있음' : ''}</div></div>
           <button type="button" class="x status-action" style="color:var(--mut);margin-right:10px" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button>
           <button type="button" class="${other === 'Y' ? 'pay' : 'x'} status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button></div>`;
@@ -4031,7 +4068,7 @@ function performanceStatus(farmId, now, day, dueDays, recheckDays) {
   const s = { total: 0, pregnant: 0, wait: 0, open: 0, check: 0, presumed: 0, maxLate: 0, repeat: 0, calvingDue: 0, recheck: 0 };
   for (const entry of cows) {
     const { cow, services } = entry;
-    if (cow.farm.id !== farmId || moved.has(entry)) continue;
+    if (cow.farm.id !== farmId || moved.has(entry) || isHiddenCow(cow.sourceId ?? cow.farm.id, cow.tag)) continue;
     const since = (now - Date.parse(cow.lastDate)) / 864e5, calving = calvingOf(cow.tag, calvings);
     if ((calving && calving > cow.lastDate) || since >= BREED_WAIT_DAY) continue;
     const last = services.at(-1), o = performanceOutcome(last, undefined, now, dueDays);
@@ -4229,7 +4266,7 @@ function pregListOf(rs) {
 function pregText(farmId) {
   const all = records(); refreshLater(all);
   const ext = extEffective();
-  const fr = pregListOf(all.filter((r) => sameGroup(r.farmId, farmId) && isPregPending(r) && !ext.has(r.tag)));
+  const fr = pregListOf(all.filter((r) => sameGroup(r.farmId, farmId) && isHerdPregPending(r, ext)));
   if (!fr.length) return '';
   const rd = farmCowRounds(), t = today(), f = groupFarm(fr[0].farmId, fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner));
   const lines = fr.map((r, i) => {
@@ -5273,7 +5310,7 @@ function addRecentCow(c) {
 function renderRecent() {
   const all = records(); refreshLater(all);
   const list = LS.get('recentCows', []).map((x, i) => ({ x, i, f: farmById(currentFarmId(x.farmId)) }))
-    .filter(({ f }) => !f || inputFarm(f));
+    .filter(({ x, f }) => (!f || inputFarm(f)) && !isHiddenCow(x.farmId, x.tag));
   $('recentList').innerHTML = list.length ? list.map(({ x, i, f }) => {
     const hist = all.filter((r) => r.tag === x.tag).sort((a, b) => b.date.localeCompare(a.date));
     const saved = hist.some((r) => r.created >= x.at);
@@ -5281,7 +5318,7 @@ function renderRecent() {
       const p = pstate(r);
       return `<div class="mut">${esc(r.date)} · ${esc(r.kpn)} · ${p === null ? '감정 대기' : esc(PLABEL[p] || '과거')}${r.resp ? ' · 책임수정' : ''}</div>`;
     }).join('') || '<div class="mut">수정 이력 없음</div>';
-    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(f?.name ?? x.farm, ownerOf(f?.id ?? x.farmId)))} · ${esc(fmtTag(x.mid, x.nine))}${regBadges(cowTag(x))}</div>
+    return `<div class="card"><div class="frow"><div class="m"><div style="font-weight:700">${esc(fl(f?.name ?? x.farm, ownerOf(f?.id ?? x.farmId)))} · ${esc(fmtTag(x.mid, x.nine))}${regBadges(cowTag(x))}${cowMarkBadge(x.farmId, x.tag)}</div>
       <div class="mut">${esc(new Date(x.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 선택 ${saved ? '<span class="badge">저장됨</span>' : '<span class="badge wait">미저장</span>'}</div></div>
       <button class="pay" data-ri="${esc(i)}">선택</button></div>
       <div style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px">${rows}</div></div>`;
@@ -5294,6 +5331,7 @@ $('recentList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-ri]'); if (!b) return;
   const x = LS.get('recentCows', [])[+b.dataset.ri];
   if (!x) return;
+  if (isHiddenCow(x.farmId, x.tag)) return renderRecent();
   const f = farmById(currentFarmId(x.farmId));
   if (!f) { setSheetOpen('recentBg', false); return toast('농가 목록에 없는 농가입니다'); }
   if (st.batch.length && !sameGroup(st.farm.id, f.id)) return toast('현재 농가의 개체를 먼저 저장하거나 제거하세요');
@@ -5525,7 +5563,7 @@ function recCard(r, editable = false, ctx = null) {
   return `
     <div class="card rec">
       <div class="m">
-        <div class="rec-tag">${esc(r.tag.slice(0, 3))} ${esc(r.tag.slice(3, 7))} <b>${esc(r.tag.slice(7, 11))}</b> ${esc(r.tag.slice(11))}${regBadges(r.tag)}</div>
+        <div class="rec-tag">${esc(r.tag.slice(0, 3))} ${esc(r.tag.slice(3, 7))} <b>${esc(r.tag.slice(7, 11))}</b> ${esc(r.tag.slice(11))}${regBadges(r.tag)}${cowMarkBadge(r.farmId ?? recordFarm(r)?.id, r.tag)}</div>
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
         ${ctx && ctx.prevText !== undefined ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${esc(r.kpn)} · ${esc(priceLabel(r))}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
@@ -5603,6 +5641,10 @@ function setEditKpn(kpn) {
   editKpn = kpn;
   editKpnButton.textContent = kpn || '정액 선택';
 }
+function renderRecordEditMark() {
+  const farmId = editRecord.farmId ?? recordFarm(editRecord)?.id;
+  $('recordEditMark').textContent = cowMarkText(cowListMark(farmId, editMid.value + editNine.value));
+}
 function openRecordEdit(id) {
   editRecord = allRecs().find((r) => r.id === id);
   if (!editRecord) return toast('기록을 찾을 수 없습니다');
@@ -5615,6 +5657,7 @@ function openRecordEdit(id) {
   }
   editMid.value = mid;
   editNine.value = tag.slice(3);
+  renderRecordEditMark();
   setEditKpn(editRecord.kpn ?? '');
   setEditSemenBy(editRecord.semenBy);
   $('recordEditMemo').value = editRecord.memo ?? '';
@@ -5629,6 +5672,8 @@ function closeRecordEdit() {
   editRecord = null;
 }
 $('recordEditCancel').addEventListener('click', closeRecordEdit);
+editMid.addEventListener('change', renderRecordEditMark);
+editNine.addEventListener('input', renderRecordEditMark);
 editDialog.addEventListener('cancel', (e) => { e.preventDefault(); closeRecordEdit(); });
 editBy.addEventListener('click', (e) => {
   const b = e.target.closest('[data-by]');
