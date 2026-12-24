@@ -148,7 +148,8 @@
   .batch-line { display:flex; min-width:0; align-items:center; gap:3px; }
   .batch-idline { flex-wrap:wrap; row-gap:0; }
   .batch-tag { flex:none; white-space:nowrap; font-size:12px; letter-spacing:-.3px; color:#565f58; }
-  .batch-idline .x { margin-left:auto; }
+  .batch-idline { position:relative; padding-right:30px; }
+  .batch-idline .x { position:absolute; top:0; right:0; }
   .batch-num { white-space:nowrap; font-size:22px; line-height:1.1; font-weight:800; letter-spacing:.5px; }
   .batch-num small { font-size:13px; font-weight:700; }
   .batch-line .x { min-width:26px; min-height:28px; padding:0; }
@@ -502,6 +503,8 @@
   .badge.age, .cow-status-tag .badge.age { padding:2px 5px; font-size:11px; line-height:1.3; vertical-align:middle; display:inline-block; text-decoration:none; background:#dcebfb; color:#134a86; }
   .kpn-hl { display:inline-block; padding:0 6px; border-radius:6px; background:#ffe27a; color:#3b2a00; font-size:1.12em; line-height:1.4; font-weight:800; white-space:nowrap; }
   #tab-input .batch-semen .batch-kpn.on { background:#ffe27a; border-color:#d9a900; color:#3b2a00; font-size:13px; font-weight:800; }
+  .own-preg { min-height:36px; margin-top:4px; padding:4px 10px; border:1px solid #e8c9ae; }
+  #saveAskTitle:focus { outline:none; }
   .badge.other { background:#ece7f6; color:#4b2f86; }
   .reg-G { background:#17663c; color:#fff; }
   .reg-H { background:#e3e8e5; color:#3f4a43; }
@@ -2342,7 +2345,7 @@ const holdsOf = (c) => holdsOfTag(holdState().valid, cowTag(c));
 function batchSummary(c, history, full = false) {
   const holds = holdsOf(c); // 같은 줄에 최근 보류 1건만 짧게. 전체 이력은 title로 (카드 높이를 늘리지 않음)
   const other = otherOf(cowTag(c));
-  const extra = [other ? otherStatusText(other) : cardStatus(history), holds.length ? (full ? `보류 이력 ${holdFull(holds)}` : holdBrief(holds[0])) : ''];
+  const extra = [other ? otherStatusText(other) : otherJudgedText(cowTag(c), history?.last?.date) || cardStatus(history), holds.length ? (full ? `보류 이력 ${holdFull(holds)}` : holdBrief(holds[0])) : ''];
   const lastMemo = memoBrief(history?.last?.memo); // 메모 이력: 지난 수정 기록의 메모 + 최근 보류
   return [cardHistory(c, history), extra[1], lastMemo, extra[0]].filter(Boolean).join(' · '); // 청구액은 cardPriceLabel 로 따로 (요약 줄임표에 잘리면 안 됨)
 }
@@ -3305,6 +3308,11 @@ function otherOf(tag, day = today()) {
   if (!o || o.d > day || calvingOf(tag) > o.d) return null;
   return Object.values(extPregMap()).some((e) => validExt(e) && e.tag === tag && localDay(e.at) >= o.d) ? null : o;
 }
+// 우리 마지막 수정(since) 뒤에 기록한 다른 수정사 감정이 있으면 카드 상태에 그것을 보인다
+function otherJudgedText(tag, since = '') {
+  const e = Object.values(extPregMap()).filter((x) => validExt(x) && x.tag === tag).sort((a, b) => b.at.localeCompare(a.at))[0];
+  return e && extDay(e) > since && !(calvingOf(tag) > extDay(e)) ? `다른 수정사 수정 · ${PLABEL[e.result]}` : '';
+}
 const otherPending = (e, day = today()) => !!e.tech && !e.calved && dayGap(day, e.d) < PRESUMED_PREG_DAYS;
 function otherStatusText(o, day = today()) {
   const n = dayGap(day, o.d);
@@ -3756,7 +3764,7 @@ function otherQueueRows(rows) {
   return rows.map((o) => `<div class="cow-status-row">
     <div><div class="cow-status-tag">${cowStatusTagHtml(o.tag, o.farmId)}${farmOriginBadge(o.farmId, o.farm)} <span class="badge other">다른 수정사</span></div>
       <div class="cow-status-meta">수정 ${esc(o.d)} 타사수정 · 분만예정 ${esc(calvingDate(o.d))}${o.own ? ` · 우리 수정 ${esc(o.own.date)} ${kpnMark(esc(kpnName(o.own.kpn)))}` : ''}</div>
-      ${o.own ? `<button type="button" class="badge wait cow-status-warning" data-preg="Y" data-id="${esc(o.own.id)}">우리 수정으로 임신 기록</button>` : ''}</div>
+      ${o.own ? `<button type="button" class="badge wait cow-status-warning own-preg" data-preg="Y" data-id="${esc(o.own.id)}">우리 수정으로 임신 기록</button>` : ''}</div>
     <strong class="cow-status-days">+${esc(daysAgo(o.d))}일</strong>
     <button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(o.farmId)}" data-tag="${esc(o.tag)}" data-guess="${esc(o.d)}">임신</button>
     <button type="button" class="x status-action" data-ext="N" data-farm="${esc(o.farmId)}" data-tag="${esc(o.tag)}" data-guess="${esc(o.d)}">공태</button>
@@ -5714,7 +5722,7 @@ function recCard(r, editable = false, ctx = null) {
       <div class="m">
         <div class="rec-tag">${esc(r.tag.slice(0, 3))} ${esc(r.tag.slice(3, 7))} <b>${esc(r.tag.slice(7, 11))}</b> ${esc(r.tag.slice(11))}${regBadges(r.tag)}${cowMarkBadge(r.farmId ?? recordFarm(r)?.id, r.tag)}</div>
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
-        ${ctx && ctx.prevText !== undefined ? `<div class="mut">${ctx.prevText ? `전 수정 ${kpnMark(esc(ctx.prevText))}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
+        ${ctx && ctx.prevText !== undefined ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${kpnMark(esc(r.kpn))} · ${esc(priceLabel(r))}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">수금 ${esc(won(r.received))}</span>${r.discount ? ' 할인 ' + esc(won(r.discount)) : ''} · ${esc(new Date(r.paidAt).toLocaleDateString('ko-KR'))}` : billable(r) ? '<span class="badge due">미수</span>' : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${esc(PLABEL[p])}</span>` : ''; })()}</div>
