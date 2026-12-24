@@ -11,7 +11,7 @@ function setup() {
   const dom = new Map(), clock = { now: 1000 };
   const node = () => ({ textContent: '', open: false, kids: [], replaceChildren(...k) { this.kids = k; }, append(...k) { this.kids.push(...k); }, showModal() { this.open = true; }, close() { this.open = false; this.onClose?.(); }, addEventListener(k, cb) { if (k === 'close') this.onClose = cb; } });
   const $ = (id) => { if (!dom.has(id)) dom.set(id, node()); return dom.get(id); };
-  const ctx = vm.createContext({ $, document: { createElement: node }, Date: { now: () => clock.now } });
+  const ctx = vm.createContext({ $, hideKeyboard: () => {}, document: { createElement: node }, Date: { now: () => clock.now } });
   vm.runInContext(html.slice(a, b), ctx);
   const s = { text: '가상목장 · 2026-12-23\n수정 1 · 임신 0 · 공태 0 · 보류 0\n\n1. 002 0000 0001 0 — 수정 KPN1\n\n저장할까요?', key: 'k1', saved: 0 };
   const run = (ask) => { if (s.text === null || !ask(s.text, s.key)) return; s.saved++; };

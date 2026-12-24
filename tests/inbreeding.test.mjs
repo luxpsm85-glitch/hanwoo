@@ -112,7 +112,7 @@ for (const [a,b,c,value,alert,tone] of [
 });
 
 test('개체번호 옆 등록 구분·우량 배지', () => {
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({ today: () => '2026-12-24' });
   vm.runInContext(h.slice(h.indexOf('const cowTag = '), h.indexOf('function refreshBatchCows(')) + ';globalThis.set=(m)=>{COWREG=new Map(m)};globalThis.badges=regBadges;', ctx);
   const text = (t) => ctx.badges(t).replace(/<[^>]*>/g, '').trim().replace(/\s+/g, ' ');
   ctx.set([['a','GS'], ['b','HP'], ['c','B'], ['d','U'], ['e','P'], ['f','x']]);
@@ -127,7 +127,7 @@ test('개체번호 옆 등록 구분·우량 배지', () => {
 });
 
 test('미수 카드: 진짜 회차를 넣고 앞 수정 줄은 빼며, 기록 탭은 그대로', () => {
-  const stub = `const esc=(x)=>String(x??'');const fl=(a)=>a;const ownerOf=()=>'';const priceLabel=()=>'';const won=String;const billable=()=>true;const pstate=()=>null;const PLABEL={};const due=()=>0;const AI_ON=new Set();const aiBadge=()=>'';const canFirst=()=>false;const regBadges=()=>'';`;
+  const stub = `const esc=(x)=>String(x??'');const fl=(a)=>a;const ownerOf=()=>'';const priceLabel=()=>'';const won=String;const billable=()=>true;const pstate=()=>null;const PLABEL={};const due=()=>0;const AI_ON=new Set();const aiBadge=()=>'';const canFirst=()=>false;const regBadges=()=>'';const kpnMark=(x)=>x;`;
   const start = h.indexOf('function recCard('), end = h.indexOf('\n}', start) + 2;
   const card = new Function(stub + 'const cowMarkBadge=()=>"";const recordFarm=()=>null;' + h.slice(start, end) + ';return recCard;')();
   const r = { id: 'x', tag: '002100000001', date: '2026-12-24', time: '10:00', kpn: 'KPN1', farm: '시험' };

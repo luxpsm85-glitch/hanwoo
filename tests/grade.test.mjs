@@ -21,7 +21,7 @@ const functions = names.map((name) => {
 });
 function makeApp({ records = [], extPreg = {}, calvings = {}, day = '2026-12-21' } = {}) {
   return vm.runInNewContext(
-    ['let FARMS, SEMEN, cowHistoryCache, farmCowInseminationsCache, farmCowRoundsCache;', html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------')), html.slice(html.indexOf('function invalidateCowHistory('), html.indexOf('const saveAll =')), ...declarations, ...functions, `({ ${names.join(', ')} })`].join('\n'),
+    ['let FARMS, SEMEN, cowHistoryCache, farmCowInseminationsCache, farmCowRoundsCache;', html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------')), html.slice(html.indexOf('function invalidateCowHistory('), html.indexOf('const saveAll =')), html.slice(html.indexOf('const cowTag = '), html.indexOf('function refreshBatchCows(')), ...declarations, ...functions, `({ ${names.join(', ')} })`].join('\n'),
     {
       OWN_TECH_NAME: '수정사갑', localStorage: { getItem: () => null }, LS: { get: (k, fallback) => ({ calvings })[k] ?? fallback },
       records: () => records.filter((r) => !r.deleted), extPregMap: () => extPreg, today: () => day,
