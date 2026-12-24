@@ -361,6 +361,15 @@ test('옛 수정의 공태를 뒤늦게 적어도 뒤 수정의 감정·상태�
   assert.equal(e.json("extEffective().get('" + tag(2) + "')").tech, true); // 우리 옛 수정의 공태 뒤 타사 수정은 감정대기 그대로
 });
 
+test('옛 농가 책임수정: 다른 농가 타사 수정 뒤 감정·분만까지 있어도 임신으로 바꿔 청구하지 않는다', async () => {
+  const e = setup({ records: [rec(1, { date: '2026-02-01', resp: true, preg: 'N', pregAt: '2026-03-20' })],
+    extPreg: { a: { farmId: 'x', farm: '', tag: tag(1), result: 'N', at: '2026-04-20', svc: '2026-03-10' } }, calvings: { [tag(1)]: '2026-12-10' } });
+  await e.load([farm([row(1)]), techFarm([svc(1, '2026-03-10', 1)], 'x')]);
+  assert.equal(e.run("extEffective().has('" + tag(1) + "')"), false); // 화면 상태에서는 빠진 경우
+  assert.throws(() => e.run("setPreg('rec-1', 'Y')"), /다른 농가에 더 늦은 타사 수정/);
+  assert.equal(e.json('records()')[0].preg, 'N');
+});
+
 test('개월령: 생년월일 칸을 읽어 번호 옆에 붙이고, 모르거나 틀린 값은 붙이지 않는다', async () => {
   const e = setup();
   await e.load([farm([[tag(1), '', 'KPN1|||||G|251224'], [tag(2), '', '||||||251225'], [tag(3), '', '||||||259999'], [tag(4), '', '||||||270101'], [tag(5), '', 'KPN1|||||G']])]);

@@ -3231,14 +3231,15 @@ function setPreg(id, v) {
   const sibNote = r.id !== r0.id ? `\n(같은 발정에 수금이 있는 ${r.date} 기록에 적용합니다)` : '';
   const othersNote = others.length ? `\n(같은 발정 ${others.map((x) => x.date).join(', ')} 기록의 감정은 지웁니다)` : '';
   const away = extEffective().get(r.tag);
-  const awayNote = v && away?.tech ? `\n※ 다른 수정사 수정(${away.d})이 더 뒤에 있습니다. 우리 수정(${r.date})의 감정으로 기록합니다.` : '';
-  if (v === 'Y' && away?.tech && !sameGroup(away.farmId, r.farmId)) { toast('다른 농가에 더 늦은 타사 수정이 있는 소라 이 기록을 임신으로 바꾸지 않습니다'); return false; }
+  const later = otherServices().get(r.tag); // 더 늦은 타사 수정. 그 뒤 감정·분만이 있어 화면 상태에서 빠졌어도 청구 전에는 확인한다
+  const awayNote = v && later ? `\n※ 다른 수정사 수정(${later.d})이 더 뒤에 있습니다. 우리 수정(${r.date})의 감정으로 기록합니다.` : '';
+  if (v === 'Y' && later && !sameGroup(later.farmId, r.farmId)) { toast('다른 농가에 더 늦은 타사 수정이 있는 소라 이 기록을 임신으로 바꾸지 않습니다'); return false; }
   if (!confirm(`${tag}\n${label}할까요?${payNote}${sibNote}${othersNote}${awayNote}`)) return;
   if (v && away && !away.tech) { toast('다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요'); return; } // 우리 옛 수정에 감정·책임수정 청구가 붙지 않게
   const all = records();
   refreshLater(all);
   const p1 = plan(all); // 확인창을 띄운 사이 수금·감정·대상이 바뀌었으면 덮어쓰지 않고 다시 묻는다
-  if (p1.reason || p1.r.id !== r.id || p1.sig !== p0.sig || (v === 'Y' && r.resp && !isNewR(r) && laterOtherFarm(p1.r, all))) { toast('그사이 이 기록이 바뀌었습니다. 다시 눌러 주세요'); return false; }
+  if (p1.reason || p1.r.id !== r.id || p1.sig !== p0.sig || JSON.stringify(otherServices().get(r.tag)) !== JSON.stringify(later) || (v === 'Y' && r.resp && !isNewR(r) && laterOtherFarm(p1.r, all))) { toast('그사이 이 기록이 바뀌었습니다. 다시 눌러 주세요'); return false; }
   const clear = new Set(others.map((x) => x.id)), now = new Date().toISOString();
   const updated = pregUpdate(p1.r, v, now, clear);
   const cleared = (x) => ({ ...x, preg: null, pregAt: null, pregReopened: false, synced: false, ...(x.resp && !isNewR(x) ? { price: 0 } : {}) });
