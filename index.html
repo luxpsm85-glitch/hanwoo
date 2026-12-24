@@ -1410,8 +1410,9 @@ async function loadData() {
   }
 }
 // 받은 목록을 앱에 넣음 (처음 열 때, 뒤에서 새로 받았을 때 공통)
-function copyLocalFarmCows(local, target) {
-  const known = new Set(target.cows.map(cowTag));
+function copyLocalFarmCows(local, target, farms = FARMS) {
+  // 이미 있는 소와, 정식 목록에서 다른 농가에 있는 소는 옮기지 않는다
+  const known = new Set(farms.filter((f) => !f.isNew).concat(target).flatMap((f) => (f.cows || []).map(cowTag)));
   target.cows.push(...(local.cows || []).filter((c) => !known.has(cowTag(c))).map((c) => ({ ...c, local: true }))); // local: 정식 목록에 없는 소 (합치기 근거로 쓰지 않음)
 }
 function useLists(f, s) {
@@ -1439,7 +1440,7 @@ function useLists(f, s) {
   for (const x of LS.get('myFarms', [])) {
     if (f.some((y) => y.id === x.id)) continue;
     const target = x.replacedBy && f.find((y) => y.id === x.replacedBy);
-    if (target) copyLocalFarmCows(x, target);
+    if (target) copyLocalFarmCows(x, target, f);
     f.push(Object.assign({ ...x, cows: (x.cows || []).slice() }, geo[x.id] || {}));
   }
   FARMS = f; SEMEN = s;
@@ -3037,7 +3038,7 @@ function renderFarmSettings() {
 }
 function selectFarmGroupTarget(id) {
   if (Object.hasOwn(farmGroups(), id)) return toast('이미 다른 묶음의 하위 농가입니다');
-  farmGroupTarget = id; renderFarmSettings(); $('farmGroupChild').focus();
+  farmGroupTarget = currentFarmId(id); renderFarmSettings(); $('farmGroupChild').focus();
 }
 farmSearch('farmGroupPrimary', 'farmGroupPrimaryList', () => FARMS.filter((f) => currentFarmId(f.id) === f.id), selectFarmGroupTarget);
 farmSearch('farmGroupChild', 'farmGroupChildList', () => FARMS.filter((f) => f.id !== farmGroupTarget && currentFarmId(f.id) === f.id), (id) => {
@@ -6193,7 +6194,8 @@ $('sheetTest').addEventListener('click', async () => {
     const j = await sheetCall('lists');
     LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
     $('sheetMsg').textContent = `연결됨 · 농가 ${j.farms.length}곳, 정액 ${j.semen.length}종 받음`;
-    await loadData(); sync();
+    sheetListsFresh = true;
+    await loadData(); linkTemporaryFarms(); sync();
   } catch (e) { $('sheetMsg').textContent = '연결 실패: ' + e.message; }
 });
 // 시트에서 기록을 바로잡았을 때(날짜·농가 등) 앱을 새 버전으로 열면 한 번 자동으로 받는다. 다음에 또 바로잡으면 번호를 올림.
@@ -6360,7 +6362,7 @@ async function pullRecordsOnce() {
     // 개체번호가 숫자로 온 새 기록은 12자리 글자로 (앞 0 살림)
     const addOk = add.map((r) => (typeof r.tag === 'number' ? { ...r, tag: String(r.tag).padStart(12, '0') } : r));
     if (!saveAll([...addOk, ...merged])) throw new Error('저장 안 됨');
-    if (fresh && fix && !farmInputBusy()) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS));
+    if (fresh && fix) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS).filter(([a, b]) => isExcludedFarm(a) === isExcludedFarm(b))); // 거래중단이 다르면 옮기지 않음 (입력 중인 소가 숨지 않게)
     LS.set('histVer', HIST_VER);
     $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
     updateSyncInfo(); renderList(); renderUnpaid();

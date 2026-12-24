@@ -576,3 +576,8 @@ test('신규(임시) 농가 합치기는 초안을 되살린 뒤, 시트에서 �
   assert.equal(e.LS.get('myFarms')[0].replacedBy, undefined);
   assert.ok(html.indexOf('  try { linkTemporaryFarms()') > html.indexOf('restoreDraft(); // 화면이'));
 });
+test('신규(임시) 농가: 합칠 때 정식 목록에서 다른 농가에 있는 소는 옮기지 않는다', () => {
+  const e = setupTemp([temp('n1', 'B농장', [cow(3), cow(4), cow(1)])], {}, [farm('a', 'A농장', [cow(1)]), farm('b', 'B농장', [cow(3), cow(4)])]);
+  assert.equal(e.run('linkTemporaryFarms()'), true);
+  assert.deepEqual(e.json("farmById('b').cows.map(c=>c.nine)"), [cow(3).nine, cow(4).nine]);
+});
