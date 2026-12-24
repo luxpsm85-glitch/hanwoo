@@ -1220,10 +1220,12 @@ function isHiddenCow(farmId, tag, hidden = cowListMark(farmId, tag)?.h) {
     latestCowRecordDays = new Map();
     for (const r of records()) {
       const date = validDay(r.date) ? r.date : '';
-      if (!latestCowRecordDays.has(r.tag) || date > latestCowRecordDays.get(r.tag)) latestCowRecordDays.set(r.tag, date);
+      const key = farmCowKey(r);
+      if (!latestCowRecordDays.has(key) || date > latestCowRecordDays.get(key)) latestCowRecordDays.set(key, date);
     }
   }
-  return hidden.d ? (latestCowRecordDays.get(tag) ?? '') <= hidden.d : !latestCowRecordDays.has(tag);
+  const key = farmCowKey({ farmId, tag });
+  return hidden.d ? (latestCowRecordDays.get(key) ?? '') <= hidden.d : !latestCowRecordDays.has(key);
 }
 function activeCows(farm) {
   const id = currentFarmId(farm.id);

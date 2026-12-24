@@ -141,6 +141,23 @@ test('수정 기록·시트 목록·다른 수정사 감정에서 들어온 숨�
   assert.match(e.run(`cowStatusTagHtml('${tag(7)}', 'f')`), /정산 남음/);
 });
 
+test('다른 농가의 수정 기록은 숨김을 유지하고 같은 묶음의 새 기록은 숨김을 푼다', async () => {
+  const records = [
+    rec(1, { id: 'before-move', date: markedDay }),
+    rec(1, { id: 'after-move', farmId: 'y', date: day }),
+    rec(2, { farmId: 'y', date: day }),
+  ];
+  const e = setup({ farmGroups: { x: 'f' }, records });
+  await e.load([farm([row(1, 'H:거래농가이동:' + markedDay), row(2, 'H:판매:')]), farm([], 'x'), farm([], 'y')]);
+  assert.deepEqual(e.json('groupCows(FARMS[0]).map(cowTag)'), []);
+  assert.match(e.run('groupSize(FARMS[0])'), /소 0두/);
+
+  records.push(rec(1, { farmId: 'x', date: '2026-12-21' }));
+  e.run(`saveRecords(${JSON.stringify(records)})`);
+  assert.deepEqual(e.json('groupCows(FARMS[0]).map(cowTag)'), [tag(1)]);
+  assert.match(e.run('groupSize(FARMS[0])'), /소 1두/);
+});
+
 test('숨긴 날 뒤 수정한 소는 감정대기와 공유문구에 나오고 임신 확인 시 책임수정 미수가 생긴다', async () => {
   const after = '2026-12-21';
   const e = setup({ records: [
@@ -150,10 +167,9 @@ test('숨긴 날 뒤 수정한 소는 감정대기와 공유문구에 나오고 
     rec(2, { id: 'deleted', date: after, deleted: true }),
     rec(3, { date: after, preg: 'N' }),
     rec(4, { date: '2026-07-01' }),
-    rec(5, { farmId: 'x', date: after }),
   ] });
-  await e.load([farm([row(1, hidden), row(2, hidden), row(3, hidden), row(4, 'H:판매:2026-06-01'), row(5, hidden)]), farm([], 'x')]);
-  assert.deepEqual(e.json('activeCows(FARMS[0]).map(cowTag)'), [tag(1), tag(3), tag(4), tag(5)]);
+  await e.load([farm([row(1, hidden), row(2, hidden), row(3, hidden), row(4, 'H:판매:2026-06-01')])]);
+  assert.deepEqual(e.json('activeCows(FARMS[0]).map(cowTag)'), [tag(1), tag(3), tag(4)]);
   e.run("pregFarm = 'f'; renderPregTab()");
   assert.match(e.$('pregTotal').textContent, /감정 대기 1두 \(책임수정 1두\)/);
   assert.match(e.$('pregList').innerHTML, /data-preg="Y" data-id="rec-1"/);
