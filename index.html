@@ -2254,10 +2254,15 @@ function heatAnchor(rec, recs) {
   return { group, anchor: paid[0] || rec };
 }
 // 대상 = 이 농가에서 방문일까지의 그 소 가장 최근 기록. 같은 소에 더 늦은 다른 농가 기록이 있거나, 같은 발정(하루 간격 연수정)에 이미 감정이 있으면 못 고름
-function pregCardState(tag, farmId, day, recs, want) {
+function pregCardState(tag, farmId, day, recs, want, cid) {
+  // 앞선 저장이 중간에 실패해 타사 감정만 남은 카드: 다시 저장해도 처음 정한 대상을 그대로 쓴다
+  const kept = cid ? extPregMap()[`x-${cid}`] : null;
+  if (validExt(kept) && kept.tag === tag && kept.svc) return { ext: { ...kept, d: kept.svc } };
   // 타사 수정이 더 최근이면 우리 기록이 아니라 다른 수정사 감정으로 따로 저장 (청구 없음)
-  const other = typeof otherOf === 'function' ? otherOf(tag, day) : null;
-  if (other && sameGroup(other.farmId, farmId)) return { ext: other };
+  const other = otherOf(tag, day);
+  if (other) return sameGroup(other.farmId, farmId) ? { ext: other } : { reason: '다른 농가에 더 늦은 타사 수정이 있어 고를 수 없습니다' };
+  const away = extEffective().get(tag);
+  if (away && !away.tech) return { reason: '다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요' }; // 우리 옛 수정에 감정·청구가 붙지 않게 (setPreg와 같은 규칙)
   const mine = recs.filter((r) => r.tag === tag && !r.deleted && validDay(r.date));
   if (!mine.length) return { reason: '수정 기록이 있는 소만 고를 수 있습니다' };
   const rec = mine.reduce((a, b) => (compareCowRecords(a, b) <= 0 ? b : a));
@@ -2274,7 +2279,7 @@ function planPregCards(batch, farmId, day, recs) {
   for (const c of batch) {
     const a = cardAct(c);
     if (a !== 'preg' && a !== 'open') continue;
-    const want = a === 'preg' ? 'Y' : 'N', s = pregCardState(cowTag(c), cardFarmId(c, farmId), day, recs, want);
+    const want = a === 'preg' ? 'Y' : 'N', s = pregCardState(cowTag(c), cardFarmId(c, farmId), day, recs, want, c.cid);
     if (s.ext) { exts.push({ tag: cowTag(c), cid: c.cid, want, other: s.ext }); continue; }
     if (!s.rec) { problems.push({ tag: cowTag(c), reason: s.reason }); continue; }
     const r = s.rec;
@@ -2464,7 +2469,7 @@ function checkDup() {
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
-    const pState = { preg: pregCardState(cowTag(c), cardFarmId(c, st.farm.id), d, recsNow, 'Y'), open: pregCardState(cowTag(c), cardFarmId(c, st.farm.id), d, recsNow, 'N') };
+    const pState = { preg: pregCardState(cowTag(c), cardFarmId(c, st.farm.id), d, recsNow, 'Y', c.cid), open: pregCardState(cowTag(c), cardFarmId(c, st.farm.id), d, recsNow, 'N', c.cid) };
     const actButtons = Object.keys(ACTS).map((a) => `<button type="button" data-act="${a}" data-actrow="${esc(i)}" aria-pressed="${act === a}"${act === a ? ' class="on"' : ''}${pState[a] && !pState[a].rec && !pState[a].ext ? ` disabled title="${esc(pState[a].reason)}"` : ''}>${ACTS[a]}</button>`).join('');
     const why = [...new Set([pState.preg.reason, pState.open.reason].filter((x) => x && (!x.startsWith('수정 기록이 있는') || act === 'preg' || act === 'open')))];
     return `<div class="batch-item">
@@ -3397,15 +3402,23 @@ function otherServices() {
   }
   return otherServicesCache = out;
 }
+function latestExt(tag) {
+  return Object.values(extPregMap()).filter((x) => validExt(x) && x.tag === tag).sort((a, b) => b.at.localeCompare(a.at))[0];
+}
+// 이 감정(e)이 타사 수정(o)까지 판정한 것인지. 더 앞 수정일을 적어 뒤늦게 남긴 감정은 아니다 (그 앞 수정으로 임신이라고 했으면 따름)
+function judgesOther(e, o) {
+  return localDay(e.at) >= o.d && (!e.svc || dayGap(o.d, e.svc) <= 1 || (e.result === 'Y' && ownLastDay(e.tag) <= e.svc));
+}
 // 이 소의 지금 상태를 정하는 타사 수정. 그 뒤에 감정·분만이 있으면 없음
 function otherOf(tag, day = today()) {
   const o = otherServices().get(tag);
   if (!o || o.d > day || calvingOf(tag) > o.d) return null;
-  return Object.values(extPregMap()).some((e) => validExt(e) && e.tag === tag && localDay(e.at) >= o.d) ? null : o;
+  const e = latestExt(tag);
+  return e && judgesOther(e, o) ? null : o;
 }
 // 우리 마지막 수정(since) 뒤에 기록한 다른 수정사 감정이 있으면 카드 상태에 그것을 보인다
 function otherJudgedText(tag, since = '') {
-  const e = Object.values(extPregMap()).filter((x) => validExt(x) && x.tag === tag).sort((a, b) => b.at.localeCompare(a.at))[0];
+  const e = latestExt(tag);
   return e && extDay(e) > since && !(calvingOf(tag) > extDay(e)) ? `다른 수정사 수정 · ${PLABEL[e.result]}` : '';
 }
 const otherPending = (e, day = today()) => !!e.tech && !e.calved && dayGap(day, e.d) < PRESUMED_PREG_DAYS;
@@ -3421,7 +3434,7 @@ function extEffective(day = today()) {
     if (!validExt(e) || localDay(e.at) > day) continue;
     const cur = best.get(e.tag);
     if (cur && cur.at >= e.at) continue;
-    best.set(e.tag, { ...e, id, d: extDay(e) }); judged.set(e.tag, localDay(e.at));
+    best.set(e.tag, { ...e, id, d: extDay(e) }); judged.set(e.tag, e);
   }
   for (const [tag, e] of best) {
     const c = calvingOf(tag, calvings);
@@ -3429,7 +3442,7 @@ function extEffective(day = today()) {
     if ((own.get(tag) || '') > e.d || (e.calved && e.result === 'N')) best.delete(tag);
   }
   for (const [tag, o] of otherServices()) {
-    if (o.d > day || judged.get(tag) >= o.d) continue; // 타사 수정 뒤에 감정했으면 그 감정을 따른다
+    if (o.d > day || (judged.has(tag) && judgesOther(judged.get(tag), o))) continue; // 타사 수정 뒤에 감정했으면 그 감정을 따른다
     const c = calvingOf(tag, calvings);
     best.set(tag, { ...o, calved: c && c > o.d ? c : null });
   }
@@ -4012,7 +4025,7 @@ function farmCowPool(farmId) {
   for (const row of cowStatusRows('breed-wait')) if (sameGroup(row.farm.id, farmId)) wait.set(row.tag, row);
   return [...tags].map(([tag, source]) => {
     const f = farmById(source.farmId), { listDay } = source;
-    const base = { ...source, tag, farm: f?.name || source.farm || '', owner: f?.owner ?? source.owner, pool: true }, p = pend.get(tag), away = ext.get(tag), e = away?.id ? away : undefined, pr = preg.get(tag), w = wait.get(tag);
+    const base = { ...source, tag, farm: f?.name || source.farm || '', owner: f?.owner ?? source.owner, pool: true }, p = pend.get(tag), found = ext.get(tag), elsewhere = !!found?.tech && !sameGroup(found.farmId, farmId), away = elsewhere ? undefined : found, e = away?.id ? away : undefined, pr = preg.get(tag), w = wait.get(tag);
     if (p) return { ...base, ...p, info: `수정 ${p.date}${p.kpn ? ' ' + kpnName(p.kpn) : ''} · +${p.days}일 · 분만예정 ${monthDay(expectedCalvingDay(p.date))}` };
     const j = judged.get(tag);
     if (j) return { ...base, ...j, info: judgedInfo(j) };
@@ -4023,7 +4036,7 @@ function farmCowPool(farmId) {
       info: pr.expected ? `${pr.ext ? `수정 ${pr.ext.svc}${pr.ext.tech ? ' 타사수정' : ''}` : '수정 ' + pr.lastDate} · 분만예정 ${monthDay(pr.expected)}` : '수정일자 없음 · 분만예정 모름', guess };
     if (w) return { ...base, ...extSource, kind: w.ext && w.open ? '다른 수정사 공태' : w.open ? '공태' : '수정대기', ext: e,
       info: w.base ? `${w.actual ? '분만' : '예상분만'} ${w.base}` : '분만일 모름', guess };
-    return { ...base, kind: '기록 없음', info: '', guess };
+    return { ...base, kind: '기록 없음', info: elsewhere ? `다른 농가에서 타사수정 ${found.d}` : '', guess };
   });
 }
 function presumedMatches(farmId, digits) {
@@ -5721,6 +5734,7 @@ function saveBatch(ask) {
     const memo = cardMemoText(st.batch.find((c) => c.cid === x.cid)).trim();
     return [`x-${x.cid}`, { farmId: x.other.farmId, farm: x.other.farm, owner: x.other.owner, tag: x.tag, result: x.want, at: atIso, svc: x.other.d, ...(memo ? { memo } : {}) }];
   });
+  const extBefore = extPregMap();
   if (extRows.length && !extPregWrite((map) => Object.assign(map, Object.fromEntries(extRows)))) return;
   // 저장 순서: 보류 → 기록 (기록이 실패하면 보류 되돌림). 실패하면 카드는 그대로 둠
   const res = commitCardSave({
@@ -5728,8 +5742,11 @@ function saveBatch(ask) {
     writeHolds: (v) => LS.set('holds', v),
     writeRecords: () => saveRecords([...all.map((x) => pregChanges.get(x.id) || memoUpdates.get(x.id) || x), ...saved], { keepDraft: true }),
   });
-  if (!res.ok && extRows.length) extPregWrite((map) => { for (const [id] of extRows) delete map[id]; return map; });
-  if (!res.ok) { invalidateCowHistory(); checkDup(); return toast(res.why); }
+  if (!res.ok) {
+    const undone = !extRows.length || extPregWrite((map) => { for (const [id] of extRows) if (extBefore[id]) map[id] = extBefore[id]; else delete map[id]; return map; });
+    invalidateCowHistory(); checkDup();
+    return toast(undone ? res.why : '일부만 저장됐습니다(다른 수정사 감정). 카드는 그대로이니 다시 저장하면 중복 없이 이어집니다');
+  }
   const farmId = st.farm.id;
   // 학습: 농가 위치·최근 농가·정액 사용
   learnFarmGeo(st.batch, st.farm);
