@@ -43,7 +43,7 @@ const source = [
     'extPregRead', 'extEffective', 'extFarm', 'cowStatusRows', 'cowStatusTagHtml', 'presumedCows', 'pregListOf',
     'pregSearchPool', 'judgedRows', 'farmCowPool', 'pregText', 'calvingDate', 'unpaidGroups', 'renderRecent', 'bkRead', 'validFarmGroups',
     'renderPregTab', 'pregQueueRows', 'pregGroupLabel', 'pregTechLabel', 'heatGroup', 'heatAnchor', 'pregUpdate', 'setPreg', 'recordsChanged',
-    'backupSnapshot', 'applyBackup', 'normalizeAbsence', 'otherServices', 'latestExt', 'judgesOther', 'ownLastDay', 'otherOf', 'otherStatusText', 'otherPendingRows', 'otherQueueRows',
+    'backupSnapshot', 'applyBackup', 'normalizeAbsence', 'otherServices', 'latestExt', 'currentExt', 'judgesOther', 'ownLastDay', 'otherOf', 'otherStatusText', 'otherPendingRows', 'otherQueueRows',
     'extStatusRowHtml', 'pregCardState', 'planPregCards'].map(fn),
   decl('validExcludedFarms'),
   html.split('\n').find((line) => line.startsWith('function refreshLater(')),
@@ -328,6 +328,37 @@ test('다른 농가에서 받은 타사 수정은 이 농가의 감정 대상으
   const own = e.json("farmCowPool('f').find((c) => c.tag === '" + tag(1) + "')");
   assert.equal(own.kind, '기록 없음');
   assert.match(own.info, /다른 농가에서 타사수정 2026-11-20/);
+  assert.equal(own.elsewhere, true);
+  assert.equal(e.json('otherPendingRows(records(), extEffective())')[0].own, undefined); // 옛 농가의 책임수정 임신 단추를 띄우지 않음
+  assert.throws(() => e.run("setPreg('rec-1', 'Y')"), /다른 농가에 더 늦은 타사 수정/);
+  assert.equal(e.json('records()')[0].preg ?? null, null);
+});
+
+test('타사 수정이 방문일보다 뒤이거나 그 뒤 분만했으면 우리 옛 기록에 감정을 붙이지 않는다', async () => {
+  const e = setup({ records: [1, 2].map((n) => rec(n, { date: '2026-10-01', resp: true })), calvings: { [tag(2)]: '2026-12-10' } });
+  await e.load([techFarm([1, 2].map((n) => svc(n, '2026-11-20', 1)))]);
+  const why = (n, d) => e.json("planPregCards([{ mid: '000', nine: '00000000" + n + "', act: 'preg', cid: 'c' }], 'f', '" + d + "', records())").problems[0].reason;
+  assert.match(why(1, '2026-11-18'), /방문일보다 뒤/);
+  assert.match(why(2, day), /분만한 소/);
+});
+
+test('일부만 저장된 카드는 농가·날짜가 달라지면 덮어쓰지 않고 멈춘다', async () => {
+  const x = { farmId: 'x', farm: '', tag: tag(1), result: 'Y', at: '2026-12-20', svc: '2026-11-20' };
+  const e = setup({ extPreg: { 'x-c1': x } });
+  await e.load([farm([row(1)]), techFarm([svc(1, '2026-11-20', 1)], 'x')]);
+  const plan = (f, d) => e.json("planPregCards([{ mid: '000', nine: '000000001', act: 'preg', cid: 'c1' }], '" + f + "', '" + d + "', records())");
+  assert.equal(plan('x', day).exts.length, 1);
+  assert.match(plan('f', day).problems[0].reason, /일부만 저장/);
+  assert.match(plan('x', '2026-11-18').problems[0].reason, /일부만 저장/);
+});
+
+test('옛 수정의 공태를 뒤늦게 적어도 뒤 수정의 감정·상태가 바뀌지 않는다', async () => {
+  const x = (n, at, svcDay) => ({ farmId: 'f', farm: '', tag: tag(n), result: 'N', at, svc: svcDay });
+  const e = setup({ records: [rec(2, { date: '2026-10-01', preg: 'N', pregAt: '2026-11-25' })], extPreg: { a: x(1, '2026-12-10', '2026-11-20'), b: x(1, '2026-12-21', '2026-10-01') } });
+  await e.load([techFarm([1, 2].map((n) => svc(n, '2026-11-20', 1)))]);
+  assert.equal(e.json("extEffective().get('" + tag(1) + "')").id, 'a');
+  assert.equal(e.run("otherOf('" + tag(1) + "')"), null);
+  assert.equal(e.json("extEffective().get('" + tag(2) + "')").tech, true); // 우리 옛 수정의 공태 뒤 타사 수정은 감정대기 그대로
 });
 
 test('개월령: 생년월일 칸을 읽어 번호 옆에 붙이고, 모르거나 틀린 값은 붙이지 않는다', async () => {

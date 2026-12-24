@@ -16,7 +16,7 @@ const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`
 const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
 const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
-  extPregMap: () => ({}), validExt: (e) => !!e, otherOf: () => null, extEffective: () => new Map(),
+  extPregMap: () => ({}), validExt: (e) => !!e, otherOf: () => null, otherServices: () => new Map(), extEffective: () => new Map(),
   FARMS: [], localStorage: { getItem: () => null },
   BYTAG: new Map(), st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
