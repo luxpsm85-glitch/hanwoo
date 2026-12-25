@@ -154,6 +154,11 @@ test('분만일은 잘못 넣은 번호에 더 늦은 날이 있어도, 두 소�
   for (const own of [undefined, '2025-10-10']) for (const order of [['1', '2'], ['2', '1']]) for (const [d1, d2] of [['2027-01-10', '2027-01-20'], ['2027-01-20', '2027-01-10'], ['2027-01-10', '2027-01-10']]) {
     const e = setup([rec('1', T1), rec('2', T2)], { calvings: { [T1]: d1, [T2]: d2, ...(own ? { [WRONG]: own } : {}) } });
     e.run(`saveNoTagNumber('1','${WRONG}')`); e.run(`saveNoTagNumber('2','${WRONG}')`);
+    const first = order[0], stay = order[1] === '1' ? d1 : d2; // 한 소만 고치면 남은 소의 분만일이 그 번호에 남는다
+    const half = setup(structuredClone(e.store.records), structuredClone({ calvings: e.store.calvings, noTagFix: e.store.noTagFix }));
+    half.store.records.find((r) => r.id === `${order[1]}~1`).deleted = true; // 남은 소를 지웠다 되살려도 같다
+    half.run(`saveNoTagNumber('${first}~1','002777777770')`);
+    assert.equal(half.store.calvings[WRONG], stay, [own, order, d1, d2].join());
     for (const id of order) assert.equal(e.run(`saveNoTagNumber('${id}~1','${id === '1' ? REAL : R2}')`), true);
     assert.deepEqual(e.store.calvings, { ...(own ? { [WRONG]: own } : {}), [REAL]: d1, [R2]: d2 }, [own, order, d1, d2].join());
   }

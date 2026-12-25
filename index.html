@@ -6116,6 +6116,7 @@ async function askNoTagNumber(id) {
   if (LS.get('sheetUrl', '') && LS.get('sheetKey', '') && navigator.onLine) { // 다른 폰의 수금·감정을 먼저 받는다. 못 받아도 계속
     toast('시트에서 최신 수금·감정을 확인하는 중입니다');
     for (let i = 0; i < 30 && syncing; i++) await new Promise((ok) => setTimeout(ok, 300)); // 보내는 중에는 받은 수금·감정을 반영하지 않으므로 끝나기를 기다린다
+    if (syncing) return toast('시트로 보내는 중입니다. 잠시 뒤 다시 넣어 주세요');
     await pullRecords();
   }
   const res = saveNoTagNumber(id, tag);
@@ -6142,19 +6143,19 @@ function saveNoTagNumber(id, tag) {
   // 분만일·다른 수정사 감정·보류도 새 번호로. 옮긴 것을 적어 두어, 번호를 다시 고치면 잘못 간 소에서 되가져온다.
   // 0만 적은 번호를 쓰는 다른 기록이 남아 있으면 누구 것인지 몰라 그대로 둔다
   if (old || (isNoTag(r.tag) && !live.some((x) => x.tag === r.tag))) {
-    // aux.calv = [이 소의 분만일, 그 번호에 원래 있던 분만일, 덮어썼는지]
-    const calv = { ...LS.get('calvings', {}) }, day = old ? old.calv?.[0] : calv[r.tag];
+    // aux.calv = [이 소의 분만일, 그 번호에 원래 있던 분만일]. 번호의 분만일은 '원래 것과 그 번호에 옮겨 온 소들 것 중 가장 늦은 날'로 늘 다시 계산한다
+    const calv = { ...LS.get('calvings', {}) }, day = old ? old.calv?.[0] : calv[r.tag], tagOf = new Map(all.map((x) => [x.id, x.tag]));
+    const movedTo = (t) => Object.entries(fix).filter(([k, x]) => !ids.has(k) && x.aux?.calv && tagOf.get(k) === t).map(([, x]) => x.aux.calv);
+    const latest = (days) => days.filter((d) => validDay(d)).sort().at(-1) ?? null;
     if (day) {
       if (!old) delete calv[r.tag];
-      else if (old.calv[2]) {
-        const before = old.calv[1];
-        if (calv[r.tag] === day) { if (before) calv[r.tag] = before; else delete calv[r.tag]; }
-        // 같은 번호를 잘못 넣은 다른 소가 뒤에 덮었으면, 그 소가 기억한 '원래 분만일'에서 이 소의 날짜를 뺀다
-        else for (const [k, x] of Object.entries(fix)) if (!ids.has(k) && x.aux?.calv?.[2] && x.aux.calv[1] === day && live.some((y) => y.id === k && y.tag === r.tag)) fix[k] = { ...x, aux: { ...x.aux, calv: [x.aux.calv[0], before, true] } };
+      else {
+        const rest = [old.calv[1], ...movedTo(r.tag).map((x) => x[0])], left = latest(rest);
+        if (calv[r.tag] === latest([...rest, day])) { if (left) calv[r.tag] = left; else delete calv[r.tag]; } // 그 뒤 대표가 고친 분만일은 두고
       }
-      const prev = calv[tag] ?? null, over = !validDay(prev) || prev < day;
-      if (over) calv[tag] = day;
-      aux.calv = [day, prev, over];
+      const others = movedTo(tag), own = others.length ? others[0][1] : calv[tag] ?? null;
+      calv[tag] = latest([calv[tag], day]);
+      aux.calv = [day, own];
       writes.push(['calvings', calv]);
     }
     const ext = extPregRead(), extIds = ext.broken ? [] : Object.keys(ext.map).filter((k) => ext.map[k]?.tag === r.tag && (!old || old.ext?.includes(k)));
