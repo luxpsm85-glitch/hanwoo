@@ -16,8 +16,8 @@ function env(recs = [], store = {}) {
     priceLabel: () => '', won: (n) => (Number(n) || 0).toLocaleString('ko-KR'), localDay: (iso) => new Date(new Date(iso).getTime() + 9 * 36e5).toISOString().slice(0, 10) };
   vm.createContext(ctx);
   vm.runInContext([cut('const remainingDue =', '// ---------- 매출 (설정) ----------'), cut('const depReady =', 'let depPairs ='), fn('depLink'), fn('depStrip'), line('depKeyOf'), cut('const depApplied =', '\n'), line('payFarmFix'), line('cowLabel'), line('mdOf'),
-    fn('nextPayNo'), fn('slipsOf'), line('viaName'), line('monthName'), line('farmCall'), line('farmOwe'), fn('receiptText'), fn('statementText')].join('\n')
-    + '\nthis.api = { owe, due, semenFee, payLines, withPays, respreadPays, paysOf, paysMatch, depPressed, depMatch, depLink, depStrip, payFarmFix, nextPayNo, slipsOf, receiptText, statementText };', ctx);
+    fn('nextPayNo'), fn('slipsOf'), line('viaName'),  line('monthName'), line('farmCall'), line('farmOwe'), fn('receiptText'), fn('statementText')].join('\n')
+    + '\nthis.api = { owe, due, semenFee, payLines, withPays, respreadPays, paysOf, paysMatch, oldFee, dropPays, mergePays, extraOf, depPressed, depMatch, depLink, depStrip, payFarmFix, nextPayNo, slipsOf, receiptText, statementText };', ctx);
   return { ...ctx.api, rows: () => rows, store };
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -122,4 +122,37 @@ test('월 명세서: 합계 = 받은 돈 + 남은 돈, 옛 기록도 6만으로'
   const t = g.statementText('F1', '2026-12');
   assert.match(t, /\(3두\) 180,000원/); assert.match(t, /받은 돈 80,000원/); assert.match(t, /남은 돈 100,000원/); assert.match(t, /앞 달까지 남은 돈 60,000원/); assert.match(t, /20,000원 받음\(12\/20 계좌\), 40,000원 남음/);
   assert.equal(g.statementText('F1', '2026-10'), '');
+});
+test('나눠 받은 뒤 어느 한 번을 취소해도 남은 돈이 맞는다', () => {
+  const e = env();
+  for (const first of [5000, 10000, 20000, 50000]) {
+    const a = e.withPays(R(), e.payLines(R(), first, 0, { at: '2026-12-20T01:00:00.000Z', via: 'cash' }));
+    const b = e.withPays(a, [...a.pays, ...e.payLines(a, 60000 - first, 0, { at, via: 'bank' })]);
+    assert.equal(b.paid, true);
+    assert.equal(e.owe(e.dropPays(b, b.pays.filter((p) => p.at === at))), first, '첫 수금 취소');
+    assert.equal(e.owe(e.dropPays(b, b.pays.filter((p) => p.at !== at))), 60000 - first, '뒤 수금 취소');
+    assert.equal(e.owe(e.dropPays(b, [])), 60000);
+  }
+});
+test('일부 받은 뒤 농가 금액을 늘 5만으로 바꾸면 받은 돈만큼 정확히 준다', () => {
+  const a = env().withPays(R(), env().payLines(R(), 10000, 0, { at })), g = env([], { farmAsk: { F1: 0 } });
+  assert.equal(g.owe(g.respreadPays(a)), 40000);
+  const b = env().withPays(R(), env().payLines(R(), 50000, 0, { at })), r = g.respreadPays(b); assert.equal(r.paid, true); assert.equal(g.owe(r), 0);
+});
+test('다른 폰 수금이 시트로 오면: 더 받은 것은 덧붙이고, 취소·재수금은 이력을 버린다', () => {
+  const e = env(), a = e.withPays(R(), e.payLines(R(), 10000, 0, { at })), later = '2026-12-21T03:00:00.000Z';
+  assert.equal(e.owe(e.mergePays({ ...a, paidAt: null })), 60000, '정액값만 받은 수금을 다른 폰에서 취소');
+  const more = e.mergePays({ ...a, received: 20000, paidAt: later }); assert.equal(more.pays.length, 2); assert.equal(e.owe(more), 30000); assert.equal(e.paysMatch(more), true);
+  const full = e.withPays(R(), e.payLines(R(), 60000, 0, { at })); assert.equal(e.mergePays({ ...full, paidAt: later }).pays, undefined);
+  assert.equal(e.mergePays(full), full);
+});
+test('정액값을 안 적던 때의 기록은 한 번에 끝낸 5만 원만 6만으로 본다', () => {
+  const e = env([R({ paid: true, received: 50000, paidAt: at, pays: [{ at: '2026-12-20T01:00:00.000Z', amt: 25000, kind: 'cash' }, { at, amt: 25000, kind: 'cash' }] })]);
+  assert.equal(e.depMatch(70000, '2026-12-20', e.depPressed('F1')), null); assert.equal(e.depMatch(50000, '2026-12-20', e.depPressed('F1')).items.length, 2);
+  const off = env([R({ paid: true, discount: 50000, paidAt: at })]).statementText('F1', '2026-12'); assert.match(off, /받은 돈 0원/); assert.match(off, /남은 돈 0원/);
+  const marked = env([pressed('m', at, { pays: [{ at, amt: 50000, kind: 'cash', via: 'bank' }] })]).statementText('F1', '2026-12'); assert.match(marked, /받은 돈 50,000원/);
+});
+test('같이 누른 두 소 중 하나만 입금 문자와 맞으면 장부에서 따로 보인다', () => {
+  const p = (dep) => ({ paid: true, received: 50000, paidAt: at, pays: [{ at, amt: 50000, extra: 10000, kind: 'cash', via: 'bank', ...(dep ? { dep } : {}) }] });
+  const s = env([R(p('D1')), R({ id: 'b', ...p('') })]).slipsOf(); assert.equal(s.length, 2); assert.equal(s.filter((x) => !x.dep)[0].cash, 60000);
 });
