@@ -34,7 +34,7 @@ const source = [
   between('const editLockedMsg =', "$('recordEditCancel').addEventListener"),
   between('const saveAll =', 'function recordsChanged('),
   ...['esc', 'fl', 'ownerOf', 'fmtTag', 'monthDay', 'ymd', 'ACTS', 'cardAct', 'insCards', 'newCid', 'MANUAL_CHIP', 'won', 'RESP_FEE',
-    'allRecs', 'records', 'saveRecords', 'isCowStatusTab', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder', 'depUnpaid',
+    'allRecs', 'records', 'saveRecords', 'isCowStatusTab', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'SEMEN_FEE', 'farmAskOf', 'semenFee', 'extraOf', 'semenDue', 'owe', 'depOrder', 'depUnpaid',
     'extDay', 'extPregMap', 'PREG_FROM', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate', 'compareCowRecords',
     'shiftDay', 'expectedCalvingDay', 'PRESUMED_PREG_DAYS', 'BREED_WAIT_DAY', 'farmCowKey', 'isPregPending', 'isHerdPregPending',
     'laterOtherFarm', 'pregLocked', 'pregSig', 'judgedInfo', 'OWN_TECH_NAME', 'UNCHECKED_TECHS', 'otherPending', 'othersText', 'isNoTag', 'tagWithFour'].map(decl),

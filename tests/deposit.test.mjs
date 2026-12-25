@@ -21,9 +21,9 @@ function grabFn(name) {
   return lines.slice(i, j + 1).join('\n');
 }
 function makeEnv(recs = []) {
-  const ctx = { FARMS: [], localStorage: { getItem: () => null }, records: () => recs, billable: () => true };
+  const ctx = { FARMS: [], localStorage: { getItem: () => null }, LS: { get: (k, d) => d }, records: () => recs, billable: () => true };
   vm.createContext(ctx);
-  vm.runInContext([html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------')), grab('remainingDue'), grab('due'), grab('depOrder'), grabFn('depAlloc'), grab('depAutoOk'), grab('depKeyOf'), grabFn('depFarmIds'), grab('depUnpaid'), grab('depApplied')].join('\n'), ctx);
+  vm.runInContext([html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------')), grab('remainingDue'), grab('due'), ...['SEMEN_FEE', 'farmAskOf', 'semenFee', 'extraOf', 'semenDue', 'owe'].map(grab), grab('depOrder'), grabFn('depAlloc'), grab('depAutoOk'), grab('depKeyOf'), grabFn('depFarmIds'), grab('depUnpaid'), grab('depApplied')].join('\n'), ctx);
   return ctx;
 }
 const rec = (id, date, price, extra = {}) => ({ id, date, price, farmId: 'F1', farm: '시험농장', received: 0, discount: 0, paid: false, ...extra });

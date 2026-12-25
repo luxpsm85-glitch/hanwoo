@@ -25,7 +25,7 @@ const source = [
   between('const validDay =', '\n};') + '\n};',
   between('const validExt =', 'const extDay ='),
   ...['isNoTag', 'tagWithFour', 'cowTag', 'esc', 'fl', 'dayGap', 'compareCowRecords', 'crossesCalving', 'shiftDay',
-    'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'depOrder', 'isHerdPregPending',
+    'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'SEMEN_FEE', 'farmAskOf', 'semenFee', 'extraOf', 'semenDue', 'owe', 'depOrder', 'isHerdPregPending',
     'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'canFirst', 'farmInputBusy'].map(decl),
   ...['cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'priceOptions', 'holdState', 'refreshBatchCows',
     'activeDraftFarmFields', 'restoreDraftFarm', 'restoreDraftPrice', 'restorePendingDraft', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'nextCowRound',
