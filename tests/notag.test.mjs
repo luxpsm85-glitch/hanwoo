@@ -8,7 +8,7 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').
 const cut = (a, b) => { const i = html.indexOf(a), j = html.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return html.slice(i, j); };
 const fn = (n) => cut(`function ${n}(`, '\n}\n') + '\n}';
 const decl = (n) => cut(`const ${n} =`, '\n');
-const source = [...['isNoTag', 'fmtTag', 'tagWithFour', 'cowTag', 'markRecordDeleted', 'AI_ON', 'baseId', 'numberMoved', 'validDay'].map((n) => n === 'validDay' ? cut('const validDay =', '\n};') + '\n};' : decl(n)),
+const source = [...['isNoTag', 'fmtTag', 'tagWithFour', 'cowTag', 'markRecordDeleted', 'AI_ON', 'baseId', 'idStep', 'numberMoved', 'validDay'].map((n) => n === 'validDay' ? cut('const validDay =', '\n};') + '\n};' : decl(n)),
   ...['newNoTagCow', 'noTagFixMap', 'specialKind', 'specialRows', 'saveNoTagNumber', 'carryNoTagFix', 'renderNoTagNotice', 'pickNoTag'].map(fn)].join('\n');
 
 function setup(records, more = {}, day = '2027-02-01') {
@@ -129,6 +129,8 @@ test('다른 폰·새 폰(replacedBy 없음)에서도 번호를 옮긴 옛 기�
   e.run(`saveNoTagNumber('1','${REAL}')`);
   for (const r of e.store.records) delete r.replacedBy; // 시트에서 다시 받은 모양
   assert.equal(e.run("numberMoved(allRecs().find((r) => r.id === '1'))"), true);
+  e.store.records.find((r) => r.id === '1~1').deleted = true; // 옮긴 기록까지 지워도 마지막 것만 되살린다
+  assert.deepEqual(['1', '1~1'].map((id) => e.run(`numberMoved(allRecs().find((r) => r.id === '${id}'))`)), [true, false]);
   assert.equal(e.run("numberMoved(allRecs().find((r) => r.id === '2'))"), false); // 그냥 지운 기록은 되살릴 수 있다
 });
 
@@ -142,4 +144,17 @@ test('두 소에 같은 번호를 잘못 넣어도 한 소만 다시 고치고, 
   assert.deepEqual(e.store.records.filter((r) => !r.deleted).map((r) => [r.id, r.tag]), [['9', WRONG], ['1~1', WRONG], ['2~2', REAL]]);
   assert.deepEqual(e.store.calvings, { [WRONG]: '2026-10-10', [REAL]: '2027-01-20' });
   assert.deepEqual([e.store.extPreg.x.tag, e.store.extPreg.own.tag, e.store.holds.map((h) => h.tag)], [REAL, WRONG, [REAL, WRONG]]);
+});
+
+test('분만일은 잘못 넣은 번호에 더 늦은 날이 있어도, 두 소를 어떤 차례로 고쳐도 제자리로 간다', () => {
+  const T2 = '999000000002', WRONG = '002555555555', R2 = '002666666666';
+  const late = setup([rec('1', T1)], { calvings: { [T1]: '2026-08-01', [WRONG]: '2026-10-10' } });
+  late.run(`saveNoTagNumber('1','${WRONG}')`); late.run(`saveNoTagNumber('1~1','${REAL}')`);
+  assert.deepEqual(late.store.calvings, { [WRONG]: '2026-10-10', [REAL]: '2026-08-01' });
+  for (const own of [undefined, '2025-10-10']) for (const order of [['1', '2'], ['2', '1']]) for (const [d1, d2] of [['2027-01-10', '2027-01-20'], ['2027-01-20', '2027-01-10'], ['2027-01-10', '2027-01-10']]) {
+    const e = setup([rec('1', T1), rec('2', T2)], { calvings: { [T1]: d1, [T2]: d2, ...(own ? { [WRONG]: own } : {}) } });
+    e.run(`saveNoTagNumber('1','${WRONG}')`); e.run(`saveNoTagNumber('2','${WRONG}')`);
+    for (const id of order) assert.equal(e.run(`saveNoTagNumber('${id}~1','${id === '1' ? REAL : R2}')`), true);
+    assert.deepEqual(e.store.calvings, { ...(own ? { [WRONG]: own } : {}), [REAL]: d1, [R2]: d2 }, [own, order, d1, d2].join());
+  }
 });

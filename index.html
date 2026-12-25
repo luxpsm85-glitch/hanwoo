@@ -6072,7 +6072,8 @@ $('unpaidList').addEventListener('click', recClick);
 // noTagFix = { 새 기록 id: { at: 번호 넣은 시각, from: 원래 소 표시, aux: 함께 옮긴 분만일·감정·보류, done?: 농협 등록 끝낸 시각 } }
 // 새 기록 id = 옛 id~순번. 시트에는 replacedBy 칸이 없어, 다른 폰·새 폰은 이 id로 번호를 옮긴 기록임을 안다(되살려 돈이 두 번 세이지 않게)
 const baseId = (id) => String(id).split('~')[0];
-const numberMoved = (r) => allRecs().some((x) => !x.deleted && x.id !== r.id && String(x.id).includes('~') && baseId(x.id) === baseId(r.id));
+const idStep = (id) => Number(String(id).split('~')[1]) || 0;
+const numberMoved = (r) => allRecs().some((x) => baseId(x.id) === baseId(r.id) && idStep(x.id) > idStep(r.id)); // 옮긴 기록을 지웠어도 가장 나중 것만 되살릴 수 있다
 function noTagFixMap() {
   const v = LS.get('noTagFix', {});
   return v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {};
@@ -6112,7 +6113,11 @@ async function askNoTagNumber(id) {
   const said = prompt(`${r.farm} · ${r.date} 수정\n이표 번호를 넣으세요 (12자리, 또는 002 뒤 9자리)`, '');
   if (said === null) return;
   const n = said.replace(/\D/g, ''), tag = n.length === 9 ? '002' + n : n;
-  if (LS.get('sheetUrl', '') && LS.get('sheetKey', '') && navigator.onLine) { toast('시트에서 최신 수금·감정을 확인하는 중입니다'); await pullRecords(); } // 다른 폰의 수금·감정을 먼저 받는다. 못 받아도 계속
+  if (LS.get('sheetUrl', '') && LS.get('sheetKey', '') && navigator.onLine) { // 다른 폰의 수금·감정을 먼저 받는다. 못 받아도 계속
+    toast('시트에서 최신 수금·감정을 확인하는 중입니다');
+    for (let i = 0; i < 30 && syncing; i++) await new Promise((ok) => setTimeout(ok, 300)); // 보내는 중에는 받은 수금·감정을 반영하지 않으므로 끝나기를 기다린다
+    await pullRecords();
+  }
   const res = saveNoTagNumber(id, tag);
   if (res !== true) { if (res) toast(res); return; }
   renderList(); renderUnpaid(); renderPregTab(); renderSpecial(); renderNoTagNotice();
@@ -6137,11 +6142,19 @@ function saveNoTagNumber(id, tag) {
   // 분만일·다른 수정사 감정·보류도 새 번호로. 옮긴 것을 적어 두어, 번호를 다시 고치면 잘못 간 소에서 되가져온다.
   // 0만 적은 번호를 쓰는 다른 기록이 남아 있으면 누구 것인지 몰라 그대로 둔다
   if (old || (isNoTag(r.tag) && !live.some((x) => x.tag === r.tag))) {
+    // aux.calv = [이 소의 분만일, 그 번호에 원래 있던 분만일, 덮어썼는지]
     const calv = { ...LS.get('calvings', {}) }, day = old ? old.calv?.[0] : calv[r.tag];
-    if (day && calv[r.tag] === day) {
-      if (old?.calv[1]) calv[r.tag] = old.calv[1]; else delete calv[r.tag];
-      const prev = calv[tag] ?? null;
-      if (!validDay(prev) || prev < day) { calv[tag] = day; aux.calv = [day, prev]; }
+    if (day) {
+      if (!old) delete calv[r.tag];
+      else if (old.calv[2]) {
+        const before = old.calv[1];
+        if (calv[r.tag] === day) { if (before) calv[r.tag] = before; else delete calv[r.tag]; }
+        // 같은 번호를 잘못 넣은 다른 소가 뒤에 덮었으면, 그 소가 기억한 '원래 분만일'에서 이 소의 날짜를 뺀다
+        else for (const [k, x] of Object.entries(fix)) if (!ids.has(k) && x.aux?.calv?.[2] && x.aux.calv[1] === day && live.some((y) => y.id === k && y.tag === r.tag)) fix[k] = { ...x, aux: { ...x.aux, calv: [x.aux.calv[0], before, true] } };
+      }
+      const prev = calv[tag] ?? null, over = !validDay(prev) || prev < day;
+      if (over) calv[tag] = day;
+      aux.calv = [day, prev, over];
       writes.push(['calvings', calv]);
     }
     const ext = extPregRead(), extIds = ext.broken ? [] : Object.keys(ext.map).filter((k) => ext.map[k]?.tag === r.tag && (!old || old.ext?.includes(k)));
@@ -6775,7 +6788,7 @@ async function pullRecordsOnce() {
     if (fresh && fix) migrateFarmSettings(temporaryFarmPairs(LS.get('myFarms', []), all, merged, FARMS).filter(([a, b]) => isExcludedFarm(a) === isExcludedFarm(b))); // 거래중단이 다르면 옮기지 않음 (입력 중인 소가 숨지 않게)
     LS.set('histVer', HIST_VER);
     $('sheetMsg').textContent = `시트 기록 ${j.records.length.toLocaleString()}건 중 새로 ${add.length.toLocaleString()}건 받음${upd ? ` · 수금·감정 바뀐 ${upd.toLocaleString()}건 반영` : ''}${del ? ` · 삭제/되살림 ${del.toLocaleString()}건 반영` : ''}${fix ? ` · 날짜·농가 바로잡은 ${fix.toLocaleString()}건 반영` : ''}`;
-    updateSyncInfo(); renderList(); renderUnpaid();
+    updateSyncInfo(); renderList(); renderUnpaid(); renderNoTagNotice();
     return add.length;
   } catch (e) { $('sheetMsg').textContent = '받기 실패: ' + e.message; return -1; }
 }
