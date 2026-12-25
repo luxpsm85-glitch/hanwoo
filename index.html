@@ -1246,9 +1246,9 @@ function updateStorageInfo() {
 const localDay = (iso) => { const d = new Date(iso); if (isNaN(d)) return String(iso).slice(0, 10); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const daysAgo = (s) => Math.round((new Date(today()) - new Date(s)) / 864e5);
-// 이표가 없어 번호를 모르는 소 (대표 지시 2026-12-26): 소마다 앱 안에서만 쓰는 임시 번호 999+일련번호. 예전에 0만 적은 번호도 같은 뜻으로 본다
+// 이표가 없어 번호를 모르는 소 (대표 지시 2026-12-26): 소마다 앱 안에서만 쓰는 임시 번호 999+난수 5자리+순번 4자리(두 폰이 따로 저장해도 겹치지 않게). 예전에 0만 적은 번호도 같은 뜻으로 본다
 const isNoTag = (tag) => /^(999\d{9}|\d{3}0{9})$/.test(tag || '');
-const fmtTag = (mid, nine) => mid === '999' ? `이표없음 ${Number(nine)}번` : /^0{9}$/.test(nine) ? '이표없음' : `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
+const fmtTag = (mid, nine) => mid === '999' ? `이표없음 ${Number(nine.slice(5))}번` : /^0{9}$/.test(nine) ? '이표없음' : `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
 const tagWithFour = (tag) => isNoTag(tag) ? fmtTag(tag.slice(0, 3), tag.slice(3)) : `${tag.slice(7, 11)} (${fmtTag(tag.slice(0, 3), tag.slice(3))})`; // 농가에 보내는 글의 소 번호
 
 let FARMS = [], SEMEN = [], pos = null;
@@ -2199,8 +2199,9 @@ function pickCow(c) {
 }
 function newNoTagCow() {
   const used = [...allRecs(), ...holdState().valid, ...Object.values(extPregMap()), ...st.batch.map((c) => ({ tag: cowTag(c) }))]
-    .map((x) => (/^999\d{9}$/.test(x?.tag || '') ? Number(x.tag.slice(3)) : 0));
-  return { mid: '999', nine: String(used.reduce((a, b) => Math.max(a, b), 0) + 1).padStart(9, '0'), manual: true };
+    .map((x) => (/^999\d{9}$/.test(x?.tag || '') ? Number(x.tag.slice(8)) : 0));
+  const random = String(10000 + Math.floor(Math.random() * 90000)), next = used.reduce((a, b) => Math.max(a, b), 0) % 9999 + 1;
+  return { mid: '999', nine: random + String(next).padStart(4, '0'), manual: true };
 }
 // 이 농가의 이표없음 소(같은 소를 다시 수정할 때) + 새 이표없음
 function noTagChips() {
@@ -5858,7 +5859,7 @@ function delCard(r) {
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
         <span class="badge ${r.synced ? '' : 'wait'}">${r.synced ? '전송됨' : '전송 대기'}</span>
         <button class="pay" data-edit="${esc(r.id)}" aria-haspopup="dialog">수정</button>
-        ${r.replacedBy ? '<span class="mut" style="font-size:12px">수정으로 바뀐 기록</span>' : `<button class="pay" data-revive="${esc(r.id)}">되살리기</button>`}
+        ${r.replacedBy || numberMoved(r) ? '<span class="mut" style="font-size:12px">수정으로 바뀐 기록</span>' : `<button class="pay" data-revive="${esc(r.id)}">되살리기</button>`}
       </div>
     </div>`;
 }
@@ -6050,7 +6051,7 @@ function recClick(e) {
   const pu = e.target.closest('[data-pregundo]'); if (pu) return setPreg(pu.dataset.pregundo, null);
   const rv = e.target.closest('[data-revive]');
   if (rv) { // 지운 기록 되살리기
-    if (allRecs().some((x) => x.id === rv.dataset.revive && x.replacedBy)) return toast('수정으로 바뀐 기록은 되살릴 수 없습니다');
+    if (allRecs().some((x) => x.id === rv.dataset.revive && (x.replacedBy || numberMoved(x)))) return toast('수정으로 바뀐 기록은 되살릴 수 없습니다');
     if (!saveAll(allRecs().map((x) => (x.id === rv.dataset.revive ? { ...x, deleted: false, deletedAt: null, synced: false } : x)))) return toast('저장 안 됨');
     toast('기록을 되살렸습니다'); renderList(); renderUnpaid(); sync(); return;
   }
@@ -6068,7 +6069,10 @@ $('unpaidList').addEventListener('click', recClick);
 
 // ---------- 특별관리: 이표없음 (대표 지시 2026-12-26) ----------
 // 번호를 나중에 알게 되면 기록의 번호만 바꾼다. 3일이 지난 것은 한우AI에 못 올리므로 대표가 농협에 연락해 등록하고 [농협 등록 끝]을 누른다
-// noTagFix = { 새 기록 id: { at: 번호 넣은 시각, from: 임시 번호, done?: 농협 등록 끝낸 시각 } }
+// noTagFix = { 새 기록 id: { at: 번호 넣은 시각, from: 원래 소 표시, aux: 함께 옮긴 분만일·감정·보류, done?: 농협 등록 끝낸 시각 } }
+// 새 기록 id = 옛 id~순번. 시트에는 replacedBy 칸이 없어, 다른 폰·새 폰은 이 id로 번호를 옮긴 기록임을 안다(되살려 돈이 두 번 세이지 않게)
+const baseId = (id) => String(id).split('~')[0];
+const numberMoved = (r) => allRecs().some((x) => !x.deleted && x.id !== r.id && String(x.id).includes('~') && baseId(x.id) === baseId(r.id));
 function noTagFixMap() {
   const v = LS.get('noTagFix', {});
   return v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {};
@@ -6102,12 +6106,13 @@ function renderSpecial() {
     + `<h2>농협에 등록할 것 ${todo.length}건</h2><p class="mut">수정한 지 3일이 지나 한우AI에 올릴 수 없는 기록입니다. 농협에 연락해 등록한 뒤 눌러 주세요.</p>`
     + (todo.map((r) => row(r, `<button type="button" class="pay" data-nhdone="${esc(r.id)}">농협 등록 끝</button><button type="button" class="x" data-tagfix="${esc(r.id)}">번호 고치기</button>`)).join('') || '<div class="card mut">없습니다</div>');
 }
-function askNoTagNumber(id) {
+async function askNoTagNumber(id) {
   const r = records().find((x) => x.id === id);
   if (!r) return toast('기록을 찾을 수 없습니다');
   const said = prompt(`${r.farm} · ${r.date} 수정\n이표 번호를 넣으세요 (12자리, 또는 002 뒤 9자리)`, '');
   if (said === null) return;
   const n = said.replace(/\D/g, ''), tag = n.length === 9 ? '002' + n : n;
+  if (LS.get('sheetUrl', '') && LS.get('sheetKey', '') && navigator.onLine) { toast('시트에서 최신 수금·감정을 확인하는 중입니다'); await pullRecords(); } // 다른 폰의 수금·감정을 먼저 받는다. 못 받아도 계속
   const res = saveNoTagNumber(id, tag);
   if (res !== true) { if (res) toast(res); return; }
   renderList(); renderUnpaid(); renderPregTab(); renderSpecial(); renderNoTagNotice();
@@ -6120,37 +6125,43 @@ function saveNoTagNumber(id, tag) {
   if (!/^00[012]\d{9}$/.test(tag) || isNoTag(tag)) return '개체번호를 9자리 또는 12자리로 넣으세요';
   if (tag === r.tag) return '지금과 같은 번호입니다';
   if (st.batch.some((c) => cowTag(c) === r.tag)) return '이 소가 입력 화면에 담겨 있습니다. 저장하거나 뺀 뒤 넣으세요';
-  // 같은 임시 번호 = 같은 소. 예전에 0만 적은 번호는 다른 소일 수 있어 누른 기록만 바꾼다
-  const mine = /0{9}$/.test(r.tag) ? [r] : all.filter((x) => !x.deleted && x.tag === r.tag && sameGroup(x.farmId, r.farmId) && (isNoTag(x.tag) || Object.hasOwn(fix, x.id)));
+  // 같은 임시 번호 = 같은 소. 예전에 0만 적은 번호는 다른 소일 수 있어 누른 기록만 바꾼다. 다시 고칠 때는 그때 함께 옮긴 기록만
+  const mine = /0{9}$/.test(r.tag) ? [r] : all.filter((x) => !x.deleted && x.tag === r.tag && sameGroup(x.farmId, r.farmId) && (isNoTag(r.tag) || (Object.hasOwn(fix, x.id) && fix[x.id].from === fix[id].from)));
+  const from = isNoTag(r.tag) ? (/0{9}$/.test(r.tag) ? `${r.tag}:${id}` : r.tag) : fix[id].from, old = isNoTag(r.tag) ? null : fix[id].aux;
   const ids = new Set(mine.map((x) => x.id)), live = all.filter((x) => !x.deleted && !ids.has(x.id));
   const warn = [];
   if (live.some((x) => x.tag === tag && mine.some((m) => m.date === x.date))) warn.push('같은 날 이 번호로 적은 기록이 이미 있습니다.');
   if (live.some((x) => x.tag === tag && !sameGroup(x.farmId, r.farmId)) || FARMS.some((f) => !sameGroup(f.id, r.farmId) && f.cows.some((c) => cowTag(c) === tag))) warn.push('다른 농가에 있는 소 번호입니다.');
   if (!confirm(`${r.farm}\n${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} → ${fmtTag(tag.slice(0, 3), tag.slice(3))}\n기록 ${mine.length}건의 번호를 바꿉니다. 수금과 감정은 그대로입니다.${warn.length ? '\n\n⚠ ' + warn.join('\n⚠ ') : ''}`)) return false;
-  const at = new Date().toISOString(), renamed = new Map();
+  const at = new Date().toISOString(), renamed = new Map(), writes = [], aux = {};
+  // 분만일·다른 수정사 감정·보류도 새 번호로. 옮긴 것을 적어 두어, 번호를 다시 고치면 잘못 간 소에서 되가져온다.
+  // 0만 적은 번호를 쓰는 다른 기록이 남아 있으면 누구 것인지 몰라 그대로 둔다
+  if (old || (isNoTag(r.tag) && !live.some((x) => x.tag === r.tag))) {
+    const calv = { ...LS.get('calvings', {}) }, day = old ? old.calv?.[0] : calv[r.tag];
+    if (day && calv[r.tag] === day) {
+      if (old?.calv[1]) calv[r.tag] = old.calv[1]; else delete calv[r.tag];
+      const prev = calv[tag] ?? null;
+      if (!validDay(prev) || prev < day) { calv[tag] = day; aux.calv = [day, prev]; }
+      writes.push(['calvings', calv]);
+    }
+    const ext = extPregRead(), extIds = ext.broken ? [] : Object.keys(ext.map).filter((k) => ext.map[k]?.tag === r.tag && (!old || old.ext?.includes(k)));
+    if (extIds.length) { aux.ext = extIds; writes.push(['extPreg', { ...ext.map, ...Object.fromEntries(extIds.map((k) => [k, { ...ext.map[k], tag }])) }]); }
+    const holds = holdState(), holdIds = holds.broken ? [] : holds.list.filter((h) => h?.tag === r.tag && (!old || old.holds?.includes(h.id))).map((h) => h.id);
+    if (holdIds.length) { aux.holds = holdIds; writes.push(['holds', holds.list.map((h) => (holdIds.includes(h?.id) ? { ...h, tag } : h))]); }
+  }
+  const taken = new Set(all.map((x) => x.id));
   const added = mine.map((x) => {
-    const newId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let n = 1; while (taken.has(`${baseId(x.id)}~${n}`)) n++;
+    const newId = `${baseId(x.id)}~${n}`; taken.add(newId);
     const { cow, sireIn } = editPedigree(x, tag, recordFarm(x)), inb = inbFor(x.kpn, cowChain({ ...cow, sireIn }));
     const next = { ...x, id: newId, tag, replaces: x.id, newCow: !cow, inb: inb?.v ?? null, inbGens: inb?.gens ?? null, sireIn, synced: false };
     for (const k of ['deleted', 'deletedAt', 'replacedBy', 'aiState', 'aiReg', 'hist']) delete next[k];
     renamed.set(x.id, newId);
-    fix[newId] = { at, from: fix[x.id]?.from ?? x.tag };
     delete fix[x.id];
+    fix[newId] = { at, from, aux };
     return next;
   });
-  const writes = [['noTagFix', fix]];
-  // 분만일·다른 수정사 감정·보류도 새 번호로. 임시 번호를 쓰는 다른 기록이 남아 있으면 누구 것인지 몰라 그대로 둔다
-  if (isNoTag(r.tag) && !live.some((x) => x.tag === r.tag)) {
-    const calv = { ...LS.get('calvings', {}) };
-    if (Object.hasOwn(calv, r.tag)) {
-      if (!validDay(calv[tag]) || calv[tag] < calv[r.tag]) calv[tag] = calv[r.tag];
-      delete calv[r.tag]; writes.push(['calvings', calv]);
-    }
-    const ext = extPregRead(), move = (x) => (x?.tag === r.tag ? { ...x, tag } : x);
-    if (!ext.broken && Object.values(ext.map).some((e) => e?.tag === r.tag)) writes.push(['extPreg', Object.fromEntries(Object.entries(ext.map).map(([k, e]) => [k, move(e)]))]);
-    const holds = holdState();
-    if (!holds.broken && holds.list.some((h) => h?.tag === r.tag)) writes.push(['holds', holds.list.map(move)]);
-  }
+  writes.unshift(['noTagFix', fix]);
   const before = writes.map(([k]) => [k, LS.get(k, k === 'holds' ? [] : {})]);
   const undo = () => { for (const [k, v] of before) LS.set(k, v); };
   for (const [k, v] of writes) if (!LS.set(k, v)) { undo(); return '저장 안 됨'; }
@@ -6162,7 +6173,8 @@ function saveNoTagNumber(id, tag) {
 function carryNoTagFix(id) {
   const fix = noTagFixMap(), next = Object.hasOwn(fix, id) && allRecs().find((x) => x.replaces === id && !x.deleted);
   if (!next) return;
-  fix[next.id] = fix[id]; delete fix[id]; LS.set('noTagFix', fix);
+  fix[next.id] = fix[id]; delete fix[id];
+  if (!LS.set('noTagFix', fix)) toast('농협 등록 할 일이 저장되지 않았습니다');
 }
 $('specialList').addEventListener('click', (e) => {
   const tf = e.target.closest('[data-tagfix]'); if (tf) return askNoTagNumber(tf.dataset.tagfix);
@@ -6174,6 +6186,7 @@ $('specialList').addEventListener('click', (e) => {
 });
 $('noTagNotice').onclick = () => showTab('special');
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderNoTagNotice(); });
+setTimeout(renderNoTagNotice, 0); // 앱을 새로 열 때
 
 // ---------- 전송 (구글 시트) ----------
 let syncing = false, syncGen = 0; // syncGen: 시트로 보낸 횟수 (시트 받는 도중 보냈는지 확인용)

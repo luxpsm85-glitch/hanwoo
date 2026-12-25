@@ -8,7 +8,7 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').
 const cut = (a, b) => { const i = html.indexOf(a), j = html.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return html.slice(i, j); };
 const fn = (n) => cut(`function ${n}(`, '\n}\n') + '\n}';
 const decl = (n) => cut(`const ${n} =`, '\n');
-const source = [...['isNoTag', 'fmtTag', 'tagWithFour', 'cowTag', 'markRecordDeleted', 'AI_ON', 'validDay'].map((n) => n === 'validDay' ? cut('const validDay =', '\n};') + '\n};' : decl(n)),
+const source = [...['isNoTag', 'fmtTag', 'tagWithFour', 'cowTag', 'markRecordDeleted', 'AI_ON', 'baseId', 'numberMoved', 'validDay'].map((n) => n === 'validDay' ? cut('const validDay =', '\n};') + '\n};' : decl(n)),
   ...['newNoTagCow', 'noTagFixMap', 'specialKind', 'specialRows', 'saveNoTagNumber', 'carryNoTagFix', 'renderNoTagNotice', 'pickNoTag'].map(fn)].join('\n');
 
 function setup(records, more = {}, day = '2027-02-01') {
@@ -33,7 +33,7 @@ const T1 = '999000000001', REAL = '002123456789';
 test('이표없음 번호 판별과 표시, 진짜 번호는 그대로', () => {
   const e = setup([]);
   assert.deepEqual(['999000000001', '002000000000', '002123456789', '002000000001', '', null].map((t) => { e.ctx.t = t; return e.run('isNoTag(t)'); }), [true, true, false, false, false, false]);
-  assert.equal(e.run("fmtTag('999','000000002')"), '이표없음 2번');
+  assert.equal(e.run("fmtTag('999','123450002')"), '이표없음 2번');
   assert.equal(e.run("fmtTag('002','000000000')"), '이표없음');
   assert.equal(e.run("fmtTag('002','123456789')"), '002 1234 5678 9');
   assert.equal(e.run("tagWithFour('002123456789')"), '5678 (002 1234 5678 9)');
@@ -42,9 +42,10 @@ test('이표없음 번호 판별과 표시, 진짜 번호는 그대로', () => {
 
 test('새 이표없음은 지운 기록·보류·타사 감정·입력 중인 소와도 겹치지 않는 번호를 받는다', () => {
   const e = setup([rec('1', T1), rec('2', '999000000004', { deleted: true })], { holds: [{ tag: '999000000006' }], extPreg: { x: { tag: '999000000005' } } });
-  assert.equal(e.run('cowTag(newNoTagCow())'), '999000000007');
+  assert.match(e.run('cowTag(newNoTagCow())'), /^999[1-9]\d{4}0007$/);
   e.ctx.st.batch = [{ mid: '999', nine: '000000007' }];
-  assert.equal(e.run('cowTag(newNoTagCow())'), '999000000008');
+  assert.match(e.run('cowTag(newNoTagCow())'), /^999[1-9]\d{4}0008$/);
+  assert.ok(new Set(Array.from({ length: 20 }, () => e.run('cowTag(newNoTagCow())'))).size > 15); // 다른 폰이 같은 순번을 써도 번호는 다르다
   e.run("pickNoTag('1')");
   assert.equal(e.ctx.picked.mid + e.ctx.picked.nine, T1);
 });
@@ -106,11 +107,11 @@ test('번호를 넣은 뒤: 3일 지난 것만 농협 할 일, 한우AI에 올�
 test('잘못 넣은 번호를 다시 고치고, 정액을 고쳐 id가 바뀌어도 농협 할 일이 남는다', () => {
   const e = setup([rec('1', T1)]);
   e.run(`saveNoTagNumber('1','${REAL}')`);
-  assert.equal(e.run("saveNoTagNumber('new1','002555555555')"), true);
-  assert.deepEqual(Object.keys(e.store.noTagFix), ['new2']);
-  assert.equal(e.store.noTagFix.new2.from, T1);
-  e.store.records.push(rec('new3', '002555555555', { replaces: 'new2' }));
-  e.run("carryNoTagFix('new2')");
+  assert.equal(e.run("saveNoTagNumber('1~1','002555555555')"), true);
+  assert.deepEqual(Object.keys(e.store.noTagFix), ['1~2']);
+  assert.equal(e.store.noTagFix['1~2'].from, T1);
+  e.store.records.push(rec('new3', '002555555555', { replaces: '1~2' }));
+  e.run("carryNoTagFix('1~2')");
   assert.deepEqual(Object.keys(e.store.noTagFix), ['new3']);
 });
 
@@ -121,4 +122,24 @@ test('알림은 달이 바뀐 뒤 한 번, 특별관리를 열어 본 달에는 
   assert.equal(hidden(setup([rec('1', T1)], { noTagSeen: '2027-01' }, '2027-01-31')), true);
   assert.equal(hidden(setup([rec('1', T1)], { noTagSeen: '2027-01' }, '2027-02-01')), false);
   assert.equal(hidden(setup([rec('1', REAL)])), true);
+});
+
+test('다른 폰·새 폰(replacedBy 없음)에서도 번호를 옮긴 옛 기록은 되살릴 수 없다', () => {
+  const e = setup([rec('1', T1), rec('2', '999000000002', { deleted: true })]);
+  e.run(`saveNoTagNumber('1','${REAL}')`);
+  for (const r of e.store.records) delete r.replacedBy; // 시트에서 다시 받은 모양
+  assert.equal(e.run("numberMoved(allRecs().find((r) => r.id === '1'))"), true);
+  assert.equal(e.run("numberMoved(allRecs().find((r) => r.id === '2'))"), false); // 그냥 지운 기록은 되살릴 수 있다
+});
+
+test('두 소에 같은 번호를 잘못 넣어도 한 소만 다시 고치고, 분만일·감정·보류를 되가져온다', () => {
+  const T2 = '999000000002', WRONG = '002555555555';
+  const e = setup([rec('1', T1), rec('2', T2, { date: '2027-01-05' }), rec('9', WRONG, { date: '2026-01-01' })],
+    { calvings: { [T2]: '2027-01-20', [WRONG]: '2026-10-10' }, extPreg: { x: { tag: T2 }, own: { tag: WRONG } }, holds: [{ id: 'h', tag: T2 }, { id: 'k', tag: WRONG }] });
+  e.run(`saveNoTagNumber('1','${WRONG}')`); e.run(`saveNoTagNumber('2','${WRONG}')`);
+  assert.deepEqual(e.store.calvings, { [WRONG]: '2027-01-20' });
+  assert.equal(e.run(`saveNoTagNumber('2~1','${REAL}')`), true);
+  assert.deepEqual(e.store.records.filter((r) => !r.deleted).map((r) => [r.id, r.tag]), [['9', WRONG], ['1~1', WRONG], ['2~2', REAL]]);
+  assert.deepEqual(e.store.calvings, { [WRONG]: '2026-10-10', [REAL]: '2027-01-20' });
+  assert.deepEqual([e.store.extPreg.x.tag, e.store.extPreg.own.tag, e.store.holds.map((h) => h.tag)], [REAL, WRONG, [REAL, WRONG]]);
 });
