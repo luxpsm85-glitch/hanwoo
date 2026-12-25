@@ -116,11 +116,11 @@ test('장부: 한 번에 누른 것은 한 줄, 영수 문자에 소마다 받�
   const t = g.receiptText(s[0]);
   assert.match(t, /12\/20 현금 100,000원/); assert.match(t, /12345번 60,000원/); assert.match(t, /이표 없는 소 40,000원/); assert.match(t, /남은 금액 20,000원/); assert.match(t, /1220-01/);
 });
-test('월 명세서: 합계 = 받은 돈 + 남은 돈, 옛 기록도 6만으로', () => {
+test('월 명세서: 합계 = 받은 돈 + 남은 돈, 옛 기록은 적힌 금액 그대로', () => {
   const e = env(), n = R({ id: 'n', date: '2026-12-02' }), part = e.withPays(R({ id: 'p', date: '2026-12-03' }), e.payLines(R(), 20000, 0, { at, via: 'bank' }));
   const g = env([R({ id: 'o', date: '2026-11-20', price: 60000 }), pressed('x', '2026-12-08T10:00:00.000Z', { date: '2026-12-01' }), n, part, R({ id: 'z', farmId: 'F2' })]);
   const t = g.statementText('F1', '2026-12');
-  assert.match(t, /\(3두\) 180,000원/); assert.match(t, /받은 돈 80,000원/); assert.match(t, /남은 돈 100,000원/); assert.match(t, /앞 달까지 남은 돈 60,000원/); assert.match(t, /20,000원 받음\(12\/20 계좌\), 40,000원 남음/);
+  assert.match(t, /\(3두\) 170,000원/); assert.match(t, /받은 돈 70,000원/); assert.match(t, /남은 돈 100,000원/); assert.match(t, /앞 달까지 남은 돈 60,000원/); assert.match(t, /20,000원 받음\(12\/20 계좌\), 40,000원 남음/);
   assert.equal(g.statementText('F1', '2026-10'), '');
 });
 test('나눠 받은 뒤 어느 한 번을 취소해도 남은 돈이 맞는다', () => {
@@ -145,6 +145,7 @@ test('다른 폰 수금이 시트로 오면: 더 받은 것은 덧붙이고, 취
   const more = e.mergePays({ ...a, received: 20000, paidAt: later }); assert.equal(more.pays.length, 2); assert.equal(e.owe(more), 30000); assert.equal(e.paysMatch(more), true);
   const full = e.withPays(R(), e.payLines(R(), 60000, 0, { at })); assert.equal(e.mergePays({ ...full, paidAt: later }).pays, undefined);
   assert.equal(e.mergePays(full), full);
+  const part = e.withPays(R(), e.payLines(R(), 30000, 0, { at, via: 'bank' })), fixed = e.mergePays({ ...part, received: 10000 }); assert.equal(e.owe(fixed), 40000, '시트에서 금액만 바로잡으면 정액값은 남는다'); assert.equal(e.paysMatch(fixed), true);
 });
 test('정액값을 안 적던 때의 기록은 한 번에 끝낸 5만 원만 6만으로 본다', () => {
   const e = env([R({ paid: true, received: 50000, paidAt: at, pays: [{ at: '2026-12-20T01:00:00.000Z', amt: 25000, kind: 'cash' }, { at, amt: 25000, kind: 'cash' }] })]);
