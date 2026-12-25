@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const functions = ['normalizeAbsence', 'renderAbsence', 'addAbsencePeriod', 'deleteAbsencePeriod', 'bkRead', 'backupSnapshot', 'applyBackup'];
+const functions = ['normalizeAbsence', 'renderAbsence', 'addAbsencePeriod', 'deleteAbsencePeriod', 'bkRead', 'backupSnapshot', 'applyBackup', 'noTagFixMap'];
 const source = [
   ...['BK_KEYS', 'LS', 'validDay', 'esc', 'DEFAULT_ABSENCE_AFTER_DAYS'].map((name) => {
     const start = html.indexOf(`const ${name} = `);

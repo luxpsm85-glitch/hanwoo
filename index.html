@@ -637,6 +637,9 @@
   #menuSheet .sheet { position:relative; padding-top:24px; }
   #menuSheet .sheet::before { content:""; position:absolute; top:10px; left:50%; width:40px; height:5px; margin-left:-20px; border-radius:3px; background:#cbd4ce; }
   #menuSheet .menu-head::before { display:none; }
+  .notag-notice { display:block; width:100%; margin:0 0 10px; padding:12px 14px; border:1px solid var(--warn); border-radius:12px; background:transparent; color:inherit; font-size:15px; font-weight:700; text-align:left; }
+  .notag-notice.hide { display:none; }
+  .notag-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   #menuTitle { font-size:22px; }
   #menuTitle:focus { outline:none; }
   #menuClose { min-height:44px; color:var(--mut); }
@@ -682,6 +685,7 @@
   <button id="dateChip" class="hide" type="button" aria-label="수정일을 오늘로 되돌리기"></button>
   <div class="warn" id="dateWarn"></div>
 
+  <button type="button" id="noTagNotice" class="notag-notice hide"></button>
   <div class="card" id="farmField">
     <div class="lbl"><span>농가</span><span class="mut" id="farmHint"></span></div>
     <input id="farmQ" placeholder="농가명·농장주 검색 (GPS로 자동 선택)" autocomplete="off">
@@ -896,6 +900,9 @@
   </div>
 </section>
 
+<!-- 특별관리: 이표가 없어 번호를 기다리는 소 -->
+<section id="tab-special" class="hide" aria-label="특별관리"><div id="specialList"></div></section>
+
 <!-- 매출 -->
 <section id="tab-revenue" class="hide" aria-label="매출">
   <div class="card" id="revenueCard" aria-labelledby="revenueTitle">
@@ -1041,6 +1048,7 @@
     <h3>관리</h3>
     <div class="menu-grid">
       <button type="button" data-tab="farm-manage" data-title="농가관리"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10l8-5.500L20 10v10z"/><path d="M9.500 20v-6h5v6"/></svg></span><span class="menu-name">농가관리</span></button>
+      <button type="button" data-tab="special" data-title="특별관리"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.500 4H19a1 1 0 0 1 1 1v6.500l-8 8a2 2 0 0 1-2.800 0L4.500 14.800a2 2 0 0 1 0-2.800z"/><path d="M10 10l4 4M14 10l-4 4"/></svg></span><span class="menu-name">특별관리<small id="menuSpecial"></small></span></button>
       <button type="button" data-tab="absence" data-title="부재 기간"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M10 13.500l4 4M14 13.500l-4 4"/></svg></span><span class="menu-name">부재 기간</span></button>
       <button type="button" data-tab="settings" data-title="설정"><span class="menu-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.500M12 18v2.500M3.500 12H6M18 12h2.500M6 6l1.800 1.800M16.200 16.200L18 18M18 6l-1.800 1.800M7.800 16.200L6 18"/></svg></span><span class="menu-name">설정</span></button>
     </div>
@@ -1182,7 +1190,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms'], APP_VER = 'insem-v66'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix'], APP_VER = 'insem-v67'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1238,7 +1246,10 @@ function updateStorageInfo() {
 const localDay = (iso) => { const d = new Date(iso); if (isNaN(d)) return String(iso).slice(0, 10); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const daysAgo = (s) => Math.round((new Date(today()) - new Date(s)) / 864e5);
-const fmtTag = (mid, nine) => `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
+// 이표가 없어 번호를 모르는 소 (대표 지시 2026-12-26): 소마다 앱 안에서만 쓰는 임시 번호 999+일련번호. 예전에 0만 적은 번호도 같은 뜻으로 본다
+const isNoTag = (tag) => /^(999\d{9}|\d{3}0{9})$/.test(tag || '');
+const fmtTag = (mid, nine) => mid === '999' ? `이표없음 ${Number(nine)}번` : /^0{9}$/.test(nine) ? '이표없음' : `${mid} ${nine.slice(0, 4)} ${nine.slice(4, 8)} ${nine.slice(8)}`;
+const tagWithFour = (tag) => isNoTag(tag) ? fmtTag(tag.slice(0, 3), tag.slice(3)) : `${tag.slice(7, 11)} (${fmtTag(tag.slice(0, 3), tag.slice(3))})`; // 농가에 보내는 글의 소 번호
 
 let FARMS = [], SEMEN = [], pos = null;
 const st = { farm: null, cow: null, batch: [], kpn: null, priceType: '50000', priceFee: 0, priceWhy: '', priceConfirm: false, farmAuto: false, farmSearch: false };
@@ -2102,16 +2113,16 @@ function cowHistory(c, history) {
   return `최근 ${monthDay(last.date)}${last.kpn ? ' ' + kpnName(last.kpn) : ''}${count >= 2 ? ' · ' + count + '회차' : ''}`;
 }
 function showManualCow() {
-  $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide');
+  $('cowChips').innerHTML = noTagChips(); $('cowManual').classList.remove('hide');
   $('cowNine').focus(); saveDraft();
 }
 function renderCows(manualOpen = false, fromSearch = false) {
   const q = $('cowQ').value.replace(/\D/g, '');
   $('cowManual').classList.add('hide');
   if (manualOpen && st.farm) {
-    $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide'); validate(); return;
+    $('cowChips').innerHTML = noTagChips(); $('cowManual').classList.remove('hide'); validate(); return;
   }
-  if (!st.farm || !q) { $('cowChips').innerHTML = st.farm ? '' : '<span class="mut">농가를 먼저 고르세요</span>'; validate(); return; }
+  if (!st.farm || !q) { $('cowChips').innerHTML = st.farm ? noTagChips() : '<span class="mut">농가를 먼저 고르세요</span>'; validate(); return; }
   if (fromSearch && q.length === 9) {
     $('cowChips').innerHTML = '';
     if (!restoring && pickCow({ mid: $('cowMid').value, nine: q, manual: true })) return;
@@ -2119,7 +2130,7 @@ function renderCows(manualOpen = false, fromSearch = false) {
   const cows = groupCows(st.farm, inputFarmIds(st.farm.id));
   const m = cows.filter((c) => c.nine.slice(4).startsWith(q) || (q.length > 5 && c.nine.startsWith(q)));
   if (!m.length && q.length >= 4) {
-    $('cowChips').innerHTML = ''; $('cowManual').classList.remove('hide');
+    $('cowChips').innerHTML = noTagChips(); $('cowManual').classList.remove('hide');
   } else {
     const index = m.length ? cowHistoryIndex() : null;
     $('cowChips').innerHTML = (m.length ? m.slice(0, 5).map((c) => {
@@ -2127,13 +2138,15 @@ function renderCows(manualOpen = false, fromSearch = false) {
       return `<button class="cow-match" data-i="${esc(cows.indexOf(c))}">KOR ${esc(c.mid)} ${esc(c.nine.slice(0, 4))} <b>${esc(c.nine.slice(4, 8))}</b> ${esc(c.nine.slice(8))}${regBadges(cowTag(c))}${cowMarkBadge(cardFarmId(c, st.farm.id), cowTag(c))}
         <span class="cow-history">${kpnMark(esc(cowHistory(c, index.get(cowTag(c)))))}</span>${lastInsem ? `<span class="cow-history cow-last-insem">${lastInsem}</span>` : ''}${farmOriginBadge(c._farmId, c._farmName)}</button>`;
     }).join('') : '<span class="mut">이 농가에 해당하는 소가 없습니다</span>')
-      + (m.length > 5 ? `<span class="mut">외 ${esc(m.length - 5)}마리</span>` : '') + MANUAL_CHIP;
+      + (m.length > 5 ? `<span class="mut">외 ${esc(m.length - 5)}마리</span>` : '') + MANUAL_CHIP + noTagChips();
   }
   validate();
 }
 $('cowQ').addEventListener('input', () => renderCows(false, true));
 $('cowChips').addEventListener('click', (e) => {
   if (e.target.closest('[data-manual]')) return showManualCow();
+  const nt = e.target.closest('[data-notag]');
+  if (nt && st.farm) return pickNoTag(nt.dataset.notag);
   const b = e.target.closest('[data-i]');
   if (b && st.farm) pickCow(groupCows(st.farm, inputFarmIds(st.farm.id))[+b.dataset.i]);
 });
@@ -2147,7 +2160,7 @@ $('cowMid').addEventListener('change', manualCow);
 function addNewFarmCows(batch, ins, farm, day) {
   const insTags = new Set(ins.map(cowTag)), added = new Set();
   for (const c of batch) {
-    if (!c.manual) continue;
+    if (!c.manual || isNoTag(cowTag(c))) continue; // 이표없음은 농가 소 목록에 넣지 않는다
     const id = cardFarmId(c, farm.id), f = id === farm.id ? farm : farmById(id);
     if (!f || f.cows.some((known) => cowTag(known) === cowTag(c))) continue;
     f.cows.unshift(...newCowRows([c], insTags, day).map((x) => f.isNew ? x : { ...x, local: true }));
@@ -2169,6 +2182,7 @@ function inputCow(c, farm) {
 }
 function pickCow(c) {
   if (!st.farm || !c) return false;
+  if (c.manual && /^0{9}$/.test(c.nine) && !c._farmId) c = newNoTagCow(); // 0만 적으면 이표없음으로
   c = inputCow(c, st.farm);
   if (st.batch.some((row) => cowTag(row) === cowTag(c))) { toast('이미 추가한 개체입니다'); return false; }
   if (st.batch.length >= 10) { toast('한 번에 10두까지 입력할 수 있습니다'); return false; }
@@ -2182,6 +2196,25 @@ function pickCow(c) {
   $('batchList').lastElementChild?.classList.add('is-new');
   $('cowQ').focus();
   return true;
+}
+function newNoTagCow() {
+  const used = [...allRecs(), ...holdState().valid, ...Object.values(extPregMap()), ...st.batch.map((c) => ({ tag: cowTag(c) }))]
+    .map((x) => (/^999\d{9}$/.test(x?.tag || '') ? Number(x.tag.slice(3)) : 0));
+  return { mid: '999', nine: String(used.reduce((a, b) => Math.max(a, b), 0) + 1).padStart(9, '0'), manual: true };
+}
+// 이 농가의 이표없음 소(같은 소를 다시 수정할 때) + 새 이표없음
+function noTagChips() {
+  if (!st.farm) return '';
+  const seen = new Map();
+  for (const r of records()) if (isNoTag(r.tag) && sameGroup(r.farmId, st.farm.id) && (!seen.has(r.tag) || seen.get(r.tag).date < r.date)) seen.set(r.tag, r);
+  for (const c of st.batch) seen.delete(cowTag(c));
+  return [...seen.values()].map((r) => `<button type="button" class="cow-match" data-notag="${esc(r.id)}">${esc(fmtTag(r.tag.slice(0, 3), r.tag.slice(3)))}<span class="cow-history">최근 ${esc(monthDay(r.date))} ${kpnMark(esc(kpnName(r.kpn)))}${r.memo ? ` · ${esc(r.memo)}` : ''}</span></button>`).join('')
+    + '<button type="button" class="cow-match" data-notag="new" style="border-style:dashed">이표없음 · 번호 모르는 소</button>';
+}
+function pickNoTag(id) {
+  if (id === 'new') return pickCow(newNoTagCow());
+  const r = records().find((x) => x.id === id);
+  return !!r && pickCow({ mid: r.tag.slice(0, 3), nine: r.tag.slice(3), manual: true, _farmId: r.farmId, _farmName: r.farm, _owner: r.owner });
 }
 function selectLastBatchCow() {
   st.cow = insCards().at(-1) || st.batch.at(-1) || null;
@@ -2468,7 +2501,7 @@ function checkDup() {
   const index = cowHistoryIndex(), d = $('date').value;
   const feeWarning = batchFeeLimit() ? '<div class="warn" style="display:block">책임수정 단가 농가는 한 마리씩 입력하세요</div>' : '';
   $('batchList').innerHTML = feeWarning + st.batch.map((c, i) => {
-    const tag = `KOR ${fmtTag(c.mid, c.nine)}`, history = index.get(cowTag(c));
+    const tag = `${isNoTag(cowTag(c)) ? '' : 'KOR '}${fmtTag(c.mid, c.nine)}`, history = index.get(cowTag(c));
     const act = cardAct(c), isIns = act === 'ins';
     const summary = batchSummary(c, history), summaryFull = batchSummary(c, history, true), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
     const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
@@ -2482,13 +2515,13 @@ function checkDup() {
       <div class="batch-main">
         <div class="batch-info">
           <div class="batch-line batch-idline">
-            <div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(1, -2).join(" "))}</div>
-            <div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>
+            ${isNoTag(cowTag(c)) ? `<div class="batch-num">${esc(fmtTag(c.mid, c.nine))}</div>` : `<div class="batch-tag" title="${esc(tag)}">${esc(tag.split(" ").slice(1, -2).join(" "))}</div>
+            <div class="batch-num" title="${esc(tag)}">${esc(tag.split(" ").at(-2))} <small>${esc(tag.split(" ").at(-1))}</small></div>`}
             ${dup ? `<span class="batch-duplicate" role="img" title="${esc(duplicateLabel)}" aria-label="${esc(duplicateLabel)}"></span>` : ''}
             ${regBadges(cowTag(c))}${cowMarkBadge(cardFarmId(c, st.farm.id), cowTag(c))}
             ${farmOriginBadge(c._farmId, c._farmName)}
             ${c.chooseFarm ? cowFarmSelect(c, i) : ''}
-            ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
+            ${c.missing ? '<span class="badge wait batch-flag">목록에 없음</span>' : isNoTag(cowTag(c)) ? '<span class="badge wait batch-flag">특별관리</span>' : c.manual ? '<span class="badge wait batch-flag">새 개체</span>' : ''}
             <button class="x" type="button" data-remove="${esc(i)}" aria-label="${esc(tag)} 제거">✕</button>
           </div>
           <span class="batch-summary" title="${esc(summaryFull)}" aria-label="${esc(summaryFull)}">${kpnMark(esc(summary))}</span>
@@ -3605,6 +3638,7 @@ function cowStatusGroups(rows) {
   return [...farms.values()];
 }
 function cowStatusTagHtml(tag, farmId) {
+  if (isNoTag(tag)) return `<b>${esc(fmtTag(tag.slice(0, 3), tag.slice(3)))}</b>`;
   const [mid, first, four, end] = fmtTag(tag.slice(0, 3), tag.slice(3)).split(' ');
   return `${esc(mid)} ${esc(first)} <b>${esc(four)}</b> ${esc(end)}${regBadges(tag)}${cowMarkBadge(farmId, tag)}`;
 }
@@ -4524,10 +4558,9 @@ function pregText(farmId) {
   if (!f0) return '';
   const rd = farmCowRounds(), t = today(), f = groupFarm(f0.farmId, f0.farm, ownerOf(f0.farmId, f0.owner));
   const lines = fr.map((r, i) => {
-    const n = r.tag.slice(3);
-    return `${i + 1}. ${n.slice(4, 8)} (${fmtTag(r.tag.slice(0, 3), n)})${farmOrigin(r.farmId, r.farm) ? ` · ${farmOrigin(r.farmId, r.farm)}` : ''}\n   ${rd.get(r.id) || 1}회차 · ${kpnName(r.kpn)}${r.dupKpn ? '+' + r.dupKpn.map(kpnName).join('+') : ''} · ${r.date} 수정 (${daysAgo(r.date)}일) · 분만예정 ${calvingDate(r.date)}`;
+    return `${i + 1}. ${tagWithFour(r.tag)}${farmOrigin(r.farmId, r.farm) ? ` · ${farmOrigin(r.farmId, r.farm)}` : ''}\n   ${rd.get(r.id) || 1}회차 · ${kpnName(r.kpn)}${r.dupKpn ? '+' + r.dupKpn.map(kpnName).join('+') : ''} · ${r.date} 수정 (${daysAgo(r.date)}일) · 분만예정 ${calvingDate(r.date)}`;
   });
-  for (const o of others) lines.push(`${lines.length + 1}. ${o.tag.slice(7, 11)} (${fmtTag(o.tag.slice(0, 3), o.tag.slice(3))})${farmOrigin(o.farmId, o.farm) ? ` · ${farmOrigin(o.farmId, o.farm)}` : ''}\n   다른 수정사 · ${o.d} 수정 (${daysAgo(o.d)}일) · 분만예정 ${calvingDate(o.d)}`);
+  for (const o of others) lines.push(`${lines.length + 1}. ${tagWithFour(o.tag)}${farmOrigin(o.farmId, o.farm) ? ` · ${farmOrigin(o.farmId, o.farm)}` : ''}\n   다른 수정사 · ${o.d} 수정 (${daysAgo(o.d)}일) · 분만예정 ${calvingDate(o.d)}`);
   return `[${fl(f.name, f.owner)}] 임신감정 리스트\n${t.slice(5).replace('-', '/')} 기준 · ${lines.length}두 · 오래된 수정일 순\n\n${lines.join('\n')}`;
 }
 async function copyText(text) {
@@ -4887,7 +4920,7 @@ const unpaidView = {
 function unpaidText(farmId) {
   const fr = records().filter((r) => due(r) > 0 && sameGroup(r.farmId, farmId)).sort((a, b) => a.date.localeCompare(b.date));
   if (!fr.length) return '';
-  const lines = fr.map((r, i) => `${i + 1}. ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${r.tag.slice(-5)} ${kpnName(r.kpn)}${farmOrigin(r.farmId, r.farm) ? ` · ${farmOrigin(r.farmId, r.farm)}` : ''}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''}`);
+  const lines = fr.map((r, i) => `${i + 1}. ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))} ${isNoTag(r.tag) ? '이표없음' : r.tag.slice(-5)} ${kpnName(r.kpn)}${farmOrigin(r.farmId, r.farm) ? ` · ${farmOrigin(r.farmId, r.farm)}` : ''}${r.resp ? (isNewR(r) && r.price > 0 ? ' 책임 첫 수정' : ' 책임수정') : ''}`);
   const f = groupFarm(fr[0].farmId, fr[0].farm, ownerOf(fr[0].farmId, fr[0].owner));
   const callName = String(f.owner || f.name || '').trim();
   return `${callName} 사장님\n${OWN_TECH_NAME} 수정사입니다.\n항상 거래해 주셔서 고맙습니다.\n\n아래는 아직 정리되지 않은 수정 내역입니다.\n(수정일 개체번호 정액번호)\n${lines.join('\n')}\n\n총 합계 ${fr.length}건 ${won(fr.reduce((a, r) => a + due(r), 0))}원\n\n편하실 때 아래 계좌로 입금 부탁드립니다.\n${LS.get('payAccount', '')}\n\n늘 감사합니다.`;
@@ -5843,11 +5876,11 @@ function recordRoundContext(rs) {
   };
 }
 function recCard(r, editable = false, ctx = null) {
-  const semen = r.semenBy === 'farm' ? '농가 정액' : r.semenBy === 'tech' ? '수정사 정액' : '';
+  const semen = r.semenBy === 'farm' ? '농가 정액' : r.semenBy === 'tech' ? '수정사 정액' : '', special = specialKind(r);
   return `
     <div class="card rec">
       <div class="m">
-        <div class="rec-tag">${esc(r.tag.slice(0, 3))} ${esc(r.tag.slice(3, 7))} <b>${esc(r.tag.slice(7, 11))}</b> ${esc(r.tag.slice(11))}${regBadges(r.tag)}${cowMarkBadge(r.farmId ?? recordFarm(r)?.id, r.tag)}</div>
+        <div class="rec-tag">${cowStatusTagHtml(r.tag, r.farmId ?? recordFarm(r)?.id)}</div>
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
         ${ctx && ctx.prevText !== undefined ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${kpnMark(esc(r.kpn))} · ${esc(priceLabel(r))}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
@@ -5855,10 +5888,11 @@ function recCard(r, editable = false, ctx = null) {
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${esc(PLABEL[p])}</span>` : ''; })()}</div>
         ${!r.paid && r.received > 0 ? `<div class="partial-pay">일부 수금 ${esc(won(r.received))}원 · 남은 미수 ${esc(won(due(r)))}원</div>` : ''}
         ${r.memo ? `<div class="mut">${esc(r.memo)}</div>` : ''}
-        ${r.over3 && !AI_ON.has(r.aiState) ? '<div class="mut" style="color:var(--warn)">3일 지남 · 한우AI 직접 등록 필요</div>' : ''}
-        ${aiBadge(r) ? `<div class="mut">${aiBadge(r)}</div>` : ''}
+        ${special ? `<div class="mut"><span class="badge ${special === 'todo' ? 'due' : 'wait'}">${special === 'todo' ? '특별관리 · 농협에 등록할 것' : '특별관리 · 번호 기다림'}</span></div>` : r.over3 && !AI_ON.has(r.aiState) ? '<div class="mut" style="color:var(--warn)">3일 지남 · 한우AI 직접 등록 필요</div>' : ''}
+        ${!special && aiBadge(r) ? `<div class="mut">${aiBadge(r)}</div>` : ''}
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        ${special === 'wait' ? `<button type="button" class="pay" data-tagfix="${esc(r.id)}">번호 입력</button>` : ''}
         ${r.paid || r.received > 0 || r.discount > 0 ? `<button class="x" style="color:var(--mut)" data-undo="${esc(r.id)}">수금 취소</button>` : ''}
         ${canFirst(r) ? `<button class="x" data-first="${esc(r.id)}">첫 수정 ${esc(won(respFee(r.farm)))}으로</button>` : ''}
         ${!r.paid && billable(r) ? `<button class="pay" data-pay="${esc(r.id)}">수금 확인</button>` : ''}
@@ -5948,6 +5982,10 @@ function openRecordEdit(id) {
   const locked = !!editKeysLocked(editRecord);
   editMid.disabled = editNine.disabled = editKpnButton.disabled = locked;
   editMsg.textContent = locked ? editLockedMsg : '';
+  if (isNoTag(tag)) { // 번호는 수금·감정을 지키는 [번호 입력]으로만 바꾼다
+    editMid.disabled = editNine.disabled = true;
+    if (!locked) editMsg.textContent = '이표없음 소입니다. 번호는 [번호 입력]에서 넣으세요';
+  }
   editDialog.showModal();
 }
 function closeRecordEdit() {
@@ -5981,6 +6019,7 @@ $('recordEditForm').addEventListener('submit', (e) => {
     if (result) editMsg.textContent = result;
     return;
   }
+  carryNoTagFix(editRecord.id);
   closeRecordEdit();
   renderList(); renderUnpaid(); renderPregTab(); renderCowStatusTab('pregnant'); renderCowStatusTab('breed-wait');
   toast('수정했습니다'); sync();
@@ -6003,6 +6042,7 @@ function recClick(e) {
     if (!removeHoldNow(h.id, { readHolds: holdState, writeHolds: (v) => LS.set('holds', v) }).ok) return toast('삭제 안 됨 (보류 자료를 저장하지 못했습니다)');
     renderList(); checkDup(); return;
   }
+  const tf = e.target.closest('[data-tagfix]'); if (tf) return askNoTagNumber(tf.dataset.tagfix);
   const edit = e.target.closest('[data-edit]'); if (edit) return openRecordEdit(edit.dataset.edit);
   const fb = e.target.closest('[data-first]'); if (fb) return setFirst(fb.dataset.first);
   const p = e.target.closest('[data-pay]'); if (p) return openPay([p.dataset.pay]);
@@ -6025,6 +6065,115 @@ function recClick(e) {
 }
 $('list').addEventListener('click', recClick);
 $('unpaidList').addEventListener('click', recClick);
+
+// ---------- 특별관리: 이표없음 (대표 지시 2026-12-26) ----------
+// 번호를 나중에 알게 되면 기록의 번호만 바꾼다. 3일이 지난 것은 한우AI에 못 올리므로 대표가 농협에 연락해 등록하고 [농협 등록 끝]을 누른다
+// noTagFix = { 새 기록 id: { at: 번호 넣은 시각, from: 임시 번호, done?: 농협 등록 끝낸 시각 } }
+function noTagFixMap() {
+  const v = LS.get('noTagFix', {});
+  return v && typeof v === 'object' && !Array.isArray(v) ? { ...v } : {};
+}
+function specialKind(r, fix = noTagFixMap()) {
+  if (r.deleted) return '';
+  if (isNoTag(r.tag)) return 'wait';
+  const x = Object.hasOwn(fix, r.id) && fix[r.id];
+  return x && !x.done && !AI_ON.has(r.aiState) && (daysAgo(r.date) > 3 || r.aiState === '기한지남') ? 'todo' : '';
+}
+function specialRows() {
+  const fix = noTagFixMap(), rs = records().slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return { wait: rs.filter((r) => specialKind(r, fix) === 'wait'), todo: rs.filter((r) => specialKind(r, fix) === 'todo'), fix };
+}
+// 한 달에 한 번, 달이 바뀐 뒤 처음 앱을 볼 때 입력 화면 맨 위에 알린다. 특별관리를 열어 보면 다음 달까지 사라진다
+function renderNoTagNotice() {
+  const month = today().slice(0, 7), { wait, todo, fix } = specialRows();
+  const old = LS.get('noTagSeen', '') === month ? 0
+    : wait.filter((r) => r.date < month).length + todo.filter((r) => localDay(fix[r.id].at) < month).length;
+  $('noTagNotice').classList.toggle('hide', !old);
+  $('noTagNotice').textContent = old ? `특별관리 ${old}건 · 이번 달에 농가에 확인하세요 ›` : '';
+}
+function renderSpecial() {
+  const { wait, todo } = specialRows();
+  const row = (r, acts) => `<div class="card"><div style="font-weight:700">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}</div>
+    <div class="cow-status-tag">${cowStatusTagHtml(r.tag, r.farmId)}</div>
+    <div class="mut">${esc(ymd(r.date))} 수정 · ${daysAgo(r.date)}일 지남 · ${kpnMark(esc(kpnName(r.kpn)))}${due(r) > 0 ? ` · 미수 ${esc(won(due(r)))}원` : ''}</div>
+    ${r.memo ? `<div class="mut">${esc(r.memo)}</div>` : ''}<div class="notag-acts">${acts}</div></div>`;
+  $('specialList').innerHTML = `<h2>번호 기다리는 소 ${wait.length}건</h2><p class="mut">농가에서 이표 번호를 알려 주면 넣으세요. 수금과 감정은 그대로 남습니다.</p>`
+    + (wait.map((r) => row(r, `<button type="button" class="pay" data-tagfix="${esc(r.id)}">번호 입력</button>`)).join('') || '<div class="card mut">없습니다</div>')
+    + `<h2>농협에 등록할 것 ${todo.length}건</h2><p class="mut">수정한 지 3일이 지나 한우AI에 올릴 수 없는 기록입니다. 농협에 연락해 등록한 뒤 눌러 주세요.</p>`
+    + (todo.map((r) => row(r, `<button type="button" class="pay" data-nhdone="${esc(r.id)}">농협 등록 끝</button><button type="button" class="x" data-tagfix="${esc(r.id)}">번호 고치기</button>`)).join('') || '<div class="card mut">없습니다</div>');
+}
+function askNoTagNumber(id) {
+  const r = records().find((x) => x.id === id);
+  if (!r) return toast('기록을 찾을 수 없습니다');
+  const said = prompt(`${r.farm} · ${r.date} 수정\n이표 번호를 넣으세요 (12자리, 또는 002 뒤 9자리)`, '');
+  if (said === null) return;
+  const n = said.replace(/\D/g, ''), tag = n.length === 9 ? '002' + n : n;
+  const res = saveNoTagNumber(id, tag);
+  if (res !== true) { if (res) toast(res); return; }
+  renderList(); renderUnpaid(); renderPregTab(); renderSpecial(); renderNoTagNotice();
+  toast('번호를 넣었습니다'); sync();
+}
+// 시트는 이미 있는 기록의 개체번호를 바꾸지 않으므로 옛 기록은 삭제로, 같은 내용(수금·감정 포함)의 새 기록으로 저장한다
+function saveNoTagNumber(id, tag) {
+  const all = allRecs(), fix = noTagFixMap(), r = all.find((x) => x.id === id && !x.deleted);
+  if (!r || (!isNoTag(r.tag) && !Object.hasOwn(fix, id))) return '기록을 찾을 수 없습니다';
+  if (!/^00[012]\d{9}$/.test(tag) || isNoTag(tag)) return '개체번호를 9자리 또는 12자리로 넣으세요';
+  if (tag === r.tag) return '지금과 같은 번호입니다';
+  if (st.batch.some((c) => cowTag(c) === r.tag)) return '이 소가 입력 화면에 담겨 있습니다. 저장하거나 뺀 뒤 넣으세요';
+  // 같은 임시 번호 = 같은 소. 예전에 0만 적은 번호는 다른 소일 수 있어 누른 기록만 바꾼다
+  const mine = /0{9}$/.test(r.tag) ? [r] : all.filter((x) => !x.deleted && x.tag === r.tag && sameGroup(x.farmId, r.farmId) && (isNoTag(x.tag) || Object.hasOwn(fix, x.id)));
+  const ids = new Set(mine.map((x) => x.id)), live = all.filter((x) => !x.deleted && !ids.has(x.id));
+  const warn = [];
+  if (live.some((x) => x.tag === tag && mine.some((m) => m.date === x.date))) warn.push('같은 날 이 번호로 적은 기록이 이미 있습니다.');
+  if (live.some((x) => x.tag === tag && !sameGroup(x.farmId, r.farmId)) || FARMS.some((f) => !sameGroup(f.id, r.farmId) && f.cows.some((c) => cowTag(c) === tag))) warn.push('다른 농가에 있는 소 번호입니다.');
+  if (!confirm(`${r.farm}\n${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))} → ${fmtTag(tag.slice(0, 3), tag.slice(3))}\n기록 ${mine.length}건의 번호를 바꿉니다. 수금과 감정은 그대로입니다.${warn.length ? '\n\n⚠ ' + warn.join('\n⚠ ') : ''}`)) return false;
+  const at = new Date().toISOString(), renamed = new Map();
+  const added = mine.map((x) => {
+    const newId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const { cow, sireIn } = editPedigree(x, tag, recordFarm(x)), inb = inbFor(x.kpn, cowChain({ ...cow, sireIn }));
+    const next = { ...x, id: newId, tag, replaces: x.id, newCow: !cow, inb: inb?.v ?? null, inbGens: inb?.gens ?? null, sireIn, synced: false };
+    for (const k of ['deleted', 'deletedAt', 'replacedBy', 'aiState', 'aiReg', 'hist']) delete next[k];
+    renamed.set(x.id, newId);
+    fix[newId] = { at, from: fix[x.id]?.from ?? x.tag };
+    delete fix[x.id];
+    return next;
+  });
+  const writes = [['noTagFix', fix]];
+  // 분만일·다른 수정사 감정·보류도 새 번호로. 임시 번호를 쓰는 다른 기록이 남아 있으면 누구 것인지 몰라 그대로 둔다
+  if (isNoTag(r.tag) && !live.some((x) => x.tag === r.tag)) {
+    const calv = { ...LS.get('calvings', {}) };
+    if (Object.hasOwn(calv, r.tag)) {
+      if (!validDay(calv[tag]) || calv[tag] < calv[r.tag]) calv[tag] = calv[r.tag];
+      delete calv[r.tag]; writes.push(['calvings', calv]);
+    }
+    const ext = extPregRead(), move = (x) => (x?.tag === r.tag ? { ...x, tag } : x);
+    if (!ext.broken && Object.values(ext.map).some((e) => e?.tag === r.tag)) writes.push(['extPreg', Object.fromEntries(Object.entries(ext.map).map(([k, e]) => [k, move(e)]))]);
+    const holds = holdState();
+    if (!holds.broken && holds.list.some((h) => h?.tag === r.tag)) writes.push(['holds', holds.list.map(move)]);
+  }
+  const before = writes.map(([k]) => [k, LS.get(k, k === 'holds' ? [] : {})]);
+  const undo = () => { for (const [k, v] of before) LS.set(k, v); };
+  for (const [k, v] of writes) if (!LS.set(k, v)) { undo(); return '저장 안 됨'; }
+  if (!saveAll([...all.map((x) => (renamed.has(x.id) ? { ...markRecordDeleted(x, at), replacedBy: renamed.get(x.id) } : x)), ...added], { keepDraft: true })) { undo(); return '저장 안 됨'; }
+  LS.set('recentCows', LS.get('recentCows', []).filter((x) => x.tag !== r.tag));
+  return true;
+}
+// 정액을 고쳐 기록 id가 바뀌어도 농협 등록 할 일은 따라간다
+function carryNoTagFix(id) {
+  const fix = noTagFixMap(), next = Object.hasOwn(fix, id) && allRecs().find((x) => x.replaces === id && !x.deleted);
+  if (!next) return;
+  fix[next.id] = fix[id]; delete fix[id]; LS.set('noTagFix', fix);
+}
+$('specialList').addEventListener('click', (e) => {
+  const tf = e.target.closest('[data-tagfix]'); if (tf) return askNoTagNumber(tf.dataset.tagfix);
+  const id = e.target.closest('[data-nhdone]')?.dataset.nhdone, fix = noTagFixMap(), r = id && records().find((x) => x.id === id);
+  if (!r || !Object.hasOwn(fix, id) || !confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}\n농협에 등록을 끝냈나요? 특별관리에서 빠집니다.`)) return;
+  fix[id] = { ...fix[id], done: new Date().toISOString() };
+  if (!LS.set('noTagFix', fix)) return toast('저장 안 됨');
+  renderSpecial(); renderNoTagNotice();
+});
+$('noTagNotice').onclick = () => showTab('special');
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderNoTagNotice(); });
 
 // ---------- 전송 (구글 시트) ----------
 let syncing = false, syncGen = 0; // syncGen: 시트로 보낸 횟수 (시트 받는 도중 보냈는지 확인용)
@@ -6486,7 +6635,7 @@ function temporaryFarmLinks() {
   }
   const inGroup = (id) => groupMemberIds(id).length > 1, off = (id) => `${isExcludedFarm(id)}/${isExcludedFarm(groupPrimaryId(id))}`;
   return waiting.map((f) => {
-    const tags = new Set([...(f.cows || []).map(cowTag), ...rows.filter((r) => r.farmId === f.id && !r.deleted && r.tag).map((r) => r.tag)]);
+    const tags = new Set([...(f.cows || []).map(cowTag), ...rows.filter((r) => r.farmId === f.id && !r.deleted && r.tag && !isNoTag(r.tag)).map((r) => r.tag)]);
     const found = exactFarms(f.name, official), target = found.length === 1 ? found[0] : null;
     // 판매·도축으로 숨긴 소는 지금 그 농가에 있다는 근거가 못 된다
     const gone = new Set((target?.cows || []).filter((c) => c.h).map(cowTag));
@@ -6647,6 +6796,7 @@ function backupSnapshot() {
   const groupsRaw = bkRead('farmGroups', 'obj', null), excludedRaw = bkRead('excludedFarms', 'array', null);
   if ([schedule, farmGeo, farmPrice, farmSemen, farmKpn, recs, rf, rfe, rst, rsa, calvings, farmTierRaw, extRaw, groupsRaw, excludedRaw].includes(undefined) || (absenceRaw !== null && !absence) || brokenKeys.size) return null;
   if ((groupsRaw !== null && !validFarmGroups(groupsRaw)) || (excludedRaw !== null && !validExcludedFarms(excludedRaw))) return null;
+  const noTagFix = noTagFixMap(); // 이표없음에서 번호를 넣은 기록과 농협 등록 여부
   const farmTier = Object.fromEntries(Object.entries(farmTierRaw).filter(([, t]) => t === 'heavy' || t === 'light')); // 깨진 값 하나가 있어도 정상 값만 백업
   const extPreg = Object.fromEntries(Object.entries(extRaw).filter(([, e]) => validExt(e) || e?.deleted === true)); // 다른 수정사 감정 (지운 표시 포함)
   const pays = {};
@@ -6660,7 +6810,7 @@ function backupSnapshot() {
   }
   const empty = !schedule.length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length && !Object.keys(extPreg).length;
   if (empty && calvings === null && !absence && groupsRaw === null && excludedRaw === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 목록은 삭제 결과)
-  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(calvings === null ? {} : { calvings }), ...(absence ? { absence } : {}), ...(groupsRaw === null ? {} : { farmGroups: normalizeFarmGroups(groupsRaw) }), ...(excludedRaw === null ? {} : { excludedFarms: normalizeExcludedFarms(excludedRaw) }) };
+  return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(Object.keys(noTagFix).length ? { noTagFix } : {}), ...(calvings === null ? {} : { calvings }), ...(absence ? { absence } : {}), ...(groupsRaw === null ? {} : { farmGroups: normalizeFarmGroups(groupsRaw) }), ...(excludedRaw === null ? {} : { excludedFarms: normalizeExcludedFarms(excludedRaw) }) };
 }
 function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, 4000); }
 let bkHold = false; // 복구 중이거나 복구가 일부만 저장된 상태면 자동 백업을 멈춤
@@ -6749,6 +6899,11 @@ function applyBackup(b) {
     if (read.broken) out.extSkipped = true;
     for (const [id, e] of Object.entries(b.extPreg)) if (!read.broken && !Object.hasOwn(cur, id) && (validExt(e) || e?.deleted === true)) { cur[id] = e; n++; }
     if (n && !LS.set('extPreg', cur)) throw new Error('저장 안 됨');
+  }
+  if (isObj(b.noTagFix)) { // 이표없음 번호 넣은 기록: 이 폰에 없는 것만 채움
+    const cur = noTagFixMap(); let n = 0;
+    for (const [id, x] of Object.entries(b.noTagFix)) if (isObj(x) && !Object.hasOwn(cur, id)) { cur[id] = x; n++; }
+    if (n && !LS.set('noTagFix', cur)) throw new Error('저장 안 됨');
   }
   if (isObj(b.farmKpn)) {
     const cur = LS.get('farmKpn', {}); let n = 0;
@@ -7023,7 +7178,7 @@ function playFlipTop(root, selector, keyFn, beforeMap, duration = 200, skipEl = 
 // ---------- 탭 ----------
 let curTab = 'input';
 const tabScroll = {};
-const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence', 'calf', 'farm-manage', 'revenue'];
+const tabNames = ['input', 'list', 'unpaid', 'preg', 'settings', 'schedule', 'pregnant', 'breed-wait', 'preg-log', 'conception', 'absence', 'calf', 'farm-manage', 'revenue', 'special'];
 const COW_TABS = ['breed-wait', 'pregnant', 'preg'];
 const navOrder = [...COW_TABS, 'list', 'input', 'schedule']; // 좌우로 밀 때의 차례
 const navKeyOf = (t) => (COW_TABS.includes(t) ? 'cow' : navOrder.includes(t) ? t : 'all');
@@ -7139,11 +7294,13 @@ new ResizeObserver(() => { const w = $('cowTabs').offsetWidth; if (w && w !== co
 addEventListener('scroll', () => document.querySelector('header').classList.toggle('is-scrolled', scrollY > 6), { passive: true });
 function renderTab(t) {
   if (t === 'input') {
+    renderNoTagNotice();
     renderFarms(); renderFarmSelection();
     renderCows(!$('cowManual').classList.contains('hide')); checkDup();
   }
   if (t === 'farm-manage') renderFarmSettings();
   if (t === 'revenue') renderRevenue();
+  if (t === 'special') { LS.set('noTagSeen', today().slice(0, 7)); renderSpecial(); renderNoTagNotice(); }
   if (t === 'settings') { updateStorageInfo(); showRespFarms(); }
   if (t === 'absence') { $('absenceError').textContent = ''; renderAbsence(); }
   if (t === 'calf') { renderCalf(); refreshCalf(); }
@@ -7354,6 +7511,8 @@ function openMenu() {
   if ($('menuSheet').open) return;
   const n = unpaidGroups(records().filter((r) => due(r) > 0), true).length;
   $('menuUnpaid').textContent = n ? `${n}곳` : '';
+  const sp = specialRows(), spn = sp.wait.length + sp.todo.length;
+  $('menuSpecial').textContent = spn ? `${spn}건` : '';
   if (document.activeElement?.matches('input, textarea, select')) hideKeyboard();
   $('menuSheet').showModal();
 }
