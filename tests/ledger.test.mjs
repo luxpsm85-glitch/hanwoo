@@ -146,6 +146,8 @@ test('다른 폰 수금이 시트로 오면: 더 받은 것은 덧붙이고, 취
   const full = e.withPays(R(), e.payLines(R(), 60000, 0, { at })); assert.equal(e.mergePays({ ...full, paidAt: later }).pays, undefined);
   assert.equal(e.mergePays(full), full);
   const part = e.withPays(R(), e.payLines(R(), 30000, 0, { at, via: 'bank' })), fixed = e.mergePays({ ...part, received: 10000 }); assert.equal(e.owe(fixed), 40000, '시트에서 금액만 바로잡으면 정액값은 남는다'); assert.equal(e.paysMatch(fixed), true);
+  const upd = e.mergePays({ ...part, received: 30000 }); assert.equal(e.owe(upd), 20000, '금액을 올려 바로잡아도 정액값은 남는다'); assert.equal(e.paysMatch(upd), true);
+  const cut = e.mergePays({ ...full, received: 40000 }); assert.match(env([cut]).statementText('F1', '2026-12'), /받은 돈 50,000원/);
 });
 test('정액값을 안 적던 때의 기록은 한 번에 끝낸 5만 원만 6만으로 본다', () => {
   const e = env([R({ paid: true, received: 50000, paidAt: at, pays: [{ at: '2026-12-20T01:00:00.000Z', amt: 25000, kind: 'cash' }, { at, amt: 25000, kind: 'cash' }] })]);

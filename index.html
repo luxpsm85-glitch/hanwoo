@@ -2852,6 +2852,10 @@ function mergePays(o) {
     const pays = p.slice().reverse().map((x) => { const n = Math.min(x.amt, cut[x.kind]); cut[x.kind] -= n; return n ? { ...x, amt: x.amt - n } : x; }).reverse().filter((x) => x.amt > 0 || x.extra > 0);
     if (!cut.cash && !cut.discount && pays.length && pays[pays.length - 1].at === o.paidAt) return { ...o, pays };
   }
+  if (p.length && o.paidAt === p[p.length - 1].at && c >= 0 && d >= 0) { // 같은 수금의 금액을 올려 바로잡음
+    const up = (kind, n) => { const i = p.findLastIndex((x) => x.kind === kind); return n && i < 0 ? null : [i, n]; }, a = up('cash', c), b = up('discount', d);
+    if (a && b) return { ...o, pays: p.map((x, i) => (i === a[0] || i === b[0] ? { ...x, amt: x.amt + (i === a[0] ? a[1] : b[1]) } : x)) };
+  }
   const { pays, ...rest } = o; return rest;
 }
 const paysMatch = (r) => !Array.isArray(r.pays) || ((!r.pays.length || r.pays[r.pays.length - 1].at === r.paidAt) && r.pays.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amt, 0) === (Number(r.received) || 0) && r.pays.filter((p) => p.kind === 'discount').reduce((a, p) => a + p.amt, 0) === (Number(r.discount) || 0));
@@ -4902,6 +4906,10 @@ function depLink(d, m) {
   if (n !== m.items.length) return false;
   return saveRecords(next);
 }
+// 입금 앞뒤로 이 농가에 이미 누른(현금 아닌, 문자와 안 붙은) 수금이 있으면 겹칠 수 있으므로 자동으로 넣지 않고 카드에도 알린다
+function depNearPressed(d, farmId, all = records()) {
+  return depPressed(farmId, all).filter((x) => { const g = dayNum(x.day) - dayNum(depDay(d)); return g >= -3 && g <= 14; });
+}
 async function depLinkOne(d) {
   const m = depFind(d); if (!m) return false;
   const before = depFarmSig(m.items);
@@ -5008,8 +5016,12 @@ async function depRefresh(manual) {
     { const s = depState(); if (!s.since) { s.since = today(); LS.set('depState', s); } }
     const keep = [];
     for (const d of list) d.key = depKeyOf(d);
+    const manual0 = new Map(depList.filter((x) => x.farmId).map((x) => [x.key, x.farmId])); // 손으로 농가를 바꾼 입금은 자동으로 넣지 않는다
+    for (const d of list) if (manual0.has(d.key)) d.farmId = manual0.get(d.key);
+    const waiting = new Set(depState().pending.filter((p) => p.status !== '확인필요').map((p) => String(p.id))); // 치웠는데 아직 시트에 못 알린 입금
     depPairUp(list.filter((d) => !depApplied(d.key)));
     for (const d of list) {
+      if (waiting.has(String(d.id))) continue;
       if (depApplied(d.key)) { depSettle(d.id, '수금확정', '앱 반영됨'); continue; } // 앱에는 반영됐는데 시트가 못 알았던 입금
       if (d.mine) await depSettle(d.id, '확인필요', '처리 중단 건을 다시 확인으로'); // 처리권만 잡고 끝나지 않은 입금
       const s0 = depState(), ids = depCandidateIds(d);
@@ -5017,7 +5029,7 @@ async function depRefresh(manual) {
       const alloc = depAlloc(recs, d.amount);
       depPairUp(list.filter((x) => !depApplied(x.key))); // 앞 입금을 처리하는 사이 손으로 누른 수금이 있을 수 있어 매번 다시 맞춰 본다
       const trusted = ids.length === 1 && depTrusted(s0.trusted[d.payer], ids[0]);
-      if (depDay(d) > s0.since && !depFind(d) && depAutoOk(d, alloc, mixedUnpaidNames(recs) ? 2 : ids.length, !!s0.noauto[d.key], trusted)) {
+      if (depDay(d) > s0.since && !depFind(d) && !manual0.get(d.key) && !(ids.length === 1 && depNearPressed(d, ids[0]).length) && depAutoOk(d, alloc, mixedUnpaidNames(recs) ? 2 : ids.length, !!s0.noauto[d.key], trusted)) {
         const r = await depProcess(d, alloc.items, 'auto');
         if (r === 'ok') { autoN++; continue; }
         if (r === 'taken') continue; // 다른 폰이 처리 중
@@ -5047,10 +5059,12 @@ function depCard(d) {
   const lines = p.alloc.items.map((i) => { const r = p.recs.find((x) => x.id === i.id); return `<div class="mut" style="font-size:14px">${esc(mdOf(r.date))} · ${esc(cowLabel(r))} · ${esc(won(i.amt))}원${i.full ? '' : ' (일부만)'}</div>`; }).join('');
   const rest = p.alloc.rest > 0 ? `<div style="color:var(--warn);font-weight:700;margin-top:4px">${p.farmId ? (p.recs.length ? '남는 돈' : '이 농가에 미수가 없습니다 ·') : '배정 못 한 돈'} ${esc(won(p.alloc.rest))}원</div>` : '';
   const pick = d.open && p.recs.length ? `<div style="margin-top:6px">${p.recs.map((r) => `<label style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="checkbox" data-dep-sel="${esc(r.id)}" ${!d.sel || d.sel.includes(r.id) ? 'checked' : ''}> <span>${esc(r.date)} · ${esc(r.kpn || '')} · ${esc(won(owe(r)))}원</span></label>`).join('')}</div>` : '';
+  const near = p.farmId && p.recs.length ? depNearPressed(d, p.farmId) : [];
+  const warn = near.length ? `<div style="color:var(--warn);font-weight:700;margin-top:6px">이 무렵 이미 누른 수금 ${esc(won(near.reduce((a, x) => a + x.nominal, 0)))}원(${esc(near.map((x) => mdOf(x.day)).filter((x, i, a) => a.indexOf(x) === i).join(', '))})이 있습니다. 겹치는지 먼저 보세요.</div>` : '';
   const k = esc(d.key);
   return `<div class="card" data-dep="${k}">
     <div class="frow"><div class="m"><div style="font-weight:700">${esc(d.payer)} · ${esc(won(d.amount))}원</div><div class="mut">${esc(depWhen(d))} 입금${d.dup ? ' · <b style="color:var(--warn)">중복 의심</b>' : ''}</div></div></div>
-    <div style="margin-top:6px">${farmLabel}</div>${lines}${rest}${pick}
+    <div style="margin-top:6px">${farmLabel}</div>${lines}${rest}${warn}${pick}
     <div class="wrap-row">
       ${p.alloc.items.length ? '<button class="btn1" data-dep-act="apply">이 소들 수금 처리</button>' : ''}
       ${p.recs.length > 1 ? `<button class="btn2" data-dep-act="pick">${d.open ? '소 고르기 닫기' : '소 직접 고르기'}</button>` : ''}
@@ -5103,6 +5117,7 @@ async function depUndo(key) {
 function depAssignFarm(id) {
   const d = depList.find((x) => x.key === depFarmFor); depFarmFor = null; $('depFarmBox').classList.add('hide');
   if (!d) return;
+  if (depBusy) return toast('입금 문자를 처리하는 중입니다. 잠시 뒤 다시 골라 주세요');
   d.farmId = id; d.sel = null; depRender();
 }
 function unpaidGroups(rows, currentOwner = false) {
@@ -5143,7 +5158,7 @@ $('depBox').addEventListener('click', async (e) => {
   if (act === 'done') {
     if (!confirm(`${d.payer} ${won(d.amount)}원은 이미 수금을 눌러 처리한 입금인가요? 목록에서 치웁니다. 수금 기록은 바뀌지 않습니다.`)) return;
     if (depBusy) return toast('입금 문자를 처리하는 중입니다. 잠시 뒤 다시 눌러 주세요');
-    depHold(() => depSettle(d.id, '수금확정', '앱: 이미 처리한 입금'));
+    depHold(() => depSettle(d.id, '수금확정', '앱: 이미 처리한 입금')).then(depRender);
     depList = depList.filter((x) => x.key !== d.key); depRender(); return;
   }
   if (act === 'pick') { d.open = !d.open; return depRender(); }
@@ -5151,14 +5166,14 @@ $('depBox').addEventListener('click', async (e) => {
   if (act === 'skip') {
     if (!confirm(`${d.payer} ${won(d.amount)}원은 수정료가 아닌 돈인가요? 목록에서 치웁니다.`)) return;
     if (depBusy) return toast('입금 문자를 처리하는 중입니다. 잠시 뒤 다시 눌러 주세요');
-    depHold(() => depSettle(d.id, '수금아님', '앱에서 수금 아님')); // 못 보내면 보관했다 다시 보냄
+    depHold(() => depSettle(d.id, '수금아님', '앱에서 수금 아님')).then(depRender); // 못 보내면 보관했다 다시 보냄
     depList = depList.filter((x) => x.key !== d.key); depRender();
     return;
   }
   if (act === 'apply') {
     const p = depPlan(d); if (!p.alloc.items.length || !p.farmId) return;
     const fr = p.recs[0], group = groupFarm(fr.farmId, fr.farm, ownerOf(fr.farmId, fr.owner));
-    const over = p.alloc.rest > 0 ? `\n남는 ${won(p.alloc.rest)}원은 수금으로 넣지 않습니다.` : '';
+    const over = (depNearPressed(d, p.farmId).length ? '\n※ 이 무렵 이미 누른 수금이 있습니다. 두 번 받은 것으로 적히지 않는지 확인하세요.' : '') + (p.alloc.rest > 0 ? `\n남는 ${won(p.alloc.rest)}원은 수금으로 넣지 않습니다.` : '');
     if (!confirm(`${d.payer} ${won(d.amount)}원 → ${fl(group.name, group.owner)}\n${p.alloc.items.length}건 ${won(d.amount - p.alloc.rest)}원 수금 처리${over}`)) return;
     b.disabled = true;
     const r = await depHold(() => depProcess(d, p.alloc.items, 'manual')); if (!r) return depRender();
@@ -5272,7 +5287,7 @@ function statementText(farmId, month) {
   let total = 0, left = 0;
   const lines = rows.map((r, i) => {
     const pays = paysOf(r, r.paidAt || ''), off = pays.reduce((a, p) => a + (p.kind === 'discount' ? p.amt + (p.extra || 0) : 0), 0);
-    const rest = owe(r), price = (Number(r.price) || 0) + (rest ? Math.max(semenFee(r), extraOf(r)) : extraOf(r)), cash = pays.filter((p) => p.kind === 'cash' && p.at);
+    const rest = owe(r), price = rest ? (Number(r.price) || 0) + Math.max(semenFee(r), extraOf(r)) : off + pays.reduce((a, p) => a + (p.kind === 'cash' ? p.amt + (p.extra || 0) : 0), 0), cash = pays.filter((p) => p.kind === 'cash' && p.at);
     total += price - off; left += rest;
     const got = cash.map((p) => `${mdOf(localDay(p.at))}${p.via ? ' ' + viaName[p.via] : ''}`), when = [...new Set(got)].join(', ');
     return `${i + 1}. ${mdOf(r.date)} ${cowLabel(r)} ${won(price - off)}원${off ? ` (${won(off)}원 깎음)` : ''}\n   ${rest ? (price - off - rest > 0 ? `${won(price - off - rest)}원 받음(${when}), ${won(rest)}원 남음` : '아직 못 받음') : `받음${when ? ` (${when})` : ''}`}`;
@@ -7155,6 +7170,9 @@ function migrateFarmSettings(pairs) {
   if (next.moved.size) values.myFarms = LS.get('myFarms', []).map((f) => next.moved.has(f.id) ? { ...f, replacedBy: next.moved.get(f.id) } : f);
   if (!writeFarmConfig(values)) return toast('임시 농가를 정식 농가로 옮기지 못했습니다. 저장 공간을 확인하세요');
   if (next.moved.size !== pairs.length) toast('임시 농가와 정식 농가의 묶음 설정이 충돌합니다. 설정을 확인하세요');
+  { const ask = { ...(LS.get('farmAsk', {}) || {}) }; let n = 0; // 농가별 받는 금액도 새 번호로 옮긴다
+    for (const [from, to] of next.moved) if (Object.hasOwn(ask, from)) { if (!Object.hasOwn(ask, to)) ask[to] = ask[from]; delete ask[from]; n++; }
+    if (n && !LS.set('farmAsk', ask)) toast('농가별 받는 금액을 옮기지 못했습니다. 미수 탭에서 확인하세요'); }
   markReplacedFarms(next.moved);
   // 농가관리에서 고르던 대표·명단에 옛 임시 번호가 남지 않게
   farmGroupTarget = farmGroupTarget && groupPrimaryId(farmGroupTarget);
@@ -7260,6 +7278,7 @@ function backupSnapshot() {
       semen[r.id] = [r.semenCost > 0 ? r.semenCost : null, r.semenBy === 'farm' ? 'farm' : 'tech'];
     }
   }
+  for (const [id, x] of Object.entries(bkRead('semenKeep', 'obj', {}) || {})) if (!Object.hasOwn(semen, id)) semen[id] = x;
   const empty = !schedule.length && !Object.keys(farmAsk).length && !Object.keys(farmGeo).length && !Object.keys(farmPrice).length && !Object.keys(farmKpn).length && !Object.keys(pays).length && !Object.keys(farmSemen).length && !Object.keys(semen).length && !Object.keys(extPreg).length;
   if (empty && calvings === null && !absence && groupsRaw === null && excludedRaw === null) return null; // 빈 폰이 백업을 덮지 못하게 (저장된 빈 목록은 삭제 결과)
   return { v: 1, schedule, farmGeo, farmPrice, ...(Object.keys(farmSemen).length ? { farmSemen } : {}), ...(Object.keys(farmAsk).length ? { farmAsk } : {}), farmKpn, respFarms: rf, respFees: rfe, respStart: rst, respSetAt: rsa, pays, respModes, ...(Object.keys(semen).length ? { semen } : {}), ...(Object.keys(farmTier).length ? { farmTier } : {}), ...(Object.keys(extPreg).length ? { extPreg } : {}), ...(Object.keys(noTagFix).length ? { noTagFix } : {}), ...(calvings === null ? {} : { calvings }), ...(absence ? { absence } : {}), ...(groupsRaw === null ? {} : { farmGroups: normalizeFarmGroups(groupsRaw) }), ...(excludedRaw === null ? {} : { excludedFarms: normalizeExcludedFarms(excludedRaw) }) };
@@ -7383,9 +7402,11 @@ function applyBackup(b) {
   }
   if (isObj(b.pays)) {
     // 기록이 아직 없어 못 붙인 이력은 따로 보관해 다음 백업에도 그대로 싣는다 (백업이 덮여 사라지지 않게)
-    const have = new Set(allRecs().map((r) => r.id)), miss = Object.keys(b.pays).filter((id) => !have.has(id) && Array.isArray(b.pays[id]));
+    const have = new Set(allRecs().map((r) => r.id)), open = new Set(allRecs().filter((r) => !Array.isArray(r.pays) && !r.paidAt).map((r) => r.id)), miss = Object.keys(b.pays).filter((id) => (!have.has(id) || open.has(id)) && Array.isArray(b.pays[id]));
     out.paysMiss = miss.length;
     if (miss.length && !LS.set('paysKeep', { ...LS.get('paysKeep', {}), ...Object.fromEntries(miss.map((id) => [id, b.pays[id]])) })) throw new Error('저장 안 됨');
+    const semenMiss = isObj(b.semen) ? Object.entries(b.semen).filter(([id, x]) => !have.has(id) && Array.isArray(x)) : [];
+    if (semenMiss.length && !LS.set('semenKeep', { ...LS.get('semenKeep', {}), ...Object.fromEntries(semenMiss) })) throw new Error('저장 안 됨');
     const sum = (p, k) => p.filter((x) => x.kind === k).reduce((a, x) => a + x.amt, 0);
     const recs = allRecs(); let n = 0;
     const next = recs.map((r) => {
@@ -7428,7 +7449,7 @@ $('bkRestore').addEventListener('click', async () => {
     }
     bkHold = false; try { localStorage.removeItem('bkHold'); } catch { /* 없음 */ }
     backupSoon();
-    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건${o.paysMiss ? `(${o.paysMiss}건은 기록이 없어 보관, 시트에서 받은 뒤 다시 되살리세요)` : ''}, 분만 ${o.calvings}건 추가${o.absence ? ` · 부재 기간 ${o.absence}건 추가` : ''}${o.extSkipped ? ' · 다른 수정사 감정은 이 폰 자료가 깨져 있어 건너뜀' : ''}${o.groupsInUse ? ' · 입력 중인 소가 있어 묶음 복구를 건너뜀' : ''}`);
+    bkMsg(`되살림: 일정 ${o.sch}건, 농가 위치 ${o.farm}곳, 수금 이력 ${o.pays}건${o.paysMiss ? `(${o.paysMiss}건은 지금 기록과 안 맞아 보관만 함)` : ''}, 분만 ${o.calvings}건 추가${o.absence ? ` · 부재 기간 ${o.absence}건 추가` : ''}${o.extSkipped ? ' · 다른 수정사 감정은 이 폰 자료가 깨져 있어 건너뜀' : ''}${o.groupsInUse ? ' · 입력 중인 소가 있어 묶음 복구를 건너뜀' : ''}`);
     renderSchedule(); renderUnpaid();
   } catch (e) { bkMsg(bkNoScript(e) || '되살리기 실패: ' + e.message); }
 });
