@@ -1482,16 +1482,16 @@ function inbStale(t, semen, now = Date.now()) {
 }
 // 표 모양 확인: 정액이 겹치거나 줄 길이가 다르면 틀린 근친값이 나오므로 쓰지 않는다
 const inbTableOk = (t) => !!t && Array.isArray(t.c) && t.c.length > 0 && new Set(t.c).size === t.c.length && !!t.t && typeof t.t === 'object' && !Array.isArray(t.t)
-  && Object.values(t.t).every((r) => Array.isArray(r) && r.length === t.c.length);
-let inbJob = Promise.resolve();
-const loadInb = () => (inbJob = inbJob.then(loadInbOnce, loadInbOnce)); // 겹쳐 부르면 차례로: 두 번 받지 않게
-const refreshInb = () => { const old = INB; return loadInb().then(() => { if (INB !== old) { if (kpnCow) renderKpn(); else checkDup(); } }); };
-async function loadInbOnce() {
+  && Object.keys(t.t).length > 0 && Object.values(t.t).every((r) => Array.isArray(r) && r.length === t.c.length);
+let inbJob = Promise.resolve(), inbFailAt = 0; // 못 받으면 1분은 쉰다(화면을 여러 번 오가도 거듭 받지 않게). now = 새 목록·인터넷 복귀는 바로
+const loadInb = (now = false) => (inbJob = inbJob.then(() => loadInbOnce(now), () => loadInbOnce(now))); // 겹쳐 부르면 차례로: 두 번 받지 않게
+const refreshInb = (now = false) => { const old = INB; return loadInb(now).then(() => { if (INB !== old) { if (kpnCow) renderKpn(); else checkDup(); } }); };
+async function loadInbOnce(now) {
   const use = (t) => { INB = t; INB_IDX = new Map(t.c.map((k, i) => [k, i])); };
   if (!INB) { const cached = LS.get('inb', null); if (inbTableOk(cached)) use(cached); }
   const semen = SEMEN; // 물어볼 때의 목록: 받는 사이 목록이 바뀌면 다음 차례가 다시 본다
-  if (inbStale(INB, semen) && navigator.onLine && LS.get('sheetUrl', '')) {
-    try { const j = await sheetCall('stashGet', { name: 'inbtable' }); if (j.data) { const t = JSON.parse(j.data); if (!inbTableOk(t)) throw new Error('근친표 모양 오류'); t.at = Date.now(); t.miss = inbMissing(t, semen); LS.set('inb', t); use(t); } } catch (e) { /* 다음에 */ }
+  if (inbStale(INB, semen) && (now === true || Math.abs(Date.now() - inbFailAt) > 6e4) && navigator.onLine && LS.get('sheetUrl', '')) {
+    try { const j = await sheetCall('stashGet', { name: 'inbtable' }); const t = JSON.parse(j.data); if (!inbTableOk(t)) throw new Error('근친표 모양 오류'); t.at = Date.now(); t.miss = inbMissing(t, semen); LS.set('inb', t); use(t); inbFailAt = 0; } catch (e) { inbFailAt = Date.now(); /* 다음에 */ }
   }
   if (!INB) { try { use(await fetch('inb.json').then((r) => r.json())); } catch (e) { /* PC 미리보기에만 있음 */ } }
 }
@@ -1648,7 +1648,7 @@ async function refreshLists() {
     LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
     const oldFarm = st.farm;
     useLists(j.farms, j.semen);
-    refreshInb(); // 기다리지 않음: 새 정액이 들어왔으면 근친표도 바로 받는다
+    refreshInb(true); // 기다리지 않음: 새 정액이 들어왔으면 근친표도 바로 받는다
     sheetListsFresh = true;
     const f = oldFarm && FARMS.find((x) => x.id === oldFarm.id);
     if (oldFarm) {
@@ -7741,7 +7741,7 @@ async function autoSetup() {
   } catch (e) { return false; }
 }
 $('syncNow').addEventListener('click', sync);
-addEventListener('online', () => sync().then(autoPull)); addEventListener('online', refreshLists); addEventListener('online', refreshInb); document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshInb(); }); addEventListener('online', refreshCalfDams); addEventListener('offline', updateSyncInfo);
+addEventListener('online', () => sync().then(autoPull)); addEventListener('online', refreshLists); addEventListener('online', () => refreshInb(true)); document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshInb(); }); addEventListener('online', refreshCalfDams); addEventListener('offline', updateSyncInfo);
 setInterval(sync, 60000);
 
 // ---------- UI 움직임 헬퍼 ----------
