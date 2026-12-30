@@ -2081,7 +2081,7 @@ function parseCalfDams(o) {
   const rows = o.rows.map((r) => ({ tag: r?.[0], farm: r?.[1], day: /^\d{8}$/.test(r?.[2]) ? `${r[2].slice(0, 4)}-${r[2].slice(4, 6)}-${r[2].slice(6)}` : '', market: r?.[3], sex: r?.[4], month: r?.[5], kpn: r?.[6], parity: r?.[7], price: r?.[8], mid: r?.[9], n: r?.[10], rank: r?.[11], wide: r?.[12] }));
   return rows.every((s) => /^\d{12}$/.test(s.tag) && s.farm && s.day && s.price > 0 && [s.month, s.price, s.mid, s.n, s.rank].every(Number.isFinite)) ? rows : null; // 일부만 맞는 자료로 지수를 내지 않는다
 }
-const calfIndex = (s) => s.mid > 0 ? s.price / s.mid * 100 : null;
+const calfIndex = (s) => s.mid > 0 ? s.price * 100 / s.mid : null;
 const calfAvg = (list) => { const v = list.map(calfIndex).filter((x) => x !== null); return v.length ? { n: v.length, avg: Math.round(v.reduce((a, x) => a + x, 0) / v.length) } : null; };
 function useCalfDams(rows) {
   const by = (key) => { const m = new Map(); for (const s of rows) { if (!m.has(s[key])) m.set(s[key], []); m.get(s[key]).push(s); } return m; };
@@ -2094,23 +2094,23 @@ function calfCard(tag) {
   const list = CALFDAM.get(tag);
   if (!list) return '';
   const own = calfAvg(list), key = 'calf:' + tag, farm = CALFFARM.get(list[0].farm), man = (x) => x.toLocaleString('ko-KR') + '만';
-  const rows = list.map((s) => { const x = calfIndex(s); return `<div><div class="calf-row"><b>${man(s.price)}</b><span>${x === null ? '비교할 소 적음' : `시세 ${man(s.mid)} · ${esc(s.n)}두 중 ${esc(s.rank)}위 · <b>지수 ${Math.round(x)}</b>`}</span></div>
+  const rows = list.map((s) => { const x = calfIndex(s); return `<div><div class="calf-row"><b>${man(s.price)}</b><span>${x === null ? '비교할 소 적음' : `시세 ${man(s.mid)} · ${esc(s.rank)}위/${esc(s.n)}두 · <b>지수 ${Math.round(x)}</b>`}</span></div>
     <div class="mut">${esc(s.day.slice(2).replace(/-/g, '.'))} ${esc(s.market)} · ${esc(s.month)}개월 ${esc(s.sex)}${s.kpn ? ' · ' + esc(s.kpn) : ''}${Number(s.parity) ? ` · ${esc(s.parity)}산` : ''}${s.wide ? ' · 앞뒤 한 달까지 비교' : ''}</div></div>`; }).join('');
-  const gap = own && farm ? own.avg - farm.avg : 0;
-  const versus = own && farm && farm.n > own.n ? `<div>농가 평균 ${farm.avg} (${farm.n}두)${gap ? `보다 ${Math.abs(gap)} ${gap > 0 ? '높음' : '낮음'}` : '과 같음'}</div>` : '';
+  const here = calfAvg(list.filter((s) => s.farm === list[0].farm)), gap = here && farm ? here.avg - farm.avg : 0; // 다른 농가에서 판 것은 이 농가 평균과 견주지 않는다
+  const versus = here && farm && farm.n > here.n ? `<div>${esc(farmById(list[0].farm)?.name || (/^F\d+$/.test(list[0].farm) ? '판 농가' : list[0].farm))} 평균 ${farm.avg} (${farm.n}두)${gap ? `보다 ${Math.abs(gap)} ${gap > 0 ? '높음' : '낮음'}` : '과 같음'}</div>` : '';
   return `<details class="gen-card" data-gen="${esc(key)}"${openGens.has(key) ? ' open' : ''}><summary><span class="gen-label">송아지값</span>${own ? `<b>${own.avg}</b><span class="gen-top t${calfTier(own.avg)}">${calfWord(own.avg)}</span>` : `<b>${man(list[0].price)}</b><span class="gen-top t3">비교 없음</span>`}<span class="gen-label">${list.length}두</span></summary>
     <div class="calf-sales">${rows}${versus}</div><div class="gen-note">100 = 같은 장날·성별·월령 낙찰 중앙값. 체중은 빠져 있음${own && own.n < 3 ? `. 비교한 송아지가 아직 ${own.n}두라 참고만` : ''}</div></details>`;
 }
 let calfDamBusy = false;
 async function refreshCalfDams() {
   const url = LS.get('sheetUrl', ''), old = LS.get('calfDams', null), mine = old && url && old.url === url ? old : null;
+  if (!mine && CALFDAM.size) { useCalfDams([]); redrawCalfCards(); } // 다른 시트로 바꿨으면 앞 시트 카드를 지운다
   if (mine && !CALFDAM.size) { const rows = parseCalfDams(mine.data); if (rows) { useCalfDams(rows); redrawCalfCards(); } }
   if (calfDamBusy || !url || !navigator.onLine || (mine && Date.now() - mine.got < 6 * 36e5 && Date.now() >= mine.got)) return; // 6시간에 한 번
   calfDamBusy = true;
   try {
     for (const name of ['calfdams', 'calfdams2']) { // 올리다 실패해 비었거나 깨졌으면 예비 자리
-      const text = (await sheetCall('stashGet', { name })).data;
-      let data = null; try { data = JSON.parse(text); } catch (e) { /* 다음 자리 */ }
+      let data = null; try { data = JSON.parse((await sheetCall('stashGet', { name })).data); } catch (e) { /* 다음 자리 */ }
       const rows = parseCalfDams(data);
       if (!rows) continue;
       if (LS.get('sheetUrl', '') !== url) return; // 받는 사이 연결이 바뀌었으면 버린다
@@ -2118,7 +2118,7 @@ async function refreshCalfDams() {
       if (!mine || mine.data.at !== data.at) { useCalfDams(rows); redrawCalfCards(); }
       return;
     }
-  } catch (e) { /* 전에 받은 것을 그대로 쓰고 다음에 다시 */ }
+  } // 못 받으면 전에 받은 것을 그대로 쓰고 다음에 다시
   finally { calfDamBusy = false; }
 }
 function redrawCalfCards() {
@@ -6892,7 +6892,7 @@ function updateSyncInfo() {
   $('net').dataset.state = !navigator.onLine ? 'off' : n ? 'wait' : 'ok';
   $('syncInfo').innerHTML = `${url ? '구글 시트 연결됨' : '<b>구글 시트 미연결</b> (휴대폰에만 저장)'}<br>보낼 것 ${esc(n)}건${last ? '<br>마지막 전송 ' + esc(new Date(last).toLocaleString('ko-KR')) : ''}`;
 }
-$('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); });
+$('sheetUrl').addEventListener('change', () => { LS.set('sheetUrl', $('sheetUrl').value.trim()); refreshCalfDams(); });
 $('payAccount').addEventListener('change', () => { if (!LS.set('payAccount', $('payAccount').value.trim())) { toast('계좌 문구가 저장되지 않았습니다'); $('payAccount').value = LS.get('payAccount', ''); } });
 // 설정 칸 표기: "농가이름" 또는 "농가이름:120,000@2026-11-29" (단가를 적은 농가만 새 규칙, 시작일 전 기록은 옛 규칙)
 const showRespFarms = () => {
@@ -7270,7 +7270,7 @@ $('respFarms').addEventListener('change', () => {
 });
 $('sheetKey').addEventListener('change', () => { LS.set('sheetKey', $('sheetKey').value.trim()); });
 $('sheetTest').addEventListener('click', async () => {
-  LS.set('sheetUrl', $('sheetUrl').value.trim()); LS.set('sheetKey', $('sheetKey').value.trim());
+  LS.set('sheetUrl', $('sheetUrl').value.trim()); LS.set('sheetKey', $('sheetKey').value.trim()); refreshCalfDams();
   $('sheetMsg').textContent = '확인 중…';
   try {
     const j = await sheetCall('lists');

@@ -15,7 +15,7 @@ function make({ store = { sheetUrl: 'u' }, reply, onLine = true } = {}) {
 const openGens = new Set();
 ${cut('let CALFDAM =', 'function cowMarkText(')}
 ({ parseCalfDams, useCalfDams, calfCard, calfWord, calfTier, refreshCalfDams, openGens, size: () => CALFDAM.size })`, {
-    LS: { get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = JSON.parse(JSON.stringify(v)); } }, navigator: { onLine }, curTab: 'input',
+    LS: { get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = JSON.parse(JSON.stringify(v)); } }, navigator: { onLine }, curTab: 'input', farmById: (id) => id === 'F900' ? { name: '<가상>' } : undefined,
     checkDup() {}, isCowStatusTab: () => false, sheetCall: async (a, x) => { calls.push(x.name); return reply(x.name); },
   });
   const show = (rows) => app.useCalfDams(app.parseCalfDams(book(rows)));
@@ -33,14 +33,25 @@ test('지수는 시세를 100으로, 여러 마리면 평균. 비교 없는 송�
   const c = app.calfCard(A);
   assert.match(c, /<b>104<\/b><span class="gen-top t2">시세 \+4%<\/span><span class="gen-label">3두/);
   assert.ok(c.indexOf('40.12.14') < c.indexOf('39.12.01')); // 최근 먼저
-  assert.match(c, /지수 112/); assert.match(c, /20두 중 3위/); assert.match(c, /비교할 소 적음/); assert.match(c, /아직 2두라 참고만/);
-  assert.equal(app.calfCard(B), ''); assert.doesNotMatch(c, /농가 평균/);
+  assert.match(c, /지수 112/); assert.match(c, /3위\/20두/); assert.match(c, /비교할 소 적음/); assert.match(c, /아직 2두라 참고만/);
+  assert.equal(app.calfCard(B), ''); assert.doesNotMatch(c, / 평균 \d/);
 });
 test('농가 평균과 견주고, 모두 비교가 없으면 낙찰가만', () => {
   const { app, show } = make();
   show([row(), row({ 0: B, 8: 440 }), row({ 0: '002000000003', 1: 'F901', 9: 0, 10: 0, 11: 0 })]); // 112, 88
-  assert.match(app.calfCard(A), /농가 평균 100 \(2두\)보다 12 높음/); assert.match(app.calfCard(B), /12 낮음/);
+  assert.match(app.calfCard(A), /평균 100 \(2두\)보다 12 높음/); assert.match(app.calfCard(A), /&lt;가상/); assert.match(app.calfCard(B), /12 낮음/);
   assert.match(app.calfCard('002000000003'), /560만<\/b><span class="gen-top t3">비교 없음/);
+});
+test('농가를 옮긴 소는 마지막에 판 농가에서 판 것만 그 농가 평균과 견준다', () => {
+  const { app, show } = make();
+  show([row(), row({ 1: '샬롬', 2: '20391201', 8: 400 }), row({ 0: B, 8: 440 })]); // A: 112(F900)·80(샬롬), B: 88
+  assert.match(app.calfCard(A), /평균 100 \(2두\)보다 12 높음/);
+  show([row({ 8: 201, 9: 200 })]); assert.match(app.calfCard(A), /<b>101<\/b>/); // 100.5는 올림
+});
+test('다른 시트로 바꾸면 앞 시트 카드를 지운다', async () => {
+  const { app, store } = make({ reply: () => ({ data: JSON.stringify(book([row()])) }) });
+  await app.refreshCalfDams(); assert.equal(app.size(), 1);
+  store.sheetUrl = ''; await app.refreshCalfDams(); assert.equal(app.size(), 0);
 });
 test('말과 색의 경계, 특수문자, 펼침 유지', () => {
   const { app, show } = make();
