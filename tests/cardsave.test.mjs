@@ -14,7 +14,7 @@ function between(start, end) {
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
 const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
-const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'otherBetween', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function calvingOf(', 'function inseminationsBeforeCalving(') + '\n' + between('function presumedCalved(', 'function nextCowRound(') + '\n' + between('function holdState(', 'const holdsOf =');
+const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'otherSvcBefore', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function calvingOf(', 'function inseminationsBeforeCalving(') + '\n' + between('function presumedCalved(', 'function nextCowRound(') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
   extPregMap: () => ({}), validExt: (e) => !!e, extDay: (e) => e.svc, otherOf: () => null, otherServices: () => new Map(), extEffective: () => new Map(),
   FARMS: [], localStorage: { getItem: () => null },
@@ -442,6 +442,15 @@ test('책임수정 첫 수정/재수정: 300일 분만 추정·분만 기록이�
   ctx.otherServices = () => new Map([['002111111111', { d: '2026-06-01' }]]);
   assert.equal(go('2026-10-28', { date: '2026-01-01' }).v, 'RN');
   ctx.otherServices = keep.other;
+  // 검수 반영: 빠진 연수정 첫날을 뒤늦게 넣어도 두 번 청구하지 않음
+  assert.equal(go('2026-10-28', { date: '2026-01-01' }, { date: '2026-10-29', price: 120000 }).v, 'RN');
+  assert.equal(go('2026-10-27', { date: '2026-10-29', price: 120000 }).v, 'RF');
+  // 연수정 첫날에만 임신 확인이 있어도 지난 산차
+  assert.equal(go('2026-11-01', { date: '2026-01-01', preg: 'Y' }, { date: '2026-01-02' }).v, 'RF');
+  // 우리 수정일을 적은 타사 공태 감정도 그 수정의 공태
+  ctx.extPregMap = () => ({ x: { tag: '002111111111', result: 'N', svc: '2026-01-01', at: '2026-06-01T00:00:00Z' } });
+  assert.equal(go('2026-10-28', { date: '2026-01-01' }).v, 'RN');
+  ctx.extPregMap = keep.ext;
   calvings = { '002111111111': '2026-10-05' };
   assert.equal(go('2026-10-20', { date: '2026-01-01' }).v, 'RF');
   Object.assign(ctx, { __recs: keep.recs, __day: keep.day, otherServices: keep.other }); ctx.LS.get = keep.get; ctx.st.farm = keep.farm; ctx.st.cow = keep.cow;

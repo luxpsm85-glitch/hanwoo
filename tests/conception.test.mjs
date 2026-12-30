@@ -328,3 +328,13 @@ test('presumedPrev: 단추가 가리키는 앞 수정. 임신 확인·분만 기
   assert.equal(api.presumedPrev(TAG, [a], '2026-06-01'), null);
   assert.equal(api.presumedPrev(TAG, [], '2026-06-01'), null);
 });
+test('분만 추정: 저장할 때 남긴 타사 수정일(otherSvc)이 있으면 저장 뒤에도 회차가 이어지고, 그 수정에서도 300일이 지났으면 분만 추정', () => {
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), { ...R('F1', '2026-10-28'), otherSvc: '2026-06-01' }]).flatMap((x, i) => (i ? x.cow.round : [x])), [[1, 2], 2]);
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), { ...R('F1', '2026-12-20'), otherSvc: '2026-02-01' }])[0], [1, 1]);
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-10-28')], { ext: { x: { tag: TAG, result: 'N', svc: '2026-01-01', at: '2026-12-01T00:00:00Z' } } })[0], [1, 2]);
+});
+test('성과지표: 실제 분만으로 끝난 앞 수정은 다음 산차가 분만 추정이어도 공태가 아님, 당일 적은 타사 공태(수정일 모름)도 추정을 막음', () => {
+  const api = make({ records: [R('F1', '2024-02-01'), R('F1', '2025-01-01', 'Y'), R('F1', '2025-12-01')], calvings: { [TAG]: '2024-12-01' } }), sv = api.farmCowInseminations()[0].services;
+  assert.equal(api.performanceYear(sv, '2024', Date.parse('2026-12-30'), 60)[0].s, 'U');
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-10-28')], { ext: { x: { tag: TAG, result: 'N', svc: '', at: '2026-10-28T00:00:00Z' } } })[0], [1, 2]);
+});

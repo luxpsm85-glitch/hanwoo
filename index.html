@@ -1669,7 +1669,7 @@ addEventListener('storage', (e) => {
   if (e.key === 'calvings' || e.key === 'farmTier' || e.key === 'extPreg') invalidateCowHistory();
   if (e.key === 'farmGroups' || e.key === 'excludedFarms') farmSettingsChanged();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
-  if ((e.key === 'calvings' || e.key === 'farmTier') && curTab === 'conception' && !document.hidden) renderConception();
+  if ((e.key === 'calvings' || e.key === 'farmTier' || e.key === 'extPreg') && curTab === 'conception' && !document.hidden) renderConception();
   if (curTab === 'preg' && !document.hidden && (e.key === 'records' || e.key === 'calvings' || e.key === 'extPreg' || e.key === null)) renderPregTab();
   if (e.key === 'extPreg' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if (e.key === 'extPreg' && curTab === 'preg-log' && !document.hidden) renderPregLog();
@@ -1779,22 +1779,24 @@ const respStartOf = (name) => (LS.get('respStart', {}) || {})[name] || '';
 const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
 // 새 규칙 농가의 기본 선택 제안: 같은 소·같은 농가에 앞선 책임수정 기록이 있고 (임신 확인·분만·분만 추정으로 끊기지 않았으면; 300일 미만은 오래 비어도 유산 추정이라 재수정, 대표 결정 2026-12-05·12-30)
 // 목록에 잡힌 타사 수정이 그 사이에 있는지 (있으면 비어 있던 소라 분만으로 추정하지 않음)
-const otherBetween = (tag, from, to) => { const o = otherServices().get(tag); return !!o && o.d > from && o.d < to; };
+const otherSvcBefore = (tag, date) => { const o = otherServices().get(tag); return o && o.d < date ? o.d : undefined; };
 function respSuggest() {
   if (!st.farm || !st.cow) return { v: 'RF', why: '' };
-  const tag = st.cow.mid + st.cow.nine, d = $('date').value || today();
-  const prev = records().filter((r) => r.resp && sameGroup(r.farmId, cardFarmId(st.cow, st.farm.id)) && r.tag === tag && r.date <= d)
-    .sort((a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''))).pop();
+  const tag = st.cow.mid + st.cow.nine, d = $('date').value || today(), calving = calvingOf(tag);
+  const mine = records().filter((r) => r.resp && sameGroup(r.farmId, cardFarmId(st.cow, st.farm.id)) && r.tag === tag && validDay(r.date)).sort(compareCowRecords);
+  const mdOf = (r) => `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))}`;
+  const next = mine.find((r) => r.date > d && dayGap(r.date, d) <= 1 && !crossesCalving(d, r.date, calving) && Number(r.price) > 0);
+  if (next) return { v: 'RN', why: `${mdOf(next)} 같은 발정에 이미 청구 → 재수정` }; // 빠진 날을 뒤늦게 넣어도 한 발정에 두 번 청구하지 않음
+  const prev = mine.filter((r) => r.date <= d).pop();
   if (!prev) return { v: 'RF', why: '앞선 책임수정 기록 없음 → 첫 수정' };
-  const md = `${Number(prev.date.slice(5, 7))}/${Number(prev.date.slice(8, 10))}`;
-  if (prev.preg === 'Y') return { v: 'RF', why: `${md} 수정 기록은 지난 산차 → 첫 수정` };
-  const calving = calvingOf(tag);
+  const md = mdOf(prev), rows = records().filter((r) => r.tag === tag && validDay(r.date) && r.date <= d).sort(compareCowRecords);
+  const at = rows.findIndex((r) => r.id === prev.id);
+  if (prev.preg === 'Y' || (at >= 0 && (heatPreg(rows, at, calving) === 'Y' || rows.slice(at).some((r) => r.preg === 'Y')))) return { v: 'RF', why: `${md} 수정 기록은 지난 산차 → 첫 수정` };
   if (crossesCalving(prev.date, d, calving)) return { v: 'RF', why: `${md} 수정 뒤 분만 → 첫 수정` };
   // 앞선 책임수정부터 오늘까지 사이에 300일 이상 빈 곳이 있으면 분만 추정 (일반 수정이 끼어 있어도 이어서 봄)
-  const rows = records().filter((r) => r.tag === tag && validDay(r.date) && r.date <= d);
-  for (const day of [...new Set(rows.map((r) => r.date)), d]) {
-    const p = day > prev.date && presumedPrev(tag, rows, day, calving);
-    if (p && p.date >= prev.date && !otherBetween(tag, p.date, day)) return { v: 'RF', why: `앞 수정 뒤 ${dayGap(day, p.date)}일 · 분만한 것으로 봄 → 첫 수정` };
+  for (const { date, otherSvc } of [...rows, { date: d, otherSvc: otherSvcBefore(tag, d) }]) {
+    const p = date > prev.date && presumedPrev(tag, rows, date, calving, otherSvc);
+    if (p && p.date >= prev.date) return { v: 'RF', why: `앞 수정 뒤 ${dayGap(date, p.date)}일 · 분만한 것으로 봄 → 첫 수정` };
   }
   return { v: 'RN', why: `${md} 수정 기록 있음 → 재수정` };
 }
@@ -2100,8 +2102,8 @@ function farmCowInseminations() {
     for (const r of rows) {
       if (!service || dayGap(r.date, service.end) > 1 || crossesCalving(service.end, r.date, calving)) {
         const prev = service && { date: service.end, preg: service.result };
-        const round = nextCowRound(r.date, prev, service?.round, calving, tag);
-        if (service && !crossesCalving(service.end, r.date, calving) && presumedCalved(tag, service.end, r.date, service.result)) service.presumedCalved = true;
+        const round = nextCowRound(r.date, prev, service?.round, calving, tag, r.otherSvc);
+        if (service && !crossesCalving(service.end, r.date, calving) && presumedCalved(tag, service.end, r.date, service.result, r.otherSvc)) service.presumedCalved = true;
         service = { date: r.date, round, result: null, key, farmId };
         services.push(service);
       }
@@ -2569,7 +2571,7 @@ function checkDup() {
     const act = cardAct(c), isIns = act === 'ins';
     const summary = batchSummary(c, history), summaryFull = batchSummary(c, history, true), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
     const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
-    const guess0 = isIns && validDay(d) ? presumedPrev(cowTag(c), history?.rows || [], d) : null, guess = guess0 && !otherBetween(cowTag(c), guess0.date, d) ? guess0 : null;
+    const guess = isIns && !dup && validDay(d) ? presumedPrev(cowTag(c), history?.rows || [], d, undefined, otherSvcBefore(cowTag(c), d)) : null;
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
@@ -2604,7 +2606,7 @@ function checkDup() {
       </div>
       ${isIns ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}"><button type="button" class="ped-btn" data-ped="${esc(i)}" aria-expanded="${openPeds.has(c)}" aria-label="근친 혈통 ${esc(pedNames(cowChain(c)))}">근친 <span data-cells>${pedCells(cowChain(c))}</span></button> <span data-inb>${esc(batchInb(c))}</span><div class="ped-names" data-ped-names${openPeds.has(c) ? '' : ' hidden'}>${esc(pedNames(cowChain(c)))}</div></div>` : ''}
       ${lastInsem ? `<div class="cow-history cow-last-insem">${lastInsem}</div>` : ''}
-      ${guess ? `<div class="calved-guess"><span>앞 수정 뒤 ${esc(dayGap(d, guess.date))}일 · 분만한 것으로 봄(1회차)</span><button type="button" class="x" data-was-open="${esc(guess.id)}">공태였음</button></div>` : ''}
+      ${guess ? `<div class="calved-guess"><span>앞 수정 ${esc(dayGap(d, guess.date))}일 전 · 분만으로 봄</span><button type="button" class="x" data-was-open="${esc(guess.id)}">공태였음</button></div>` : ''}
       ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
@@ -2666,7 +2668,9 @@ $('batchList').addEventListener('click', (e) => {
     return;
   }
   if (b.hasAttribute('data-was-open')) {
-    if (setPreg(b.dataset.wasOpen, 'N')) { defaultPrice(); checkDup(); validate(); saveDraft(); }
+    const asked = st.priceConfirm;
+    if (setPreg(b.dataset.wasOpen, 'N')) { defaultPrice(); st.priceConfirm = asked; // 대표가 직접 누른 단가 변경이라 다시 묻지 않음
+      checkDup(); validate(); saveDraft(); }
     return;
   }
   if (b.hasAttribute('data-kpn-row')) {
@@ -3391,16 +3395,16 @@ const PREG_FROM = '2026-08-27';
 let LATER = new Map(); // 소별 마지막 수정일
 let BYTAG = new Map(); // 소별 수정 기록 {date, preg, id}
 let CALV = {}; // 소별 기록된 분만일 (감정대기에서 분만 뒤 소를 빼려고)
-function refreshLater(rs = records()) { LATER = new Map(); BYTAG = new Map(); CALV = LS.get('calvings', {}) || {}; for (const r of rs) { if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); if (!BYTAG.has(r.tag)) BYTAG.set(r.tag, []); BYTAG.get(r.tag).push({ date: r.date, preg: r.preg, id: r.id, farmId: r.farmId }); } }
+function refreshLater(rs = records()) { LATER = new Map(); BYTAG = new Map(); CALV = LS.get('calvings', {}) || {}; for (const r of rs) { if (!LATER.has(r.tag) || r.date > LATER.get(r.tag)) LATER.set(r.tag, r.date); if (!BYTAG.has(r.tag)) BYTAG.set(r.tag, []); BYTAG.get(r.tag).push({ date: r.date, preg: r.preg, id: r.id, farmId: r.farmId, otherSvc: r.otherSvc }); } }
 const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 // 연수정(대표 결정 2026-12-01): 다음 날(1일 간격)까지는 같은 발정. 2일 이상 뒤 수정이 있으면 재수정 공태(R).
 // 같은 발정의 다른 기록에 감정이 있으면 그 결과를 화면 상태로 따름 (청구는 billable이 각 기록의 preg만 봄)
 const calvDay = (tag) => { const d = typeof CALV === 'object' && CALV ? CALV[tag] : null; return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; };
 const heatStart = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d <= r.date && !crossesCalving(d, r.date, calvDay(r.tag))).sort().reverse().reduce((start, d) => (dayGap(start, d) <= 1 ? d : start), r.date); // 하루 간격으로 이어진 연수정의 첫날
 const heatEnd = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d >= r.date && !crossesCalving(r.date, d, calvDay(r.tag))).sort().reduce((end, d) => (dayGap(d, end) <= 1 ? d : end), r.date); // 하루 간격으로 이어진 연수정의 마지막 날
-// 'C' 분만 추정: 이 발정 바로 다음 수정이 300일 이상 뒤이고 공태 기록이 없음
-const calvedLater = (r) => { const end = heatEnd(r), rows = BYTAG.get(r.tag) || [], next = rows.map((x) => x.date).filter((d) => d > end).sort()[0]; return !!next && !crossesCalving(end, next, calvDay(r.tag)) && !rows.some((x) => x.preg === 'N' && x.date >= heatStart(r) && x.date <= end) && presumedCalved(r.tag, end, next, r.preg); };
-const pstate = (r) => r.preg || (calvedLater(r) ? 'C' : (BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1 && !crossesCalving(r.date, x.date, calvDay(r.tag))) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+// 'C' 분만 추정: 이 발정 바로 다음 수정이 300일 이상 뒤이고 공태 기록이 없음. 같은 발정에 임신 감정이 있으면 그것('Y')을 따른다
+const calvedLater = (r) => { const start = heatStart(r), end = heatEnd(r), rows = BYTAG.get(r.tag) || [], next = rows.filter((x) => x.date > end).sort((a, b) => a.date.localeCompare(b.date))[0]; if (!next || crossesCalving(end, next.date, calvDay(r.tag))) return null; const heat = rows.filter((x) => x.date >= start && x.date <= end).map((x) => x.preg), preg = heat.includes('Y') ? 'Y' : heat.includes('N') ? 'N' : null; return presumedCalved(r.tag, end, next.date, preg, next.otherSvc) ? preg || 'C' : null; };
+const pstate = (r) => r.preg || calvedLater(r) || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1 && !crossesCalving(r.date, x.date, calvDay(r.tag))) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
 const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', C: '분만 추정', O: '' };
 const priceLabel = (r) => {
   const p = pstate(r);
@@ -4350,9 +4354,15 @@ const crossesCalving = (before, after, calving) => !!calving && before < calving
 // 아니었던 소는 대표가 앞 수정을 '공태였음'으로 적는다. 회차·책임수정 첫 수정 판정에만 쓰고 확정 임신으로는 세지 않는다.
 // 그 사이 다른 수정사의 수정이나 공태 감정이 적혀 있으면 비어 있던 소이므로 추정하지 않는다.
 const CALVED_GAP_DAY = 300;
-function presumedCalved(tag, from, to, preg) {
+// otherSvc: 뒤 수정을 저장할 때 목록에 잡혀 있던 타사 수정일 (저장하면 목록 조회에서 빠지므로 기록에 남겨 둔 것)
+function presumedCalved(tag, from, to, preg, otherSvc) {
   if (preg === 'N' || !(dayGap(to, from) >= CALVED_GAP_DAY)) return false;
-  return !Object.values(extPregMap()).some((e) => validExt(e) && e.tag === tag && extDay(e) > from && extDay(e) < to && (e.result === 'N' || e.svc));
+  const between = (day) => !!day && dayGap(day, from) > 1 && day < to && dayGap(to, day) < CALVED_GAP_DAY; // 그 타사 수정에서도 300일이 지났으면 그 수정으로 분만한 것으로 본다
+  return !between(otherSvc) && !Object.values(extPregMap()).some((e) => {
+    if (!validExt(e) || e.tag !== tag) return false;
+    if (e.result === 'N') return e.svc ? dayGap(e.svc, from) >= -1 && e.svc < to : extDay(e) > from && extDay(e) <= to; // 앞 수정일을 적은 공태도 그 수정의 공태
+    return between(e.svc);
+  });
 }
 // 날짜순 기록에서 i번째가 속한 발정(하루 간격 연수정)의 감정. 임신이 공태보다 먼저
 function heatPreg(rows, i, calving) {
@@ -4361,18 +4371,18 @@ function heatPreg(rows, i, calving) {
   return preg;
 }
 // date에 하는 수정이 '분만 추정'으로 1회차가 되면 그 앞 수정 기록을, 아니면 null
-function presumedPrev(tag, rows, date, calving = calvingOf(tag)) {
+function presumedPrev(tag, rows, date, calving = calvingOf(tag), otherSvc = undefined) {
   const list = rows.filter((r) => validDay(r.date) && r.date < date).sort(compareCowRecords), prev = list.at(-1);
   if (!prev || crossesCalving(prev.date, date, calving)) return null;
   const preg = heatPreg(list, list.length - 1, calving);
-  return preg !== 'Y' && presumedCalved(tag, prev.date, date, preg) ? prev : null;
+  return preg !== 'Y' && presumedCalved(tag, prev.date, date, preg, otherSvc) ? prev : null;
 }
-function nextCowRound(date, prev, round, calving, tag) {
+function nextCowRound(date, prev, round, calving, tag, otherSvc) {
   if (!prev) return 1;
   if (crossesCalving(prev.date, date, calving)) return 1; // 분만이 연수정 묶기보다 먼저 (10/17 수정, 10/18 분만 뒤 수정은 다른 회)
   const gap = dayGap(date, prev.date);
   if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
-  if (prev.preg === 'Y' || presumedCalved(tag, prev.date, date, prev.preg)) return 1; // 300일 미만은 오래 비어도 재수정 = 유산 추정, 회차를 잇는다 (대표 결정 2026-12-05·12-30)
+  if (prev.preg === 'Y' || presumedCalved(tag, prev.date, date, prev.preg, otherSvc)) return 1; // 300일 미만은 오래 비어도 재수정 = 유산 추정, 회차를 잇는다 (대표 결정 2026-12-05·12-30)
   return round + 1;
 }
 function cowRounds(groups) {
@@ -4382,7 +4392,7 @@ function cowRounds(groups) {
     const calving = rs.length ? calvingOf(rs[0].tag, calvings) : null;
     let n = 0, prev = null;
     for (const r of rs) {
-      n = nextCowRound(r.date, prev, n, calving, r.tag);
+      n = nextCowRound(r.date, prev, n, calving, r.tag, r.otherSvc);
       out.set(r.id, n);
       // 같은 발정 중 앞 기록에 남긴 임신 확인도 다음 회차를 초기화한다. 공태도 이어받아 분만으로 추정하지 않게 한다.
       prev = (prev?.preg === 'Y' || (prev?.preg === 'N' && !r.preg)) && dayGap(r.date, prev.date) <= 1 && !crossesCalving(prev.date, r.date, calving) ? { date: r.date, preg: prev.preg } : r; // 분만을 넘으면 앞 발정의 임신 승계를 끊음
@@ -4474,7 +4484,7 @@ function performanceOutcome(service, next, now, dueDays) {
   // 감정 결과(N)는 바로 공태. 결과 없이 재수정만 된 것은 기준일이 지나야 공태로 센다 (같은 시점에서 비교, 대표 결정 2026-12-08 재검수)
   if (base === 'open') return service.result === 'N' || late0 >= 0 ? { s: 'F' } : { s: 'W' };
   // 분만 기록만 있고 감정은 없음 → 확정 임신으로 세지 않음(U). 단 분만 전에 같은 주기로 재수정했으면 앞 수정은 공태(F)
-  if (base === 'calved') return next?.calved && !service.presumedCalved ? (late0 >= 0 ? { s: 'F' } : { s: 'W' }) : { s: 'U', why: 'calved' };
+  if (base === 'calved') return next?.calved && next.round > 1 ? (late0 >= 0 ? { s: 'F' } : { s: 'W' }) : { s: 'U', why: 'calved' };
   if (base === 'presumed') return { s: 'U', why: 'presumed', late: Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays };
   const late = Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays;
   return late >= 0 ? { s: 'U', why: 'overdue', late } : { s: 'W' };
@@ -6263,7 +6273,7 @@ function saveBatch(ask) {
       kpn: c.kpn, kpnGb: '1', // 한우AI에는 항상 수정사용으로 등록
       inb: inb?.v ?? null, inbGens: inb?.gens || 0, sireIn: c.a?.[0] ? null : c.sireIn?.trim() || null, // 현장 근친 추정값
       resp, ...(newR ? { respMode: 'new' } : {}), preg: null, pregAt: null, price, paid: false, discount: 0, received: 0, paidAt: null,
-      semenBy: c.semenBy,
+      semenBy: c.semenBy, ...(otherSvcBefore(cowTag(c), d) ? { otherSvc: otherSvcBefore(cowTag(c), d) } : {}), // 앞에 있던 타사 수정일: 분만 추정에서 뺄 때 씀
       memo: memoOf(c),
       over3: daysAgo(d) > 3, synced: false,
     };
@@ -6363,8 +6373,8 @@ function recordRoundContext(rs) {
     if (i < 0) return null;
     const prev = rows[i - 1], gap = prev ? dayGap(r.date, prev.date) : null;
     const prevText = prev ? [ymd(prev.date), prev.kpn ? kpnName(prev.kpn) : '', gap > 0 ? `${gap}일 전` : '같은 날', prev.preg === 'Y' ? '임신 확인' : prev.preg === 'N' ? '공태' : ''].filter(Boolean).join(' · ') : '';
-    const guess = presumedPrev(r.tag, rows, r.date, calvingOf(r.tag, calvings));
-    return { round: rounds.get(r.id) || 1, guessId: guess?.id, sameHeat: gap === 1 && rounds.get(prev.id) === rounds.get(r.id) && !crossesCalving(prev.date, r.date, calvingOf(r.tag, calvings)), prevText, memo: memoBrief(prev?.memo) };
+    const guess = presumedPrev(r.tag, rows, r.date, calvingOf(r.tag, calvings), r.otherSvc);
+    return { round: rounds.get(r.id) || 1, guessId: guess && guess.id === prev?.id ? guess.id : undefined, sameHeat: gap === 1 && rounds.get(prev.id) === rounds.get(r.id) && !crossesCalving(prev.date, r.date, calvingOf(r.tag, calvings)), prevText, memo: memoBrief(prev?.memo) };
   };
 }
 // 받은 표시: 언제 어떻게 받았는지 헷갈리지 않게 방법까지 적는다
@@ -6380,7 +6390,7 @@ function recCard(r, editable = false, ctx = null) {
         <div class="rec-tag">${cowStatusTagHtml(r.tag, r.farmId ?? recordFarm(r)?.id)}</div>
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
         ${ctx && ctx.prevText !== undefined ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
-        ${ctx?.guessId ? `<div class="calved-guess"><span>300일 넘어 분만한 것으로 봄</span><button type="button" class="x" data-was-open="${esc(ctx.guessId)}" data-of="${esc(r.id)}">공태였음</button></div>` : ''}
+        ${ctx?.guessId ? `<div class="calved-guess"><span>300일 지나 분만으로 봄</span><button type="button" class="x" data-was-open="${esc(ctx.guessId)}" data-of="${esc(r.id)}">공태였음</button></div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${kpnMark(esc(r.kpn))} · ${esc(priceLabel(r))}${semenFee(r) && (due(r) > 0 || extraOf(r)) ? '+정액 ' + esc(won(semenFee(r))) : ''}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">${esc(payBrief(r))}</span>${r.discount || extraOf(r, 'discount') ? ' 깎아 줌 ' + esc(won((Number(r.discount) || 0) + extraOf(r, 'discount'))) : ''} · ${esc(new Date(r.paidAt).toLocaleDateString('ko-KR'))}` : billable(r) ? `<span class="badge due">못 받음 ${esc(won(owe(r)))}</span>` : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${esc(PLABEL[p])}</span>` : ''; })()}</div>
@@ -6532,6 +6542,17 @@ function setFirst(id) {
   if (!saveRecords(records().map((x) => (x.id === id ? { ...x, price: fee, respMode: 'new', synced: false } : x)))) return toast('저장 안 됨');
   renderList(); renderUnpaid(); sync();
 }
+// 분만 추정으로 첫 수정 청구를 했던 기록이 재수정이었을 때: 받은 돈이 없으면 물어보고 0원으로
+function toZeroResp(id) {
+  const find = () => records().find((x) => x.id === id), r = find();
+  if (!r) return;
+  if (pregLocked(r)) return toast(`회차만 바뀌었습니다. 이미 받은 돈이 있어 청구 ${won(r.price)}원은 그대로입니다`);
+  if (!confirm(`${r.farm} ${fmtTag(r.tag.slice(0, 3), r.tag.slice(3))}\n${r.date} 수정의 책임 첫 수정 ${won(r.price)}원 청구를 재수정 0원으로 바꿀까요?`)) return;
+  const now = find();
+  if (!now || now.price !== r.price || pregLocked(now)) return toast('그사이 이 기록이 바뀌었습니다. 청구는 그대로입니다');
+  if (!saveRecords(records().map((x) => (x.id === id ? { ...x, price: 0, synced: false } : x)))) return toast('저장 안 됨');
+  renderList(); renderUnpaid(); sync();
+}
 function recClick(e) {
   const hd = e.target.closest('[data-hdel]');
   if (hd) {
@@ -6548,7 +6569,7 @@ function recClick(e) {
   const wo = e.target.closest('[data-was-open]'); // 분만 추정이 아니었던 소: 앞 수정을 공태로 → 회차가 이어짐
   if (wo) {
     const of = records().find((x) => x.id === wo.dataset.of);
-    if (setPreg(wo.dataset.wasOpen, 'N') && of?.resp && Number(of.price) > 0) toast(`회차만 바뀌었습니다. 이 수정의 청구 ${won(of.price)}원은 그대로입니다`);
+    if (setPreg(wo.dataset.wasOpen, 'N') && of?.resp && of.respMode === 'new' && Number(of.price) > 0) toZeroResp(of.id);
     return;
   }
   const pu = e.target.closest('[data-pregundo]'); if (pu) return setPreg(pu.dataset.pregundo, null);
@@ -7434,6 +7455,7 @@ function applyBackup(b) {
     if (read.broken) out.extSkipped = true;
     for (const [id, e] of Object.entries(b.extPreg)) if (!read.broken && !Object.hasOwn(cur, id) && (validExt(e) || e?.deleted === true)) { cur[id] = e; n++; }
     if (n && !LS.set('extPreg', cur)) throw new Error('저장 안 됨');
+    if (n) invalidateCowHistory();
   }
   if (isObj(b.noTagFix)) { // 이표없음 번호 넣은 기록: 이 폰에 없는 것만 채움
     const cur = noTagFixMap(); let n = 0;
