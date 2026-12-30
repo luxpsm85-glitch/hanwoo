@@ -48,6 +48,22 @@ test('못 받거나 모양이 틀리면 옛 표를 그대로 쓰고 다음에 �
   ctx.fail = false; ctx.sheet = '{"x":1}'; await ctx.go(); assert.deepEqual(store.inb.c, ['A']);
   ctx.sheet = { c: ['A', 'B'], t: {} }; await ctx.go(); assert.equal(calls.get, 3); assert.deepEqual(store.inb.c, ['A', 'B']);
 });
+test('받는 사이 목록이 바뀌고 옛 표가 오면 바로 한 번 더 받는다', async () => {
+  const { ctx, calls } = setup({ cached: old({ at: NOW - 8 * DAY }), sheet: { c: ['A'], t: {} } });
+  const real = ctx.sheetCall; let free; const gate = new Promise((r) => { free = r; });
+  ctx.sheetCall = async (a, x) => { const j = await real(a, x); if (calls.get === 1) await gate; return j; };
+  const first = ctx.go(); await new Promise((r) => setImmediate(r));
+  assert.equal(calls.get, 1);
+  ctx.SEMEN = [{ kpn: 'A' }, { kpn: 'B' }]; ctx.sheet = { c: ['A', 'B'], t: {} };
+  const second = ctx.go(); free(); await Promise.all([first, second]);
+  assert.equal(calls.get, 2); assert.deepEqual([...ctx.table().c], ['A', 'B']);
+});
+test('정액이 겹치거나 줄이 어긋난 표는 쓰지 않는다', async () => {
+  for (const sheet of [{ c: ['A', 'B'], t: 'bad' }, { c: ['A', 'B'], t: [] }, { c: ['A', 'B', 'B'], t: {} }, { c: ['A', 'B'], t: { X: [1] } }, { c: ['A', 'B'], t: { X: 'ab' } }, { c: [], t: {} }]) {
+    const { ctx, store } = setup({ cached: old(), semen: ['A', 'B'], sheet });
+    await ctx.go(); assert.deepEqual([...ctx.table().c], ['A']); assert.deepEqual(store.inb.c, ['A']);
+  }
+});
 test('저장 공간이 없어도 이번에는 새 표를 쓴다', async () => {
   const { ctx, store, calls } = setup({ cached: old(), semen: ['A', 'B'], saveOk: false });
   await ctx.go(); await ctx.go();
@@ -56,4 +72,5 @@ test('저장 공간이 없어도 이번에는 새 표를 쓴다', async () => {
 test('목록을 새로 받은 뒤와 인터넷이 돌아왔을 때 다시 본다', () => {
   assert.match(h, /useLists\(j\.farms, j\.semen\);\n    refreshInb\(\);/);
   assert.match(h, /addEventListener\('online', refreshInb\)/);
+  assert.match(h, /visibilitychange', \(\) => \{ if \(!document\.hidden\) refreshInb\(\); \}/);
 });
