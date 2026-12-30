@@ -33,7 +33,7 @@ function make({ records = [], calvings = {}, farms = [], ext = {} } = {}) {
   vm.createContext(ctx);
   const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
   const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving', 'CALVED_GAP_DAY', 'shiftDay', 'expectedCalvingDay'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
-    + ['lastStintRows', 'calvingOf', 'presumedCalved', 'heatPreg', 'presumedPrev', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats', 'performanceOutcome', 'performanceYear', 'performanceStats', 'performanceStatus'].map(fn).join('\n')
+    + ['lastStintRows', 'calvingOf', 'presumedCalved', 'heatPreg', 'heatFirst', 'presumedPrev', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats', 'performanceOutcome', 'performanceYear', 'performanceStats', 'performanceStatus'].map(fn).join('\n')
     + '\nthis.api = { presumedPrev, lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats, performanceOutcome, performanceYear, performanceStats, performanceStatus };';
   vm.runInContext(src, ctx);
   return ctx.api;
@@ -347,4 +347,19 @@ test('분만 추정: 타사 수정으로 분만한 것으로 보면 우리 앞 �
     assert.equal(api.presumedPrev(TAG, rows, '2026-01-01', null, '2025-02-01'), null);
   }
   assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-01-02'), R('F1', '2026-01-03'), R('F1', '2026-12-01')], { ext: { x: { tag: TAG, result: 'N', svc: '2026-01-01', at: '2026-03-01T00:00:00Z' } } })[0], [1, 1, 1, 2]);
+});
+test('분만 추정: 타사 연수정 첫날 공태, 같은 수정일의 나중 감정, 긴 연수정 첫날 공태도 추정을 막음 (3차 검수)', () => {
+  const x = (result, svc, at) => ({ tag: TAG, result, svc, at: at + 'T00:00:00Z' });
+  const two = [R('F1', '2025-01-01'), { ...R('F1', '2026-01-01'), otherSvc: '2025-02-02' }];
+  assert.deepEqual(roundsOf(two)[0], [1, 1]);
+  assert.deepEqual(roundsOf(two, { ext: { a: x('N', '2025-02-01', '2025-03-01') } })[0], [1, 2]);
+  const one = [R('F1', '2025-01-01'), R('F1', '2026-01-01')];
+  assert.deepEqual(roundsOf(one, { ext: { a: x('Y', '2025-02-01', '2025-03-01'), b: x('N', '2025-02-01', '2025-04-01') } })[0], [1, 2]);
+  assert.deepEqual(roundsOf(one, { ext: { a: x('N', '2025-02-01', '2025-03-01'), b: x('Y', '2025-02-01', '2025-04-01') } })[0], [1, 1]);
+  const five = ['01', '02', '03', '04', '05'].map((d) => R('F1', '2026-01-' + d));
+  assert.deepEqual(roundsOf([...five, R('F1', '2026-12-01')], { ext: { a: x('N', '2026-01-01', '2026-03-01') } })[0], [1, 1, 1, 1, 1, 2]);
+  // 사흘 앞 다른 발정의 공태는 막지 않음
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-01-04'), R('F1', '2026-12-01')], { ext: { a: x('N', '2026-01-01', '2026-01-03') } })[0], [1, 2, 1]);
+  // 우리 수정 다음 날의 타사 수정이면 그날부터 센다
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), { ...R('F1', '2026-10-28'), otherSvc: '2026-01-02' }])[0], [1, 2]);
 });

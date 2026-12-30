@@ -42,7 +42,7 @@ function makeApp() {
     },
     backupSoon: () => backups++,
     brokenKeys: new Set(), storageWarn: () => {}, toast: () => {},
-    validExt: () => false, allRecs: () => [],
+    validExt: () => false, allRecs: () => JSON.parse(stored.get('records') || '[]'), invalidateCowHistory: () => {}, saveAll: (rows) => { stored.set('records', JSON.stringify(rows)); return true; },
   });
   return {
     ...app, fields, stored,
@@ -145,4 +145,15 @@ test('형식이 깨진 부재 기간은 백업을 중단하고 폰의 원본을 
   app.submit(later);
   assert.equal(app.stored.get('absence'), damaged);
   assert.equal(app.backups, 0);
+});
+test('타사 수정일(otherSvc)만 있어도 백업하고, 기록을 받기 전에 되살려도 잃지 않음', () => {
+  const a = makeApp(), b = makeApp();
+  a.stored.set('records', JSON.stringify([{ id: 'r1', otherSvc: '2026-06-01' }, { id: 'r2' }]));
+  const snap = json(a.backupSnapshot());
+  assert.deepEqual(snap.otherSvcs, { r1: '2026-06-01' });
+  b.applyBackup(snap); // 기록이 아직 없는 새 폰
+  assert.deepEqual(json(b.backupSnapshot()).otherSvcs, { r1: '2026-06-01' });
+  b.stored.set('records', JSON.stringify([{ id: 'r1' }]));
+  b.applyBackup(snap);
+  assert.equal(JSON.parse(b.stored.get('records'))[0].otherSvc, '2026-06-01');
 });

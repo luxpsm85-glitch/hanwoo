@@ -446,6 +446,8 @@ test('책임수정 첫 수정/재수정: 300일 분만 추정·분만 기록이�
   assert.equal(go('2026-10-28', { date: '2026-01-01' }, { date: '2026-10-29', price: 120000 }).v, 'RN');
   assert.equal(go('2026-10-27', { date: '2026-10-29', price: 120000 }).v, 'RF');
   assert.equal(go('2026-10-28', { date: '2026-01-01' }, { date: '2026-10-29', price: 0, respMode: 'new' }, { date: '2026-10-30', price: 120000, respMode: 'new' }).v, 'RN');
+  // 연수정 0원만 남아 있고 청구한 첫날을 지웠다 다시 넣으면 첫 수정
+  assert.equal(go('2026-10-28', { date: '2026-10-29', price: 0, respMode: 'new' }).v, 'RF');
   // 타사 수정이 있던 소의 연수정을 거꾸로 넣어도 재수정, 타사 수정에서 300일이 지났으면(우리 앞 수정이 공태여도) 첫 수정
   assert.equal(go('2026-10-20', { date: '2026-01-01' }, { date: '2026-11-15', otherSvc: '2026-06-01', respMode: 'new', price: 0 }).v, 'RN');
   assert.equal(go('2026-10-28', { date: '2025-01-01', preg: 'N' }, { date: '2026-10-28', otherSvc: '2025-02-01', resp: false }).v, 'RF');
@@ -461,4 +463,21 @@ test('책임수정 첫 수정/재수정: 300일 분만 추정·분만 기록이�
   calvings = { '002111111111': '2026-10-05' };
   assert.equal(go('2026-10-20', { date: '2026-01-01' }).v, 'RF');
   Object.assign(ctx, { __recs: keep.recs, __day: keep.day, otherServices: keep.other }); ctx.LS.get = keep.get; ctx.st.farm = keep.farm; ctx.st.cow = keep.cow;
+});
+
+test('저장 뒤 공태였음: 앞선 책임수정이 있을 때만 0원으로, 뒤에 이어진 연수정 0원은 근거가 아님 (3차 검수)', () => {
+  const f = html.replace(/\r\n/g, '\n').match(/function toZeroResp\([\s\S]*?\n\}/)[0];
+  const run = (...recs) => {
+    const c = vm.createContext({ LS: { get: (k, d) => d }, extPregMap: () => ({}), validExt: () => true, extDay: (e) => e.svc, today: () => '2026-12-30', validDay: (d) => !!d, sameGroup: (a, b) => a === b,
+      won: String, fmtTag: (a, b) => a + b, pregLocked: (r) => r.received > 0, confirm: () => true, toast: (m) => { c.msg = m; }, renderList() {}, renderUnpaid() {}, sync() {}, saveRecords: (x) => { c.recs = x; return true; }, calvingOf: () => null });
+    c.recs = recs.map((r, i) => ({ id: 'r' + i, tag: '002111111111', farm: '가', farmId: 'F1', resp: true, price: 0, created: r.date + 'T09:00:0' + i, ...r }));
+    vm.runInContext(['dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY'].map(line).join('\n') + '\n' + between('function respJudge(', 'const hasRespFee') + '\n' + between('function presumedCalved(', 'function nextCowRound(') + '\nconst records = () => recs;\n' + f + "\ntoZeroResp('r1');", c);
+    return c.recs[1].price;
+  };
+  const first = { date: '2026-10-28', price: 120000 };
+  assert.equal(run({ date: '2026-01-01', resp: false, preg: 'N' }, first), 120000);
+  assert.equal(run({ date: '2026-01-01', resp: false, preg: 'N' }, first, { date: '2026-10-29' }), 120000);
+  assert.equal(run({ date: '2026-01-01', resp: false, preg: 'N' }, first, { date: '2026-10-28' }), 120000);
+  assert.equal(run({ date: '2026-01-01', preg: 'N' }, first, { date: '2026-10-29' }), 0);
+  assert.equal(run({ date: '2026-01-01', preg: 'N' }, { ...first, received: 1000 }), 120000);
 });
