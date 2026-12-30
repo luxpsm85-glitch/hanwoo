@@ -1260,7 +1260,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v71'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v72'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1471,13 +1471,23 @@ async function loadLists() {
 // 기준(사장님 결정): 3.125% 이상 주황(주의), 6.25% 이상 빨강(경고)
 let INB = null, INB_IDX = new Map();
 // 표는 한우AI 자료라 공개 주소에 두지 않고, 비밀 코드로 잠긴 구글 시트에서 받아 휴대폰에 보관(오프라인 사용)
-async function loadInb() {
+// 정액 목록에는 있는데 보관한 표에 없는 정액 (새 정액이 들어왔다는 뜻)
+const inbMissing = (t, semen) => { const c = new Set(t.c); return semen.map((s) => s.kpn).filter((k) => !c.has(k)).sort().join(','); };
+// 새로 받을 때: 7일이 지났거나, 새 정액이 표에 없을 때 바로. 받아도 없던 정액이면 6시간 뒤에 다시(열 때마다 받지 않게)
+function inbStale(t, semen, now = Date.now()) {
+  const age = now - (t?.at || 0);
+  if (!t || age > 7 * 864e5) return true;
+  const miss = inbMissing(t, semen);
+  return !!miss && (miss !== t.miss || age > 6 * 36e5);
+}
+let inbJob = Promise.resolve();
+const loadInb = () => (inbJob = inbJob.then(loadInbOnce, loadInbOnce)); // 겹쳐 부르면 차례로: 두 번 받지 않게
+const refreshInb = () => { const old = INB; return loadInb().then(() => { if (INB !== old) { if (kpnCow) renderKpn(); else checkDup(); } }); };
+async function loadInbOnce() {
   const use = (t) => { INB = t; INB_IDX = new Map(t.c.map((k, i) => [k, i])); };
-  const cached = LS.get('inb', null);
-  if (cached && cached.c) use(cached);
-  const fresh = !cached || Date.now() - (cached.at || 0) > 7 * 864e5; // 7일마다 새로 받기
-  if (fresh && navigator.onLine && LS.get('sheetUrl', '')) {
-    try { const j = await sheetCall('stashGet', { name: 'inbtable' }); if (j.data) { const t = JSON.parse(j.data); t.at = Date.now(); LS.set('inb', t); use(t); } } catch (e) { /* 다음에 */ }
+  if (!INB) { const cached = LS.get('inb', null); if (cached && cached.c && cached.t) use(cached); }
+  if (inbStale(INB, SEMEN) && navigator.onLine && LS.get('sheetUrl', '')) {
+    try { const j = await sheetCall('stashGet', { name: 'inbtable' }); if (j.data) { const t = JSON.parse(j.data); if (!Array.isArray(t.c) || !t.t) throw new Error('근친표 모양 오류'); t.at = Date.now(); t.miss = inbMissing(t, SEMEN); LS.set('inb', t); use(t); } } catch (e) { /* 다음에 */ }
   }
   if (!INB) { try { use(await fetch('inb.json').then((r) => r.json())); } catch (e) { /* PC 미리보기에만 있음 */ } }
 }
@@ -1560,7 +1570,7 @@ async function loadData() {
   const { farms: f, semen: s } = await loadLists();
   useLists(f, s);
   restorePendingDraft();
-  loadInb().then(() => { if (kpnCow) renderKpn(); else checkDup(); });
+  refreshInb();
   // 과거 기록: 처음 열 때 한 번 자동으로 넣는다 (같은 id는 건너뜀)
   if (LS.get('histVer', 0) < HIST_VER) {
     try {
@@ -1634,6 +1644,7 @@ async function refreshLists() {
     LS.set('lists', { farms: j.farms, semen: j.semen, at: Date.now() });
     const oldFarm = st.farm;
     useLists(j.farms, j.semen);
+    refreshInb(); // 기다리지 않음: 새 정액이 들어왔으면 근친표도 바로 받는다
     sheetListsFresh = true;
     const f = oldFarm && FARMS.find((x) => x.id === oldFarm.id);
     if (oldFarm) {
@@ -7726,7 +7737,7 @@ async function autoSetup() {
   } catch (e) { return false; }
 }
 $('syncNow').addEventListener('click', sync);
-addEventListener('online', () => sync().then(autoPull)); addEventListener('online', refreshLists); addEventListener('online', refreshCalfDams); addEventListener('offline', updateSyncInfo);
+addEventListener('online', () => sync().then(autoPull)); addEventListener('online', refreshLists); addEventListener('online', refreshInb); addEventListener('online', refreshCalfDams); addEventListener('offline', updateSyncInfo);
 setInterval(sync, 60000);
 
 // ---------- UI 움직임 헬퍼 ----------
