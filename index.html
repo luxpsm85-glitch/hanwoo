@@ -521,6 +521,21 @@
   .reg-S { background:#5b2a9d; color:#fff; }
   .cow-status-tag b { margin:0 1px; font-size:18px; color:var(--tx); }
   .cow-status-meta { margin-top:2px; line-height:1.4; }
+  .cow-status-row:has(> .gen-card) { flex-wrap:wrap; }
+  .gen-card { flex:0 0 100%; min-width:0; margin:2px 0 4px; border-radius:12px; background:var(--fill); }
+  .batch-item .gen-card { margin:6px 0; }
+  .gen-card summary { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 12px; list-style:none; cursor:pointer; }
+  .gen-card summary::-webkit-details-marker { display:none; }
+  .gen-card summary::after { content:""; flex:none; width:8px; height:8px; margin:-4px 2px 0 auto; border-right:2px solid #7b867f; border-bottom:2px solid #7b867f; transform:rotate(45deg); }
+  .gen-card[open] summary::after { margin-top:4px; transform:rotate(-135deg); }
+  .gen-card summary b { font-size:17px; }
+  .gen-label, .gen-note { font-size:13px; color:var(--mut); }
+  .gen-top { padding:2px 9px; border-radius:8px; font-size:15px; font-weight:800; white-space:nowrap; }
+  .gen-top.t1 { background:#0f7446; color:#fff; } .gen-top.t2 { background:#c9ebd7; color:#0a5432; } .gen-top.t3 { background:#dfe4e1; color:#3b4640; } .gen-top.t4 { background:#fde3cc; color:#8a3d08; }
+  .gen-traits { display:grid; grid-template-columns:repeat(4, 1fr); padding:2px 6px 8px; text-align:center; }
+  .gen-traits i { display:block; font-style:normal; font-size:12px; color:var(--mut); }
+  .gen-traits b { font-size:15px; }
+  .gen-note { padding:0 12px 9px; font-size:12px; }
   .cow-status-days { letter-spacing:-.02em; }
   .status-action { min-width:44px; min-height:44px; padding:4px 6px; font-size:14px; }
 
@@ -1241,7 +1256,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v69'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v70'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1570,6 +1585,7 @@ function useLists(f, s) {
     const cow = { mid: tag.slice(0, 3), nine: tag.slice(3), last: last || '', a: a.slice(0, 5).some(Boolean) ? a.slice(0, 5) : undefined };
     if (reg) cow.reg = reg;
     if (a[6]) cow.b = a[6]; // 일곱째 칸 = 생년월일 YYMMDD
+    if (a[7]) cow.g = a[7]; // 여덟째 칸 = 유전체 (parseGenome)
     if (ld) cow.ld = ld;
     if (Number.isInteger(lt)) cow.lt = lt;
     if (typeof mark === 'string') {
@@ -1593,6 +1609,7 @@ function useLists(f, s) {
   FARMS = f; SEMEN = s;
   COWREG = new Map(f.flatMap((x) => x.cows.filter((c) => c.reg).map((c) => [cowTag(c), c.reg])));
   COWBIRTH = new Map(f.flatMap((x) => x.cows.map((c) => [cowTag(c), birthDay(c.b)]).filter(([, b]) => b)));
+  COWGEN = new Map(f.flatMap((x) => x.cows.map((c) => [cowTag(c), parseGenome(c.g)]).filter(([, g]) => g)));
   cowListMarks.clear();
   for (const farm of f) {
     const marked = farm.cows.filter((c) => c.h || c.r);
@@ -2034,6 +2051,23 @@ const kpnMark = (html) => html.replace(/[KG]PN ?\d+/g, '<span class="kpn-hl">$&<
 function regBadges(tag) {
   const html = [...(COWREG.get(tag) || '')].filter((k) => Object.hasOwn(REG_LABEL, k)).map((k) => `<span class="badge reg reg-${k}">${REG_LABEL[k]}</span>`).join(' ');
   return ageBadge(tag) + (html && ` <span class="regs">${html}</span>`);
+}
+// 유전체 카드 (대표 지시 2026-12-30): 종합지수와 원본 종합순위(상위 %), 누르면 네 형질. 값은 시트 목록에서만 오고, 없는 소는 카드도 없다
+// 칸: 종합지수,상위%,도체중,등심단면적,등지방두께,근내지방도,기준일YYMMDD (모르는 형질은 빈칸)
+let COWGEN = new Map();
+const openGens = new Set(); // 펼쳐 둔 소는 목록을 다시 그려도 펼친 채로 둔다
+function parseGenome(cell) {
+  const v = String(cell || '').split(','), num = (x) => /^-?\d+(\.\d+)?$/.test(x);
+  if (v.length !== 7 || !num(v[0]) || !/^\d+$/.test(v[1]) || +v[1] < 1 || +v[1] > 100 || !v.slice(2, 6).every((x) => x === '' || num(x))) return null;
+  return { index: v[0], top: +v[1], traits: v.slice(2, 6), day: birthDay(v[6]) };
+}
+const genTier = (top) => top <= 10 ? 1 : top <= 25 ? 2 : top <= 48 ? 3 : 4; // 49%부터는 도태 검토 기준
+const genSign = (x) => x === '' ? '–' : +x > 0 ? '+' + x : x.replace('-', '−');
+function genomeCard(tag) {
+  const g = COWGEN.get(tag);
+  if (!g) return '';
+  const traits = ['도체중', '등심', '등지방', '근내지방'].map((name, i) => `<span><i>${name}</i><b>${esc(genSign(g.traits[i]))}</b></span>`).join('');
+  return `<details class="gen-card" data-gen="${esc(tag)}"${openGens.has(tag) ? ' open' : ''}><summary><span class="gen-label">유전체</span><b>${esc(g.index)}</b><span class="gen-top t${genTier(g.top)}">상위 ${g.top}%</span></summary><div class="gen-traits">${traits}</div><div class="gen-note">${g.day ? `${esc(g.day)} 기준 · ` : ''}등지방은 낮을수록 좋음</div></details>`;
 }
 function cowMarkText(cow) {
   if (cow?.h) return `숨김: ${cow.h.s}${cow.h.d ? ` (${cow.h.d})` : ''}`;
@@ -2619,6 +2653,7 @@ function checkDup() {
           </div>`}
         </div>
       </div>
+      ${genomeCard(cowTag(c))}
       ${isIns ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}"><button type="button" class="ped-btn" data-ped="${esc(i)}" aria-expanded="${openPeds.has(c)}" aria-label="근친 혈통 ${esc(pedNames(cowChain(c)))}">근친 <span data-cells>${pedCells(cowChain(c))}</span></button> <span data-inb>${esc(batchInb(c))}</span><div class="ped-names" data-ped-names${openPeds.has(c) ? '' : ' hidden'}>${esc(pedNames(cowChain(c)))}</div></div>` : ''}
       ${lastInsem ? `<div class="cow-history cow-last-insem">${lastInsem}</div>` : ''}
       ${guess ? `<div class="calved-guess"><span>앞 수정 ${esc(dayGap(d, guess.date))}일 전 · 분만으로 봄</span><button type="button" class="x" data-was-open="${esc(guess.id)}">공태였음</button></div>` : ''}
@@ -3822,6 +3857,7 @@ function cowStatusGroupHtml(rows, pregnant) {
           ${row.overdue ? '<span class="badge wait cow-status-warning">분만예정 지남 · 분만 기록 필요</span>' : ''}</div>
         <strong class="cow-status-days">${pregnant ? `<small>수정일</small>+${esc(Math.round(row.days))}` : row.noCalving ? `<small>수정 후</small>+${esc(Math.round(row.days))}일` : `분만+${esc(Math.round(row.days))}일`}</strong>
         ${pregnant || row.base ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
+        ${genomeCard(row.tag)}
       </div>`;
     }).join('')}
   </div>`).join('');
@@ -3840,6 +3876,7 @@ function extStatusRowHtml(row, pregnant) {
     <strong class="cow-status-days">${pregnant ? `<small>${label}</small>+${esc(Math.round(row.days))}` : row.actual || row.base ? `분만+${esc(Math.round(row.days))}일` : `<small>${label}</small>+${esc(Math.round(row.days))}일`}</strong>
     ${pregnant && e.svc && e.id ? `<button type="button" class="x status-action" data-extsvc="${esc(e.id)}">수정일</button>` : ''}
     ${calvingBtn ? `<button type="button" class="pay status-action" data-calving="${esc(row.tag)}" data-farm="${esc(row.farm.id)}">${row.actual ? '분만 수정' : '분만'}</button>` : ''}
+    ${genomeCard(row.tag)}
   </div>`;
 }
 let pregFarm = null;
@@ -4062,6 +4099,7 @@ function pregQueueRows(rows, rounds) {
     <strong class="cow-status-days">+${esc(daysAgo(r.date))}일</strong>
     <button type="button" class="pay status-action" data-preg="Y" data-id="${esc(r.id)}">임신</button>
     <button type="button" class="x status-action" data-preg="N" data-id="${esc(r.id)}">공태</button>
+    ${genomeCard(r.tag)}
   </div>`).join('');
 }
 function otherQueueRows(rows) {
@@ -4072,6 +4110,7 @@ function otherQueueRows(rows) {
     <strong class="cow-status-days">+${esc(daysAgo(o.d))}일</strong>
     <button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(o.farmId)}" data-tag="${esc(o.tag)}" data-guess="${esc(o.d)}">임신</button>
     <button type="button" class="x status-action" data-ext="N" data-farm="${esc(o.farmId)}" data-tag="${esc(o.tag)}" data-guess="${esc(o.d)}">공태</button>
+    ${genomeCard(o.tag)}
   </div>`).join('');
 }
 // 감정대기에 올릴 타사 수정 (120일 미만). own = 그보다 앞선 우리 감정대기 기록 (우리 수정의 임신으로 판정할 때 씀)
@@ -4259,7 +4298,7 @@ function renderPresumedSearch() {
         <div class="cow-status-meta">최근: ${kpnMark(esc(cowEvents(row.tag, row.farmId, row.listDay, evIdx) || '기록 없음'))}</div>
         ${ours ? '' : row.elsewhere ? '<div class="cow-status-meta">감정은 그 농가에서 기록하세요</div>' : `<div class="cow-status-meta">감정은 다른 수정사 수정 소로 따로 기록 (청구 없음)${row.ext ? ` · <button type="button" class="x" data-extdel="${esc(row.ext.id)}">지난 감정 지우기</button>` : ''}</div>`}</div>
         ${row.elsewhere ? '' : row.judged ? judgedButtons(row) : ours ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
-          : `<button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">공태</button>`}</div>`;
+          : `<button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">임신</button><button type="button" class="x status-action" data-ext="N" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.guess || '')}">공태</button>`}${genomeCard(row.tag)}</div>`;
     }
     return `<div class="cow-status-row"><div>
       <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(row.farmId, row.farm)}</div>
@@ -4268,9 +4307,13 @@ function renderPresumedSearch() {
       ${row.judged ? judgedButtons(row) : row.id
         ? `<button type="button" class="pay status-action" data-presumed="Y" data-id="${esc(row.id)}">임신</button><button type="button" class="x status-action" data-presumed="N" data-id="${esc(row.id)}">공태</button>`
         : row.tech ? `<button type="button" class="pay status-action" data-ext="Y" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.date)}">임신</button><button type="button" class="x status-action" data-ext="N" data-farm="${esc(row.farmId)}" data-tag="${esc(row.tag)}" data-guess="${esc(row.date)}">공태</button>`
-        : '<small class="cow-status-meta">앱 기록 없음</small>'}</div>`;
+        : '<small class="cow-status-meta">앱 기록 없음</small>'}${genomeCard(row.tag)}</div>`;
   }).join('') || (digits ? `<div class="cow-status-row mut">${pregFarm != null ? '이 농가에 맞는 소가 없습니다' : '맞는 감정대기·추정임신·감정한 소가 없습니다 (농가를 고르면 그 농가 소 전체를 찾습니다)'}</div>` : '');
 }
+document.addEventListener('toggle', (e) => {
+  const tag = e.target.dataset?.gen;
+  if (tag) openGens[e.target.open ? 'add' : 'delete'](tag);
+}, true);
 $('presumedSearch').addEventListener('input', renderPresumedSearch);
 $('presumedList').addEventListener('click', (e) => {
   const x = e.target.closest('[data-ext]'), del = e.target.closest('[data-extdel]');
@@ -4327,13 +4370,13 @@ function renderPregLog() {
           <div class="cow-status-tag">${cowStatusTagHtml(r.tag, r.farmId)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span> <span class="badge">다른 수정사</span></div>
           <div class="cow-status-meta">${r.ext.svc ? `수정 ${esc(r.ext.svc)}` : '수정일 모름'}${time ? ' · ' + esc(time) : ''}${r.ext.memo ? ' · ' + esc(r.ext.memo) : ''}</div></div>
           <button type="button" class="pay status-action" data-log-ext="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>
-          <button type="button" class="x status-action" data-log-ext="" data-id="${esc(r.id)}">감정 취소</button></div>`;
+          <button type="button" class="x status-action" data-log-ext="" data-id="${esc(r.id)}">감정 취소</button>${genomeCard(r.tag)}</div>`;
         return `<div class="cow-status-row"><div>
           <div class="cow-status-meta">${esc(fl(group.name, group.owner))}${farmOriginBadge(r.farmId, r.farm)}</div>
           <div class="cow-status-tag">${cowStatusTagHtml(r.tag, r.farmId)} <span class="badge${r.preg === 'N' ? ' due' : ''}">${esc(PLABEL[r.preg])}</span></div>
           <div class="cow-status-meta">수정 ${esc(r.date)}${r.kpn ? ' ' + kpnMark(esc(kpnName(r.kpn))) : ''}${time ? ' · ' + esc(time) : ''}${pregLocked(r) ? ' · 수금 있음' : ''}</div></div>
           <button type="button" class="x status-action" style="color:var(--mut);margin-right:10px" data-log-preg="" data-id="${esc(r.id)}">감정 취소</button>
-          <button type="button" class="${other === 'Y' ? 'pay' : 'x'} status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button></div>`;
+          <button type="button" class="${other === 'Y' ? 'pay' : 'x'} status-action" data-log-preg="${esc(other)}" data-id="${esc(r.id)}">${esc(PLABEL[other])}</button>${genomeCard(r.tag)}</div>`;
       }).join('')}</div>`;
   }).join('') || '<div class="cow-status-row mut">표시할 감정 기록이 없습니다</div>';
 }
