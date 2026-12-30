@@ -20,17 +20,18 @@ const refreshLine = lines.find((l) => l.startsWith('function refreshLater('));
 assert.ok(refreshLine, 'refreshLater 를 찾지 못함');
 
 // 가짜 저장소: 설정만 채운다
+const presumedSrc = lines.join('\n').match(/function presumedCalved\([\s\S]*?\n\}/)[0];
 function makeEnv(settings = {}, recs = []) {
   const store = { ...settings };
   const ctx = {
     LS: { get: (k, d) => (k in store ? store[k] : d) },
-    allRecs: () => recs,
+    allRecs: () => recs, extPregMap: () => ({}),
     won: (n) => String(n),
   };
   vm.createContext(ctx);
-  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate', 'canFirst', 'records']
+  const src = ['PREG_FROM', 'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'calvedLater', 'CALVED_GAP_DAY', 'pstate', 'canFirst', 'records']
     .map(grab).join('\n')
-    + '\nlet LATER = new Map(); let BYTAG = new Map();\n' + refreshLine
+    + '\nlet LATER = new Map(); let BYTAG = new Map();\n' + refreshLine + '\n' + presumedSrc
     + '\nthis.api = { respFee, respStartOf, isNewR, billable, remainingDue, due, pstate, canFirst, records, refreshLater, PREG_FROM };';
   vm.runInContext(src, ctx);
   return ctx.api;

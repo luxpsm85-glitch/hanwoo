@@ -14,9 +14,9 @@ function between(start, end) {
 }
 const line = (name) => { const h = html.split('\n').filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
 const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
-const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'crossesCalving', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function holdState(', 'const holdsOf =');
+const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'otherBetween', 'monthDay', 'ymd', 'memoBrief', 'kpnName'].map(line).join('\n') + '\n' + between('const ACTS =', 'function cardStatus(') + '\n' + between('function pregUpdate(', 'function setPreg(') + '\n' + between('function respSuggest(', 'const hasRespFee') + '\n' + between('function calvingOf(', 'function inseminationsBeforeCalving(') + '\n' + between('function presumedCalved(', 'function nextCowRound(') + '\n' + between('function holdState(', 'const holdsOf =');
 const ctx = {
-  extPregMap: () => ({}), validExt: (e) => !!e, otherOf: () => null, otherServices: () => new Map(), extEffective: () => new Map(),
+  extPregMap: () => ({}), validExt: (e) => !!e, extDay: (e) => e.svc, otherOf: () => null, otherServices: () => new Map(), extEffective: () => new Map(),
   FARMS: [], localStorage: { getItem: () => null },
   BYTAG: new Map(), st: { batch: [] }, cowTag: (c) => c.mid + c.nine, pstate: () => null, isNewR: (r) => r.respMode === 'new', RESP_FEE: 100000,
   validDay: (t) => /^\d{4}-\d{2}-\d{2}$/.test(t || ''),
@@ -280,12 +280,13 @@ test('A) 감정: respMode·청구 방식이 확인 뒤 바뀌면 서명이 달�
 // ---- 3차 ----
 test('1) 분만 뒤 미감정 수정은 분만 앞 발정의 임신 때문에 카드 감정이 막히지 않음', () => {
   const recs = [R({ id: 'a', date: '2026-10-17', preg: 'Y' }), R({ id: 'b', date: '2026-10-18' })];
+  const realCalvingOf = ctx.calvingOf;
   ctx.calvingOf = () => null;
   assert.match(api.pregCardState(TAG, 'F1', DAY, recs, 'Y').reason, /같은 발정/); // 분만 기록이 없으면 연수정으로 봄
   ctx.calvingOf = () => '2026-10-18';
   assert.equal(api.pregCardState(TAG, 'F1', DAY, recs, 'Y').rec.id, 'b');
   assert.ok(api.planPregCards([card('open')], 'F1', DAY, recs).items.length === 1);
-  delete ctx.calvingOf;
+  ctx.calvingOf = realCalvingOf;
 });
 test('3) 재시도 id: [수정, 보류] 기록·롤백 모두 실패 → 재시작(초안 복구) → 재저장해도 보류 1건', () => {
   const insCard = { mid: '002', nine: '111111111', kpn: 'KPN1', act: 'ins', cid: '' }, holdCard = { mid: '002', nine: '222222222', act: 'hold', note: '낭종', cid: '' };
@@ -422,4 +423,26 @@ test('금액 표시: 저장된 기록은 그 기록의 실제 금액, 옛 책임
   assert.equal(api.savedPriceLabel({ price: 0, resp: true }), '저장된 기록 · 0원 (책임수정)');
   assert.equal(api.oldRespPriceLabel(100000, '시작일 전'), '책임수정 · 현재 0원 · 임신 확인 시 100,000원 (시작일 전)');
   assert.equal(api.oldRespPriceLabel(100000, ''), '책임수정 · 현재 0원 · 임신 확인 시 100,000원');
+});
+
+test('책임수정 첫 수정/재수정: 300일 분만 추정·분만 기록이면 첫 수정, 공태·299일·타사 수정이면 재수정 (2026-12-30)', () => {
+  const keep = { farm: ctx.st.farm, cow: ctx.st.cow, recs: ctx.__recs, day: ctx.__day, get: ctx.LS.get, other: ctx.otherServices, ext: ctx.extPregMap };
+  ctx.st.farm = { id: 'F1', name: '책임농장' }; ctx.st.cow = { mid: '002', nine: '111111111' };
+  let calvings = {}; ctx.LS.get = (k, def) => (k === 'calvings' ? calvings : def);
+  const go = (day, ...recs) => { ctx.__day = day; ctx.__recs = recs.map((r) => R({ resp: true, created: r.date + 'T09:00:00Z', ...r })); return api.respSuggest(); };
+  assert.equal(go('2026-10-28', { date: '2026-01-01' }).v, 'RF');
+  assert.match(go('2026-10-28', { date: '2026-01-01' }).why, /300일 · 분만한 것으로 봄/);
+  assert.equal(go('2026-10-27', { date: '2026-01-01' }).v, 'RN');
+  assert.equal(go('2026-10-28', { date: '2026-01-01', preg: 'N' }).v, 'RN');
+  // 분만 추정 뒤 이미 책임 첫 수정을 했으면 다음은 재수정 (두 번 청구하지 않음)
+  assert.equal(go('2026-11-18', { date: '2026-01-01' }, { date: '2026-10-28' }).v, 'RN');
+  // 책임수정이 아닌 수정이 끼어 있으면 그것까지 이어서 간격을 본다
+  assert.equal(go('2026-10-28', { date: '2026-01-01' }, { date: '2026-06-01', resp: false }).v, 'RN');
+  assert.equal(go('2026-11-18', { date: '2026-01-01' }, { date: '2026-10-28', resp: false }).v, 'RF');
+  ctx.otherServices = () => new Map([['002111111111', { d: '2026-06-01' }]]);
+  assert.equal(go('2026-10-28', { date: '2026-01-01' }).v, 'RN');
+  ctx.otherServices = keep.other;
+  calvings = { '002111111111': '2026-10-05' };
+  assert.equal(go('2026-10-20', { date: '2026-01-01' }).v, 'RF');
+  Object.assign(ctx, { __recs: keep.recs, __day: keep.day, otherServices: keep.other }); ctx.LS.get = keep.get; ctx.st.farm = keep.farm; ctx.st.cow = keep.cow;
 });

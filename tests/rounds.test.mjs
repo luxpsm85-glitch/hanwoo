@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 const lines = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8').replace(/\r\n/g, '\n').split('\n');
 const grab = (name) => { const h = lines.filter((l) => l.startsWith(`const ${name} =`)); assert.equal(h.length, 1, name); return h[0]; };
 const refreshLine = lines.find((l) => l.startsWith('function refreshLater('));
-function env(calvings) {
-  const ctx = { LS: { get: (k, d) => (k === 'calvings' ? calvings : d) }, allRecs: () => [] };
+const all = lines.join('\n'), presumedSrc = all.slice(all.indexOf('function presumedCalved('), all.indexOf('// 날짜순 기록에서 i번째'));
+function env(calvings, ext = {}) {
+  const ctx = { extPregMap: () => ext, validExt: (e) => !!e, extDay: (e) => e.svc || e.at.slice(0, 10), LS: { get: (k, d) => (k === 'calvings' ? calvings : d) }, allRecs: () => [] };
   vm.createContext(ctx);
-  vm.runInContext(['PREG_FROM', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'pstate'].map(grab).join('\n') + '\nlet LATER = new Map(); let BYTAG = new Map(); let CALV = {};\n' + refreshLine + '\nthis.api = { pstate, refreshLater };', ctx);
+  vm.runInContext(['PREG_FROM', 'dayGap', 'crossesCalving', 'calvDay', 'heatStart', 'heatEnd', 'calvedLater', 'pstate', 'CALVED_GAP_DAY'].map(grab).join('\n') + '\nlet LATER = new Map(); let BYTAG = new Map(); let CALV = {};\n' + refreshLine + '\n' + presumedSrc + '\nthis.api = { pstate, refreshLater };', ctx);
   return ctx.api;
 }
 const R = (id, date, preg = null) => ({ id, tag: '002111111111', farmId: 'F1', farm: 'F1', date, preg, created: date + 'T09:00:00Z' });
@@ -35,4 +36,12 @@ test('분만 당일 수정과 분만 전 연수정은 따로 취급, 분만 전�
   api.refreshLater(rs);
   assert.equal(api.pstate(rs[1]), 'Y'); // 분만 전 같은 발정
   assert.equal(api.pstate(rs[2]), null); // 분만 당일 수정은 새 주기
+});
+test('300일 분만 추정: 앞 수정은 재수정 공태(R)가 아니라 분만 추정(C), 공태 기록·299일·앞 발정은 그대로', () => {
+  const st = (rs, ext) => { const api = env({}, ext); api.refreshLater(rs); return rs.map((r) => api.pstate(r)); };
+  assert.deepEqual(st([R('a', '2026-01-01'), R('b', '2026-10-28')]), ['C', null]);
+  assert.deepEqual(st([R('a', '2026-01-01'), R('b', '2026-10-27')]), ['R', null]);
+  assert.deepEqual(st([R('a', '2026-01-01', 'N'), R('b', '2026-10-28')]), ['N', null]);
+  assert.deepEqual(st([R('a', '2026-01-01'), R('b', '2026-01-02', 'N'), R('c', '2026-12-01')]), ['R', 'N', null]);
+  assert.deepEqual(st([R('a', '2026-01-01'), R('b', '2026-02-01'), R('c', '2026-12-15')]), ['R', 'C', null]);
 });

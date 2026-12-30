@@ -21,8 +21,9 @@ function line(name) {
 }
 
 const PRESUMED = 120;
-function make({ records = [], calvings = {}, farms = [] } = {}) {
+function make({ records = [], calvings = {}, farms = [], ext = {} } = {}) {
   const ctx = {
+    extPregMap: () => ext, validExt: (e) => !!e, extDay: (e) => e.svc || e.at.slice(0, 10),
     localStorage: { getItem: () => null },
     LS: { get: (k, d) => (k === 'calvings' ? calvings : d) },
     records: () => records, FARMS: farms, PRESUMED_PREG_DAYS: PRESUMED, BREED_WAIT_DAY: 300,
@@ -31,9 +32,9 @@ function make({ records = [], calvings = {}, farms = [] } = {}) {
   };
   vm.createContext(ctx);
   const groupSrc = html.slice(html.indexOf('const farmIdOk ='), html.indexOf('// ---------- 데이터 ----------'));
-  const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving', 'shiftDay', 'expectedCalvingDay'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
-    + ['lastStintRows', 'calvingOf', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats', 'performanceOutcome', 'performanceYear', 'performanceStats', 'performanceStatus'].map(fn).join('\n')
-    + '\nthis.api = { lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats, performanceOutcome, performanceYear, performanceStats, performanceStatus };';
+  const src = groupSrc + "\n" + ['dayGap', 'compareCowRecords', 'farmCowKey', 'crossesCalving', 'CALVED_GAP_DAY', 'shiftDay', 'expectedCalvingDay'].map(line).join('\n') + '\nlet farmCowInseminationsCache;\n'
+    + ['lastStintRows', 'calvingOf', 'presumedCalved', 'heatPreg', 'presumedPrev', 'nextCowRound', 'cowRounds', 'groupCowRecords', 'farmCowInseminations', 'supersededCows', 'conceptionOutcome', 'conceptionYearServices', 'conceptionStats', 'performanceOutcome', 'performanceYear', 'performanceStats', 'performanceStatus'].map(fn).join('\n')
+    + '\nthis.api = { presumedPrev, lastStintRows, nextCowRound, cowRounds, groupCowRecords, farmCowInseminations, supersededCows, conceptionYearServices, conceptionStats, performanceOutcome, performanceYear, performanceStats, performanceStatus };';
   vm.runInContext(src, ctx);
   return ctx.api;
 }
@@ -278,4 +279,52 @@ test('성과지표(재검수): 기준일 전 재수정은 대기(W)로 분모 �
   assert.equal(api.performanceYear(b.services, '2026', Date.parse('2026-12-08'), 60)[0].s, 'F');
   const later = api.performanceYear(a.services, '2026', Date.parse('2027-02-10'), 60); // 12/1 +60일 지남
   assert.equal(later[0].s, 'F');
+});
+
+// ---- 300일 분만 추정 (대표 결정 2026-12-30) ----
+const roundsOf = (rows, o = {}) => { const api = make({ records: rows, ...o }), m = api.cowRounds(api.groupCowRecords(rows, (r) => r.tag)); return [rows.map((r) => m.get(r.id)), api.farmCowInseminations()[0]]; };
+test('분만 추정: 299일은 2회차, 300일부터 1회차, 공태 기록이 있으면 이어짐', () => {
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-10-27')])[0], [1, 2]); // 299일
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-10-28')])[0], [1, 1]); // 300일
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01', 'N'), R('F1', '2026-10-28')])[0], [1, 2]);
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-02-01'), R('F1', '2026-12-01'), R('F1', '2026-12-22')])[0], [1, 2, 1, 2]);
+});
+test('분만 추정: 연수정 어느 날에 적은 공태도 따르고, 300일은 연수정 마지막 날부터 센다', () => {
+  for (const pregs of [['N', null], [null, 'N']]) {
+    const [m, cow] = roundsOf([R('F1', '2026-01-01', pregs[0]), R('F1', '2026-01-02', pregs[1]), R('F1', '2026-12-01')]);
+    assert.deepEqual(m, [1, 1, 2]);
+    assert.equal(cow.cow.round, 2);
+  }
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-01-02'), R('F1', '2026-10-28')])[0], [1, 1, 2]);
+});
+test('분만 추정: 그 사이 다른 수정사의 공태 감정·수정이 있으면 추정하지 않음', () => {
+  const rows = () => [R('F1', '2026-01-01'), R('F1', '2026-12-01')];
+  const x = (o) => ({ ext: { x: { tag: TAG, at: '2026-05-01T09:00:00Z', ...o } } });
+  assert.deepEqual(roundsOf(rows(), x({ result: 'N', svc: '' }))[0], [1, 2]);
+  assert.deepEqual(roundsOf(rows(), x({ result: 'Y', svc: '2026-04-01' }))[0], [1, 2]);
+  assert.deepEqual(roundsOf(rows(), x({ result: 'Y', svc: '' }))[0], [1, 1]);
+  assert.deepEqual(roundsOf(rows(), x({ result: 'N', svc: '', tag: '002999999999' }))[0], [1, 1]);
+});
+test('분만 추정은 확정·추정 임신으로 세지 않고, 성과지표에서는 공태가 아니라 미확인', () => {
+  const rows = [R('F1', '2025-11-01'), R('F1', '2025-12-01'), R('F1', '2026-11-01', 'Y')];
+  const api = make({ records: rows }), sv = api.farmCowInseminations()[0].services;
+  const y25 = api.conceptionYearServices(sv, '2025', Date.parse('2026-12-30')).conceptions;
+  assert.equal(y25.length, 0);
+  const y26 = api.conceptionYearServices(sv, '2026', Date.parse('2026-12-30')).conceptions;
+  assert.equal(JSON.stringify(y26.map((s) => [s.outcome, s.round])), '[["confirmed",1]]');
+  assert.equal(JSON.stringify(api.performanceYear(sv, '2025', Date.parse('2026-12-30'), 60).map((s) => s.s + (s.why || ''))), '["F","Ucalved"]');
+});
+test('분만 추정이 두 번 이어져도 앞 수정이 공태로 바뀌지 않음', () => {
+  const api = make({ records: [R('F1', '2025-01-01'), R('F1', '2025-12-01'), R('F1', '2026-12-01')] }), sv = api.farmCowInseminations()[0].services;
+  assert.equal(JSON.stringify(api.performanceYear(sv, '2025', Date.parse('2026-12-30'), 60).map((s) => s.s)), '["U","U"]');
+  assert.deepEqual([...sv].map((s) => s.round), [1, 1, 1]);
+});
+test('presumedPrev: 단추가 가리키는 앞 수정. 임신 확인·분만 기록·공태면 없음', () => {
+  const api = make(), a = R('F1', '2026-01-01');
+  assert.equal(api.presumedPrev(TAG, [a], '2026-12-01')?.id, a.id);
+  assert.equal(api.presumedPrev(TAG, [{ ...a, preg: 'Y' }], '2026-12-01'), null);
+  assert.equal(api.presumedPrev(TAG, [{ ...a, preg: 'N' }], '2026-12-01'), null);
+  assert.equal(api.presumedPrev(TAG, [a], '2026-12-01', '2026-10-10'), null);
+  assert.equal(api.presumedPrev(TAG, [a], '2026-06-01'), null);
+  assert.equal(api.presumedPrev(TAG, [], '2026-06-01'), null);
 });

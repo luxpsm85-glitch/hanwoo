@@ -26,10 +26,10 @@ test('누락과 실제 0 구별, 중간 세대 누락 시 위치 보존', () => 
   assert.equal(c.inbFor('X',['A']).v, 0);
   assert.equal(c.inbFor('X',['A',null,'B']).v, 1);
   assert.equal(c.batchInb({a:['A',null,'B'], kpn:'X'}), '1.00%');
-  assert.match(c.inbLabel('X',['A','C'],true), /\(미등록 2대·3대\)/);
+  assert.equal(c.inbLabel('X',['A','C']), '근친 0.00% (외조부 표 없음)');
 });
 test('원값 유지, 기준 직전·일치·직후 및 표시 반올림', () => {
-  for (const [x,label] of [[3.12499,'근친도 3.12%'],[3.125,'주의'],[3.12501,'주의'],[6.24999,'<6.25%'],[6.25,'경고'],[6.25001,'경고']]) {
+  for (const [x,label] of [[3.12499,'근친 3.12%'],[3.125,'주의'],[3.12501,'주의'],[6.24999,'<6.25%'],[6.25,'경고'],[6.25001,'경고']]) {
     const c = setup({A:[x]});
     assert.equal(c.inbFor('X',['A']).v,x);
     assert.ok(c.inbLabel('X',['A']).includes(label), `${x}: ${c.inbLabel('X',['A'])}`);
@@ -47,35 +47,47 @@ test('관계표 밖 동일 조상, 아비 미상, 수동 입력, 정액 변경',
   assert.match(c.batchInb(card), /아비 동일.*정액 표 없음/);
   assert.equal(c.inbFor('KPN123',['KPN123']),null);
   assert.match(setup(null).inbLabel('X',['X']),/아비 동일.*관계표 없음/);
-  assert.match(c.inbLabel('X',[null,'X']), /외조부 동일.*아비 미상/);
+  assert.match(c.inbLabel('X',[null,'X']), /외조부 동일.*계산 불가 \(정액 표 없음\)|외조부 동일.*계산 불가/);
   assert.equal(c.batchInb({}), '');
 });
-test('혈통 미등록 표시: 아비를 알면 사라지고 계산은 그대로', () => {
+test('혈통 미등록 소: 근친 줄에는 등록 글자를 쓰지 않고, 아비를 알면 계산', () => {
   const c = setup({KPN123:[2.25]});
   const u = '||||U'.split('|');
-  assert.equal(c.batchInb({a:u,kpn:'X'}), ''); // 배지 '미등록'이 대신 말한다
-  assert.match(c.inbLabel('X',u), /혈통 미등록$/);
+  assert.equal(c.batchInb({a:u,kpn:'X'}), '계산 불가');
+  assert.equal(c.inbLabel('X',u), '근친 계산 불가');
   assert.equal(c.inbFor('X',u), null);
   assert.equal(c.batchInb({a:u,sireIn:'123',kpn:'X'}), '2.25%');
   const unreg = vm.runInContext('pedUnreg', c);
   assert.equal(unreg(u), true);
   for (const x of [undefined, [], ['','KPN2'], ['KPN1','','','','U']]) assert.equal(unreg(x), false);
-  assert.match(c.inbLabel('X',[]), /아비 미상/);
+  assert.equal(c.inbLabel('X',[]), '근친 계산 불가');
 });
-test('카드 혈통 세대: 정액을 고르기 전에도 3대/2대/1대/미등록/미확인', () => {
+test('근친 칸 세 개: 자리는 늘 아비·외조부·외증조부, 아는 칸만 채움 (2026-12-26)', () => {
   const c = setup({A:[1], B:[2]});
-  for (const [a, want] of [[['A','B','C'],'3대'], [['A','B','C','D'],'3대'], [['A','B'],'2대'], [['A','B','','D'],'2대'],
-    [['A'],'1대'], [['A','','C'],'1대'], [[],'미확인'], [['','B','C'],'미확인'], ['||||U'.split('|'),'미등록'],
-    ['||||B'.split('|'),'기초'], ['|B|||B'.split('|'),'기초'], ['A||||B'.split('|'),'1대']]) assert.equal(c.pedGens(a), want, a.join('|'));
-  assert.equal(c.pedGens(c.cowChain({a:'||||U'.split('|'), sireIn:'123'})), '1대'); // 아비를 손으로 적으면 바로 1대
-  assert.equal(c.pedGens(c.cowChain({a:'||||B'.split('|'), sireIn:'123'})), '1대');
-  assert.equal(c.pedGens(c.cowChain({})), '미확인');
-  // 혈통은 있는데 관계표에 없는 조상은 '미등록'이 아니라 '표 없음'
+  const cells = (a) => c.pedCells(a).match(/<i[^>]*>/g).map((x) => (x.includes(' on') ? '■' : '□')).join('');
+  for (const [a, want] of [[['A','B','C'],'■■■'], [['A','B'],'■■□'], [['A','','C'],'■□■'], [[],'□□□'], [['','B','C'],'□■■'],
+    [['','B'],'□■□'], ['||||U'.split('|'),'□□□'], ['|B|||B'.split('|'),'□■□'], [['A','B','','D'],'■■□']]) assert.equal(cells(a), want, a.join('|'));
+  assert.equal(cells(c.cowChain({a:'||||U'.split('|'), sireIn:'123'})), '■□□'); // 아비를 손으로 적으면 바로 채움
+  assert.equal(c.pedNames(['','KPN1006']), '아비 ─ / 외조부 KPN1006 / 외증조부 ─');
+});
+test('근친 줄 글: 최소·계산 불가·표 없음, 저장하는 근친값에는 최소를 쓰지 않음', () => {
+  const c = setup({A:[1], B:[2], D:[8], E:[14]});
+  assert.equal(c.batchInb({a:['','B','A'],kpn:'X'}), '최소 1.25%');
+  assert.equal(c.inbFor('X',['','B','A']), null); // 기록에 저장하는 값은 예전 그대로 비움
+  assert.equal(c.batchInb({a:['','B'],kpn:'X'}), '최소 1.00%');
+  assert.equal(c.batchInb({a:['','','A'],kpn:'X'}), '최소 0.25%');
+  assert.equal(c.batchInb({a:['','D'],kpn:'X'}), '최소 4.00% · 주의');
+  assert.equal(c.inbTone('X',['','D']), '#a24d00');
+  assert.equal(c.batchInb({a:['','E'],kpn:'X'}), '최소 7.00% · 경고');
+  assert.equal(c.inbTone('X',['','E']), 'var(--red)');
+  assert.equal(c.inbTone('X',['','B']), 'inherit'); // 낮아도 안전 색을 쓰지 않음
   assert.equal(c.batchInb({a:['A','B','C'],kpn:'X'}), '2.00% (외증조부 표 없음)');
-  assert.equal(c.batchInb({a:['C','B'],kpn:'X'}), '아비 표 없음');
-  assert.equal(c.batchInb({a:['C','D'],kpn:'X'}), '아비 표 없음·외조부 표 없음');
-  assert.equal(c.batchInb({a:['','X'],kpn:'X'}), '⚠ 외조부 동일');
-  assert.equal(c.batchInb({a:['A','B','C']}), '');
+  assert.equal(c.batchInb({a:['C','B'],kpn:'X'}), '최소 1.00% (아비 표 없음)');
+  assert.equal(c.batchInb({a:['C','D2'],kpn:'X'}), '계산 불가 (아비 표 없음·외조부 표 없음)');
+  assert.equal(c.batchInb({a:['','B'],kpn:'Z'}), '계산 불가 (정액 표 없음)');
+  assert.equal(c.batchInb({a:['','X'],kpn:'X'}), '⚠ 외조부 동일 · 계산 불가 (외조부 표 없음)');
+  assert.equal(setup(null).batchInb({a:['','B'],kpn:'X'}), '계산 불가 (관계표 없음)');
+  assert.equal(c.batchInb({a:['A','B','C']}), ''); // 정액을 고르기 전에는 칸만
   const card = h.slice(h.indexOf('function checkDup('), h.indexOf("$('batchList').addEventListener('focusout'"));
   assert.match(card, /\$\{isIns \? `<div class="batch-inb"/); // 정액 선택(c.kpn)을 조건으로 걸지 않는다
   assert.ok(card.indexOf('batch-inb') < card.indexOf('cow-last-insem')); // '최근 수정' 줄 바로 위
@@ -101,7 +113,7 @@ for (const [a,b,c,value,alert,tone] of [
   [0.01,4.02,4.42,3.125,'주의','#a24d00'],
   [0.01,8.54,7.88,6.25,'경고','var(--red)'],
   [50.02,50,99.92,100,'경고','var(--red)'],
-  [0.01,4.02,4.41999999996,3.12499999999,'근친도 3.12%','inherit'],
+  [0.01,4.02,4.41999999996,3.12499999999,'근친 3.12%','inherit'],
   [0.01,8.54,7.87999999996,6.24999999999,'<6.25%','#a24d00'],
   [1e-7,6.2499998,0,3.125,'주의','#a24d00']
 ]) test('3대 합산 경계 ' + [a,b,c].join('/'), () => {

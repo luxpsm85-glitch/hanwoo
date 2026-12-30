@@ -161,6 +161,11 @@
   .hold-card { margin-top:6px; padding:8px 10px; border:1px dashed var(--line); border-radius:8px; font-size:14px; }
   #kpnPicker { position:absolute; z-index:4; left:0; right:0; top:44px; }
   .batch-inb { font-size:14px; font-weight:700; margin:4px 0; overflow-wrap:anywhere; }
+  .ped-btn { font:inherit; color:var(--tx); background:none; border:0; padding:6px 6px 6px 0; margin:-6px 0; cursor:pointer; }
+  .ped { display:inline-block; width:12px; height:12px; margin-left:3px; border:1.5px solid var(--mut); border-radius:2px; vertical-align:-1px; }
+  .ped.on { background:var(--mut); }
+  .ped-names { font-size:13px; font-weight:400; color:var(--mut); margin-top:2px; }
+  .calved-guess { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; font-size:13px; color:var(--warn); margin:2px 0; }
   #kpnList button > small { flex:none; white-space:nowrap; }
   #kpnList button span { white-space:normal; overflow-wrap:anywhere; }
   #kpnList { max-height:var(--kpn-list-height, 250px); overscroll-behavior:contain; }
@@ -822,12 +827,12 @@
   <details class="card perf-help">
     <summary>지표 설명 · 계산 방법</summary>
     <div><strong>감정 기준일</strong> — 라이트 농가는 수정 후 60일에 감정합니다. 헤비 농가는 30일에 감정하고 120일에 한 번 더 재감정합니다. 수정 마지막 날 + 기준일이 지나면 그 수정은 결과가 있어야 하는 '판정 대상'이 됩니다. 기준일 전의 수정은 '대기'로 두고 성적 분모에 넣지 않습니다. 농가 유형은 농가를 고른 뒤 위 칩으로 바꿉니다(기본 라이트).</div>
-    <div><strong>임신 확인(P) · 공태(F) · 미확인(U)</strong> — 판정 대상 수정을 셋으로 나눕니다. P는 감정으로 임신을 확인한 것, F는 공태로 적었거나(감정 결과) 기준일이 지난 뒤 재수정으로 이어진 것, U는 기준일이 지났는데 결과가 없는 것입니다. 추정임신(120일 넘게 결과·재수정 없음)과 분만 기록만 있고 감정이 없는 것도 U입니다. 확정 임신으로 세지 않습니다.</div>
+    <div><strong>임신 확인(P) · 공태(F) · 미확인(U)</strong> — 판정 대상 수정을 셋으로 나눕니다. P는 감정으로 임신을 확인한 것, F는 공태로 적었거나(감정 결과) 기준일이 지난 뒤 재수정으로 이어진 것, U는 기준일이 지났는데 결과가 없는 것입니다. 추정임신(120일 넘게 결과·재수정 없음)과 분만 기록만 있고 감정이 없는 것, 300일 넘어 다시 수정해 분만한 것으로 본 것도 U입니다. 확정 임신으로 세지 않습니다.</div>
     <div><strong>재발정 없음 (큰 숫자)</strong> = (P+U) ÷ 판정 대상 = 1 − F ÷ 판정 대상. 감정 기준일이 지난 수정 중 그 뒤 재수정도 공태 감정도 없는 비율입니다. 재수정은 수정사가 빠짐없이 기록하므로 감정 결과를 적지 않는 농가에서도 믿을 수 있습니다. 대신 임신을 감정으로 확인한 숫자가 아니라서, 재발정을 놓쳤거나 다른 수정사가 다시 수정한 소도 '재발정 없음'에 들어갑니다.</div>
     <div><strong>감정 확인 임신율</strong> = P ÷ (P+F). 결과가 확인된 것(감정 임신, 재수정·공태) 안에서의 비율입니다. 재수정(F)은 다 기록되는데 임신(P)은 감정 결과를 넣어야만 잡히므로, 감정 기록이 적으면 실제보다 낮게 나옵니다. 감정 기록이 쌓이면 이 값이 진짜 임신율에 가까워집니다.</div>
     <div><strong>첫 수정</strong> — 분만·임신 확인 뒤 처음 하는 수정, 또는 앱 기록상 처음인 수정(1회차)입니다. 전체 수정 기회는 모든 회차를 합친 것입니다. 같은 소의 반복 수정이 섞여 있어 우열 판단에는 쓰지 않습니다.</div>
     <div><strong>수태율 · 수태당 수정횟수</strong> — 임신한 소의 회차를 모두 더해 임신 수로 나눈 것이 수태당 수정횟수, 임신 수를 회차 합으로 나눈 것이 수태율입니다. 공태로 남은 소는 분모에서 빠지므로 '수정할 때마다 임신할 확률'이 아닙니다. 기본은 확정(감정으로 확인)이며, 추정임신을 포함한 값은 참고용입니다.</div>
-    <div><strong>수정 묶기</strong> — 같은 농가·소의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 셉니다. 분만 기록이 있으면 분만 뒤 첫 수정은 1회차입니다. 다른 농가로 옮겨 간 소는 앞 농가에서 뺍니다.</div>
+    <div><strong>수정 묶기</strong> — 같은 농가·소의 수정이 하루 간격으로 이어지면 한 회로 묶고 첫 수정일에 셉니다. 분만 기록이 있으면 분만 뒤 첫 수정은 1회차입니다. 분만 기록이 없어도 앞 수정에서 300일 이상 지났고 공태 기록이 없으면 분만한 것으로 보고 1회차로 셉니다(확정 임신으로는 세지 않음). 다른 농가로 옮겨 간 소는 앞 농가에서 뺍니다.</div>
     <div><strong>표본 적음</strong> — 판정 대상 수정이 20건 미만이면 붙습니다. 20건이 넘어도 비교가 안전하다는 뜻은 아닙니다. 농가끼리 순위를 매기는 용도가 아니라 같은 농가의 변화를 보는 용도입니다.</div>
   </details>
 </section>
@@ -1236,7 +1241,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v68'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v69'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -1484,45 +1489,49 @@ function inbSum(cells) {
 function inbEstimate(kpn, a) {
   const i = INB_IDX.get(kpn);
   const same = inbNames.filter((_, j) => kpn && a[j] === kpn);
-  const used = [], missing = [], missingGens = [];
+  const used = [], missing = [];
   const cells = [];
   for (let j = 0; j < 3; j++) {
     const x = a[j], cell = x && i !== undefined ? INB?.t?.[x]?.[i] : null;
     if (!Number.isFinite(cell) || cell < 0 || cell > 100) {
       missing.push(inbNames[j] + (x ? ' 표 없음' : ' 미상'));
-      missingGens.push(`${j + 1}대`);
       continue;
     }
     used.push(inbNames[j]);
     cells.push([j, cell]);
   }
   const v = inbSum(cells);
-  const reason = !a[0] ? (pedUnreg(a) ? '혈통 미등록' : '아비 미상') : !INB ? '관계표 없음' : i === undefined ? '정액 표 없음'
+  const reason = !a[0] ? '아비 미상' : !INB ? '관계표 없음' : i === undefined ? '정액 표 없음'
     : used[0] !== inbNames[0] ? '아비 표 없음' : v > 100 ? '관계표 확인 필요' : '';
-  return { v: reason ? null : v, gens: used.length, reason, same, missing, missingGens };
+  // 아비 몫을 모르면 외조부·외증조부 몫만 더한 '최소' 값. 저장하는 근친값(v)에는 쓰지 않는다 (대표 확정 2026-12-26)
+  const min = INB && i !== undefined && used.length && used[0] !== inbNames[0] && v <= 100 ? v : null;
+  return { v: reason ? null : v, min, gens: used.length, reason, same, missing };
 }
 function inbFor(kpn, a = cowChain()) {
   const r = inbEstimate(kpn, a);
   return r.v === null ? null : r;
 }
 function inbParts(kpn, a) {
-  const { v, reason, same, missingGens } = inbEstimate(kpn, a);
-  const alert = v >= 6.25 ? '경고' : v >= 3.125 ? '주의' : '';
+  const { v, min, reason, same, missing } = inbEstimate(kpn, a), shown = v ?? min;
+  const alert = shown >= 6.25 ? '경고' : shown >= 3.125 ? '주의' : '';
   const match = same.length ? '⚠ ' + same.join('/') + ' 동일' : '';
-  const displayed = v?.toFixed(2);
-  const number = v === null ? '' : ([3.125, 6.25].some((b) => v < b && Number(displayed) >= b) ? '<' + displayed : displayed);
-  return { match, number, reason, alert, missingGens };
+  const displayed = shown?.toFixed(2);
+  const number = shown === null ? '' : ([3.125, 6.25].some((b) => shown < b && Number(displayed) >= b) ? '<' + displayed : displayed);
+  // 혈통은 아는데 관계표에 없는 조상만 글로 알린다. 모르는 조상은 칸(□)이 말해 준다
+  const noTable = !INB ? '관계표 없음' : !INB_IDX.has(kpn) ? '정액 표 없음' : missing.filter((m) => m.endsWith(' 표 없음')).join('·');
+  const value = number ? `${v === null ? '최소 ' : ''}${number}%` : reason === '관계표 확인 필요' ? reason : '계산 불가';
+  return { match, value, alert, note: a.some((x, j) => j < 3 && x) ? noTable : '' };
 }
-function inbLabel(kpn, a, detail = false) {
-  const { match, number, reason, alert, missingGens } = inbParts(kpn, a);
-  const result = reason || (`근친도 ${number}%`);
-  const missingTag = missingGens.length && !pedUnreg(a) ? `(미등록 ${missingGens.join('·')})` : '';
-  const main = [match, result, alert].filter(Boolean).join(' · ');
-  return [main, missingTag].filter(Boolean).join(' ');
+function inbText(kpn, a) {
+  const { match, value, alert, note } = inbParts(kpn, a);
+  return [[match, value, alert].filter(Boolean).join(' · '), note ? `(${note})` : ''].filter(Boolean).join(' ');
+}
+function inbLabel(kpn, a) {
+  return `근친 ${inbText(kpn, a)}`;
 }
 function inbTone(kpn, a) {
-  const { v, same } = inbEstimate(kpn, a);
-  return v >= 6.25 || same.length ? 'var(--red)' : v >= 3.125 ? '#a24d00' : 'inherit';
+  const { v, min, same } = inbEstimate(kpn, a), shown = v ?? min;
+  return shown >= 6.25 || same.length ? 'var(--red)' : shown >= 3.125 ? '#a24d00' : 'inherit';
 }
 function inbOption(kpn, note, a) {
   return `<button type="button" data-k="${esc(kpn)}"><span>${esc(kpn)} <small style="color:${inbTone(kpn, a)};font-weight:700">${esc(inbLabel(kpn, a))}</small></span><small>${esc(note)}</small></button>`;
@@ -1657,7 +1666,7 @@ addEventListener('storage', (e) => {
   if (e.key === 'records' || e.key === null) recordsChanged();
   if ((e.key === 'absence' || e.key === null) && curTab === 'absence') renderAbsence();
   if ((e.key === 'respFees' || e.key === 'respStart') && curTab === 'revenue' && !document.hidden) renderRevenue();
-  if (e.key === 'calvings' || e.key === 'farmTier') invalidateCowHistory();
+  if (e.key === 'calvings' || e.key === 'farmTier' || e.key === 'extPreg') invalidateCowHistory();
   if (e.key === 'farmGroups' || e.key === 'excludedFarms') farmSettingsChanged();
   if (e.key === 'calvings' && isCowStatusTab(curTab) && !document.hidden) renderCowStatusTab(curTab);
   if ((e.key === 'calvings' || e.key === 'farmTier') && curTab === 'conception' && !document.hidden) renderConception();
@@ -1768,7 +1777,9 @@ const respStartOf = (name) => (LS.get('respStart', {}) || {})[name] || '';
 // 새 규칙 기록 = 새 단추로 저장(respMode) 또는 (단가 있는 농가 + 수정일 >= 시작일). 새 규칙 기록은 저장된 price만 청구, 감정 입력이 금액을 바꾸지 않음.
 // 그래서 시트만 받은 새 폰에서도 금액이 그대로이고, 옛 앱으로 시작일 이후에 넣은 기록(price 0)은 대표가 [첫 수정으로]를 누르기 전까지 청구 없음(더 받는 일은 없음).
 const isNewR = (r) => !!r.resp && (r.respMode === 'new' || (respFee(r.farm) > 0 && !!respStartOf(r.farm) && r.date >= respStartOf(r.farm)));
-// 새 규칙 농가의 기본 선택 제안: 같은 소·같은 농가에 앞선 책임수정 기록이 있고 (임신 확인으로 끊기지 않았으면; 200일 넘게 비어도 유산 추정이라 재수정, 대표 결정 2026-12-05)
+// 새 규칙 농가의 기본 선택 제안: 같은 소·같은 농가에 앞선 책임수정 기록이 있고 (임신 확인·분만·분만 추정으로 끊기지 않았으면; 300일 미만은 오래 비어도 유산 추정이라 재수정, 대표 결정 2026-12-05·12-30)
+// 목록에 잡힌 타사 수정이 그 사이에 있는지 (있으면 비어 있던 소라 분만으로 추정하지 않음)
+const otherBetween = (tag, from, to) => { const o = otherServices().get(tag); return !!o && o.d > from && o.d < to; };
 function respSuggest() {
   if (!st.farm || !st.cow) return { v: 'RF', why: '' };
   const tag = st.cow.mid + st.cow.nine, d = $('date').value || today();
@@ -1777,6 +1788,14 @@ function respSuggest() {
   if (!prev) return { v: 'RF', why: '앞선 책임수정 기록 없음 → 첫 수정' };
   const md = `${Number(prev.date.slice(5, 7))}/${Number(prev.date.slice(8, 10))}`;
   if (prev.preg === 'Y') return { v: 'RF', why: `${md} 수정 기록은 지난 산차 → 첫 수정` };
+  const calving = calvingOf(tag);
+  if (crossesCalving(prev.date, d, calving)) return { v: 'RF', why: `${md} 수정 뒤 분만 → 첫 수정` };
+  // 앞선 책임수정부터 오늘까지 사이에 300일 이상 빈 곳이 있으면 분만 추정 (일반 수정이 끼어 있어도 이어서 봄)
+  const rows = records().filter((r) => r.tag === tag && validDay(r.date) && r.date <= d);
+  for (const day of [...new Set(rows.map((r) => r.date)), d]) {
+    const p = day > prev.date && presumedPrev(tag, rows, day, calving);
+    if (p && p.date >= prev.date && !otherBetween(tag, p.date, day)) return { v: 'RF', why: `앞 수정 뒤 ${dayGap(day, p.date)}일 · 분만한 것으로 봄 → 첫 수정` };
+  }
   return { v: 'RN', why: `${md} 수정 기록 있음 → 재수정` };
 }
 const hasRespFee = (f) => !!f && respFee(f.name) > 0 && respNames().includes(f.name); // 명단에 있는 농가만 (단가만 남은 농가는 일반)
@@ -2081,14 +2100,15 @@ function farmCowInseminations() {
     for (const r of rows) {
       if (!service || dayGap(r.date, service.end) > 1 || crossesCalving(service.end, r.date, calving)) {
         const prev = service && { date: service.end, preg: service.result };
-        const round = nextCowRound(r.date, prev, service?.round, calving);
+        const round = nextCowRound(r.date, prev, service?.round, calving, tag);
+        if (service && !crossesCalving(service.end, r.date, calving) && presumedCalved(tag, service.end, r.date, service.result)) service.presumedCalved = true;
         service = { date: r.date, round, result: null, key, farmId };
         services.push(service);
       }
       if (r.preg === 'Y' || (r.preg === 'N' && service.result !== 'Y')) service.result = r.preg;
       service.end = r.date;
     }
-    for (const s of services) s.calved = !!calving && s.end < calving; // 분만 전 수정: 그 분만으로 한 주기가 끝남
+    for (const s of services) s.calved = !!s.presumedCalved || (!!calving && s.end < calving); // 분만 전 수정: 그 분만으로 한 주기가 끝남
     const cow = { tag, farm, ...(sourceId !== farmId ? { sourceId, sourceName: source?.name || last?.farm } : {}), lastDate: service.end, lastRec: listDate ? undefined : last, round: service.round };
     cows.push({ cow, services });
   }
@@ -2268,21 +2288,18 @@ function selectLastBatchCow() {
   if (!restoring) defaultPrice();
   checkDup(); validate();
 }
-// 배지 오른쪽 글: 정액을 고른 뒤의 결과. 혈통이 없어 못 구한 것은 배지가 말해 주므로 다시 쓰지 않는다.
+// 근친 칸 오른쪽 글: 정액을 고른 뒤의 결과 (고르기 전에는 칸만)
 function batchInb(c) {
-  if (!c.kpn) return '';
-  const a = cowChain(c), noTable = inbEstimate(c.kpn, a).missing.filter((x) => x.endsWith(' 표 없음'));
-  const { match, number, reason, alert } = inbParts(c.kpn, a);
-  const text = [match, number ? `${number}%` : reason === '아비 표 없음' ? noTable.join('·') : a[0] ? reason : '', alert].filter(Boolean).join(' · ');
-  return [text, number && noTable.length ? `(${noTable.join('·')})` : ''].filter(Boolean).join(' ');
+  return c.kpn ? inbText(c.kpn, cowChain(c)) : '';
 }
-// 카드 '근친도' 줄: 정액을 고르기 전에도 이 소의 혈통이 몇 대까지 있는지 보여 준다 (대표 지시 2026-12-24)
-// 아비부터 끊기지 않고 이어진 만큼 — 아비·외조부·외증조부 3대 / 아비·외조부 2대 / 아비 1대
-// 아비가 없으면: 종개협에 없는 소 '미등록'(U), 등록은 있으나 아비 KPN이 안 나온 소 '기초'(B), 아직 모르는 소 '미확인'(대표가 직접 검색할 소)
-function pedGens(a) {
-  const n = [0, 1, 2].findIndex((j) => !a[j]);
-  return n === 0 ? (pedUnreg(a) ? '미등록' : a[4] === 'B' ? '기초' : '미확인') : `${n < 0 ? 3 : n}대`;
+// 근친 줄의 칸 세 개 (대표 확정 2026-12-26): 자리는 늘 아비·외조부·외증조부. 아는 칸 ■, 모르는 칸 □. 등록 구분(미등록·기초)은 개체번호 옆 배지에만
+function pedCells(a) {
+  return [0, 1, 2].map((j) => `<i class="ped${a[j] ? ' on' : ''}"></i>`).join('');
 }
+function pedNames(a) {
+  return [0, 1, 2].map((j) => `${inbNames[j]} ${a[j] || '─'}`).join(' / ');
+}
+const openPeds = new WeakSet(); // 번호를 펼쳐 둔 카드
 // 카드 결과 (대표 아이디어 2026-12-04): ins 수정(기본) · preg 임신 · open 공태 · hold 보류(검진만) · '' 미선택
 const ACTS = { ins: '수정', preg: '임신', open: '공태', hold: '보류' };
 const cardAct = (c) => (Object.hasOwn(ACTS, c?.act) ? c.act : c?.act === '' ? '' : 'ins');
@@ -2525,7 +2542,7 @@ function batchSummary(c, history, full = false) {
 const cardPriceLabel = (c, recs) => {
   const rec = c && recs && recs.find((x) => x.id === 'r-' + c.cid);
   if (rec) return savedPriceLabel(rec);
-  return st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원`
+  return st.priceType === 'RF' ? `책임 첫 수정 ${won(st.priceFee)}원${/분만/.test(st.priceWhy) ? ' · ' + st.priceWhy : ''}`
     : st.priceType === 'RN' ? `책임 재수정 0원${st.priceWhy ? ' · ' + st.priceWhy : ''}`
     : st.priceType === 'R' ? oldRespPriceLabel(RESP_FEE, st.priceWhy) : '';
 };
@@ -2552,6 +2569,7 @@ function checkDup() {
     const act = cardAct(c), isIns = act === 'ins';
     const summary = batchSummary(c, history), summaryFull = batchSummary(c, history, true), dup = isIns ? history?.rows.find((r) => r.date === d) : null;
     const lastInsem = cowLastInsemText(farmById(cardFarmId(c, st.farm.id)) || st.farm, c);
+    const guess0 = isIns && validDay(d) ? presumedPrev(cowTag(c), history?.rows || [], d) : null, guess = guess0 && !otherBetween(cowTag(c), guess0.date, d) ? guess0 : null;
     const duplicateLabel = `${d} 중복 기록${dup?.time ? ` · ${dup.time}` : ''}`;
     const farmSemen = c.semenBy === 'farm';
     const hasSire = !!c.a?.[0], sireOpen = openBatchSires.has(c);
@@ -2584,8 +2602,9 @@ function checkDup() {
           </div>`}
         </div>
       </div>
-      ${isIns ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}">근친도 <span class="badge${cowChain(c)[0] ? '' : ' wait'}" data-ped>${pedGens(cowChain(c))}</span> <span data-inb>${esc(batchInb(c))}</span></div>` : ''}
+      ${isIns ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}"><button type="button" class="ped-btn" data-ped="${esc(i)}" aria-expanded="${openPeds.has(c)}" aria-label="근친 혈통 ${esc(pedNames(cowChain(c)))}">근친 <span data-cells>${pedCells(cowChain(c))}</span></button> <span data-inb>${esc(batchInb(c))}</span><div class="ped-names" data-ped-names${openPeds.has(c) ? '' : ' hidden'}>${esc(pedNames(cowChain(c)))}</div></div>` : ''}
       ${lastInsem ? `<div class="cow-history cow-last-insem">${lastInsem}</div>` : ''}
+      ${guess ? `<div class="calved-guess"><span>앞 수정 뒤 ${esc(dayGap(d, guess.date))}일 · 분만한 것으로 봄(1회차)</span><button type="button" class="x" data-was-open="${esc(guess.id)}">공태였음</button></div>` : ''}
       ${isIns && cardPriceLabel(c, recsNow) ? `<div class="batch-price">${esc(cardPriceLabel(c, recsNow))}</div>` : ''}
       ${why.length ? `<div class="mut batch-why" style="font-size:12px;margin-top:2px">${esc(why.join(' / '))}</div>` : ''}
       ${!isIns || hasSire ? '' : `<input class="batch-sire" id="batchSire${esc(i)}" data-sire-row="${esc(i)}" value="${esc(c.sireIn)}" inputmode="numeric" placeholder="아비 KPN (모르면 비워 두세요)" aria-label="${esc(tag)} 아비 KPN" autocomplete="off"${sireOpen ? '' : ' hidden'}>`}
@@ -2612,9 +2631,10 @@ $('batchList').addEventListener('input', (e) => {
   c.sireIn = b.value;
   const line = b.closest('.batch-item').querySelector('.batch-inb');
   if (line) {
-    const a = cowChain(c), ped = line.querySelector('[data-ped]');
+    const a = cowChain(c), names = pedNames(a);
     line.querySelector('[data-inb]').textContent = batchInb(c); line.style.color = inbTone(c.kpn, a);
-    ped.textContent = pedGens(a); ped.classList.toggle('wait', !a[0]);
+    line.querySelector('[data-cells]').innerHTML = pedCells(a); line.querySelector('[data-ped-names]').textContent = names;
+    line.querySelector('[data-ped]').setAttribute('aria-label', `근친 혈통 ${names}`);
   }
   saveDraft();
 });
@@ -2637,6 +2657,17 @@ $('batchList').addEventListener('click', (e) => {
     b.setAttribute('aria-expanded', String(open));
     input.hidden = !open;
     if (open) input.focus();
+  }
+  if (b.hasAttribute('data-ped')) {
+    const c = st.batch[+b.dataset.ped], open = !openPeds.has(c);
+    if (open) openPeds.add(c); else openPeds.delete(c);
+    b.setAttribute('aria-expanded', String(open));
+    b.closest('.batch-inb').querySelector('[data-ped-names]').hidden = !open;
+    return;
+  }
+  if (b.hasAttribute('data-was-open')) {
+    if (setPreg(b.dataset.wasOpen, 'N')) { defaultPrice(); checkDup(); validate(); saveDraft(); }
+    return;
   }
   if (b.hasAttribute('data-kpn-row')) {
     const c = st.batch[+b.dataset.kpnRow];
@@ -3367,8 +3398,10 @@ const dayGap = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 const calvDay = (tag) => { const d = typeof CALV === 'object' && CALV ? CALV[tag] : null; return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; };
 const heatStart = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d <= r.date && !crossesCalving(d, r.date, calvDay(r.tag))).sort().reverse().reduce((start, d) => (dayGap(start, d) <= 1 ? d : start), r.date); // 하루 간격으로 이어진 연수정의 첫날
 const heatEnd = (r) => (BYTAG.get(r.tag) || []).map((x) => x.date).filter((d) => d >= r.date && !crossesCalving(r.date, d, calvDay(r.tag))).sort().reduce((end, d) => (dayGap(d, end) <= 1 ? d : end), r.date); // 하루 간격으로 이어진 연수정의 마지막 날
-const pstate = (r) => r.preg || ((BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1 && !crossesCalving(r.date, x.date, calvDay(r.tag))) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
-const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', O: '' };
+// 'C' 분만 추정: 이 발정 바로 다음 수정이 300일 이상 뒤이고 공태 기록이 없음
+const calvedLater = (r) => { const end = heatEnd(r), rows = BYTAG.get(r.tag) || [], next = rows.map((x) => x.date).filter((d) => d > end).sort()[0]; return !!next && !crossesCalving(end, next, calvDay(r.tag)) && !rows.some((x) => x.preg === 'N' && x.date >= heatStart(r) && x.date <= end) && presumedCalved(r.tag, end, next, r.preg); };
+const pstate = (r) => r.preg || (calvedLater(r) ? 'C' : (BYTAG.get(r.tag) || []).some((x) => dayGap(x.date, heatEnd(r)) > 1 && !crossesCalving(r.date, x.date, calvDay(r.tag))) ? 'R' : ((BYTAG.get(r.tag) || []).filter((x) => x.id !== r.id && x.preg && x.date >= heatStart(r) && x.date <= heatEnd(r)).sort((x, y) => (y.preg === 'Y') - (x.preg === 'Y'))[0] || {}).preg || (r.hist && !r.resp && r.date < PREG_FROM ? 'O' : null));
+const PLABEL = { Y: '임신', N: '공태', R: '재수정 · 공태', C: '분만 추정', O: '' };
 const priceLabel = (r) => {
   const p = pstate(r);
   if (!r.resp) return won(r.price);
@@ -3497,6 +3530,7 @@ function extPregWrite(change) {
   const next = change({ ...cur.map });
   if (!next) return false;
   if (!LS.set('extPreg', next)) { toast('저장 안 됨'); return false; }
+  invalidateCowHistory(); // 그 사이 공태·타사 수정은 분만 추정(회차)에 쓰임
   return true;
 }
 const validExt = (e) => !!e && typeof e === 'object' && !e.deleted && typeof e.tag === 'string' && /^\d{12}$/.test(e.tag) && e.farmId != null
@@ -4306,17 +4340,39 @@ $('pregLogList').addEventListener('click', (e) => {
 // ---------- 감정리스트 (카톡·문자 복붙용) ----------
 // 수정회차: 같은 소의 수정 기록을 날짜순으로 세되,
 //  · 다음 날(1일 간격) 다시 한 수정만 같은 발정(같은 회차). 2일 이상 간격은 새 회차 (대표 결정 2026-12-01: 발정이 아니면 수정하지 않음)
-//  · 임신(Y) 확인 뒤에는 분만한 것으로 보고 1회차부터 다시. 200일 넘게 비어도 재수정으로 회차를 잇는다 (대표 결정 2026-12-05: 유산 추정)
+//  · 임신(Y) 확인 뒤에는 분만한 것으로 보고 1회차부터 다시. 300일 미만이면 오래 비어도 재수정으로 회차를 잇는다 (대표 결정 2026-12-05: 유산 추정)
+//  · 300일 이상이고 공태 기록이 없으면 분만 추정 → 1회차 (대표 결정 2026-12-30)
 const kpnName = (k) => (/^\d+$/.test(String(k)) ? 'KPN' + k : String(k || ''));
 const compareCowRecords = (a, b) => a.date.localeCompare(b.date) || String(a.created || '').localeCompare(String(b.created || ''));
 // 분만(calving, 기록된 분만일)이 기준점 (대표 결정 2026-12-05): 분만 뒤 첫 수정은 항상 1회차. 회차·연수정 묶기·감정 승계 모두 이 한 함수로 경계를 판단
 const crossesCalving = (before, after, calving) => !!calving && before < calving && after >= calving;
-function nextCowRound(date, prev, round, calving) {
+// 분만 추정 (대표 결정 2026-12-30): 앞 수정에서 300일 이상 지나 다시 수정했고 앞 수정에 공태 기록이 없으면 그 사이 분만한 것으로 보고 1회차부터 센다.
+// 아니었던 소는 대표가 앞 수정을 '공태였음'으로 적는다. 회차·책임수정 첫 수정 판정에만 쓰고 확정 임신으로는 세지 않는다.
+// 그 사이 다른 수정사의 수정이나 공태 감정이 적혀 있으면 비어 있던 소이므로 추정하지 않는다.
+const CALVED_GAP_DAY = 300;
+function presumedCalved(tag, from, to, preg) {
+  if (preg === 'N' || !(dayGap(to, from) >= CALVED_GAP_DAY)) return false;
+  return !Object.values(extPregMap()).some((e) => validExt(e) && e.tag === tag && extDay(e) > from && extDay(e) < to && (e.result === 'N' || e.svc));
+}
+// 날짜순 기록에서 i번째가 속한 발정(하루 간격 연수정)의 감정. 임신이 공태보다 먼저
+function heatPreg(rows, i, calving) {
+  let preg = rows[i].preg || null;
+  for (let j = i; preg !== 'Y' && j > 0 && dayGap(rows[j].date, rows[j - 1].date) <= 1 && !crossesCalving(rows[j - 1].date, rows[j].date, calving); j--) preg = rows[j - 1].preg === 'Y' ? 'Y' : preg || rows[j - 1].preg || null;
+  return preg;
+}
+// date에 하는 수정이 '분만 추정'으로 1회차가 되면 그 앞 수정 기록을, 아니면 null
+function presumedPrev(tag, rows, date, calving = calvingOf(tag)) {
+  const list = rows.filter((r) => validDay(r.date) && r.date < date).sort(compareCowRecords), prev = list.at(-1);
+  if (!prev || crossesCalving(prev.date, date, calving)) return null;
+  const preg = heatPreg(list, list.length - 1, calving);
+  return preg !== 'Y' && presumedCalved(tag, prev.date, date, preg) ? prev : null;
+}
+function nextCowRound(date, prev, round, calving, tag) {
   if (!prev) return 1;
   if (crossesCalving(prev.date, date, calving)) return 1; // 분만이 연수정 묶기보다 먼저 (10/17 수정, 10/18 분만 뒤 수정은 다른 회)
   const gap = dayGap(date, prev.date);
   if (gap <= 1) return round; // 다음 날까지는 같은 발정 (앞 기록 감정과 무관, 수태율과 같은 규칙)
-  if (prev.preg === 'Y') return 1; // 200일 넘게 비어도 재수정 = 유산 추정, 회차를 잇는다 (대표 결정 2026-12-05)
+  if (prev.preg === 'Y' || presumedCalved(tag, prev.date, date, prev.preg)) return 1; // 300일 미만은 오래 비어도 재수정 = 유산 추정, 회차를 잇는다 (대표 결정 2026-12-05·12-30)
   return round + 1;
 }
 function cowRounds(groups) {
@@ -4326,10 +4382,10 @@ function cowRounds(groups) {
     const calving = rs.length ? calvingOf(rs[0].tag, calvings) : null;
     let n = 0, prev = null;
     for (const r of rs) {
-      n = nextCowRound(r.date, prev, n, calving);
+      n = nextCowRound(r.date, prev, n, calving, r.tag);
       out.set(r.id, n);
-      // 같은 발정 중 앞 기록에 남긴 임신 확인도 다음 회차를 초기화한다.
-      prev = prev?.preg === 'Y' && dayGap(r.date, prev.date) <= 1 && !crossesCalving(prev.date, r.date, calving) ? { date: r.date, preg: 'Y' } : r; // 분만을 넘으면 앞 발정의 임신 승계를 끊음
+      // 같은 발정 중 앞 기록에 남긴 임신 확인도 다음 회차를 초기화한다. 공태도 이어받아 분만으로 추정하지 않게 한다.
+      prev = (prev?.preg === 'Y' || (prev?.preg === 'N' && !r.preg)) && dayGap(r.date, prev.date) <= 1 && !crossesCalving(prev.date, r.date, calving) ? { date: r.date, preg: prev.preg } : r; // 분만을 넘으면 앞 발정의 임신 승계를 끊음
     }
   }
   return out;
@@ -4338,7 +4394,7 @@ function cowRounds(groups) {
 function conceptionOutcome(service, next, now) {
   if (service.result === 'Y') return 'confirmed';
   if (service.result !== 'N' && service.calved) return 'calved'; // 분만 기록이 뒤에 있는 미감정 수정은 추정임신으로 세지 않음
-  if (service.result === 'N' || next) return 'open'; // 재수정이 있으면 간격과 상관없이 공태 (200일 넘으면 유산 추정, 대표 결정 2026-12-05)
+  if (service.result === 'N' || next) return 'open'; // 재수정이 있으면 공태 (300일 미만은 유산 추정, 대표 결정 2026-12-05. 300일 이상은 위의 분만 추정)
   if (next || now - Date.parse(service.end) >= PRESUMED_PREG_DAYS * 864e5) return 'presumed';
   return 'pending';
 }
@@ -4418,7 +4474,7 @@ function performanceOutcome(service, next, now, dueDays) {
   // 감정 결과(N)는 바로 공태. 결과 없이 재수정만 된 것은 기준일이 지나야 공태로 센다 (같은 시점에서 비교, 대표 결정 2026-12-08 재검수)
   if (base === 'open') return service.result === 'N' || late0 >= 0 ? { s: 'F' } : { s: 'W' };
   // 분만 기록만 있고 감정은 없음 → 확정 임신으로 세지 않음(U). 단 분만 전에 같은 주기로 재수정했으면 앞 수정은 공태(F)
-  if (base === 'calved') return next?.calved ? (late0 >= 0 ? { s: 'F' } : { s: 'W' }) : { s: 'U', why: 'calved' };
+  if (base === 'calved') return next?.calved && !service.presumedCalved ? (late0 >= 0 ? { s: 'F' } : { s: 'W' }) : { s: 'U', why: 'calved' };
   if (base === 'presumed') return { s: 'U', why: 'presumed', late: Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays };
   const late = Math.floor((now - Date.parse(service.end)) / 864e5) - dueDays;
   return late >= 0 ? { s: 'U', why: 'overdue', late } : { s: 'W' };
@@ -4472,7 +4528,7 @@ const pctText = (v) => (v == null ? '산출 불가' : `${v.toFixed(1).replace(/\
 // 판정 대상(기준일이 지난 수정) 중 기준일까지 재수정·공태가 없었던 비율 = (P+U) ÷ (P+F+U). 감정 확인 임신율은 아래 줄에 따로
 function perfCard(title, mean, st) {
   const few = st.n < 20 ? '<span class="perf-few">표본 적음</span>' : '';
-  const why = [st.overdue && `기한 초과 ${st.overdue}`, st.presumed && `추정임신 ${st.presumed}`, st.calved && `분만 기록만 ${st.calved}`].filter(Boolean).join(' · ');
+  const why = [st.overdue && `기한 초과 ${st.overdue}`, st.presumed && `추정임신 ${st.presumed}`, st.calved && `분만 기록·추정 ${st.calved}`].filter(Boolean).join(' · ');
   return `<div class="card perf-card"><h2>${esc(title)}${few}</h2>
     <div class="perf-big"><span${st.high == null ? '' : ` data-anim-key="perf-${esc(title)}" data-anim-num="${st.high}" data-anim-decimals="1" data-anim-trim="1" data-anim-suffix="%"`}>${esc(pctText(st.high))}</span><small>재발정 없음 ${esc(st.n - st.F)} / 판정 대상 ${esc(st.n)}</small></div>
     <div class="perf-line"><span>재수정·공태<small>기준일 뒤 다시 수정했거나 감정에서 공태</small></span><b>${esc(st.F)}건</b></div>
@@ -6307,7 +6363,8 @@ function recordRoundContext(rs) {
     if (i < 0) return null;
     const prev = rows[i - 1], gap = prev ? dayGap(r.date, prev.date) : null;
     const prevText = prev ? [ymd(prev.date), prev.kpn ? kpnName(prev.kpn) : '', gap > 0 ? `${gap}일 전` : '같은 날', prev.preg === 'Y' ? '임신 확인' : prev.preg === 'N' ? '공태' : ''].filter(Boolean).join(' · ') : '';
-    return { round: rounds.get(r.id) || 1, sameHeat: gap === 1 && rounds.get(prev.id) === rounds.get(r.id) && !crossesCalving(prev.date, r.date, calvingOf(r.tag, calvings)), prevText, memo: memoBrief(prev?.memo) };
+    const guess = presumedPrev(r.tag, rows, r.date, calvingOf(r.tag, calvings));
+    return { round: rounds.get(r.id) || 1, guessId: guess?.id, sameHeat: gap === 1 && rounds.get(prev.id) === rounds.get(r.id) && !crossesCalving(prev.date, r.date, calvingOf(r.tag, calvings)), prevText, memo: memoBrief(prev?.memo) };
   };
 }
 // 받은 표시: 언제 어떻게 받았는지 헷갈리지 않게 방법까지 적는다
@@ -6323,6 +6380,7 @@ function recCard(r, editable = false, ctx = null) {
         <div class="rec-tag">${cowStatusTagHtml(r.tag, r.farmId ?? recordFarm(r)?.id)}</div>
         <div class="t">${esc(fl(r.farm, ownerOf(r.farmId, r.owner)))}${ctx ? ` <span class="badge">${esc(ctx.round)}회차${ctx.sameHeat ? ' · 연수정' : ''}</span>` : ''}</div>
         ${ctx && ctx.prevText !== undefined ? `<div class="mut">${ctx.prevText ? `전 수정 ${esc(ctx.prevText)}` : '앱 기록상 첫 수정'}${ctx.memo ? ` · ${esc(ctx.memo)}` : ''}</div>` : ''}
+        ${ctx?.guessId ? `<div class="calved-guess"><span>300일 넘어 분만한 것으로 봄</span><button type="button" class="x" data-was-open="${esc(ctx.guessId)}" data-of="${esc(r.id)}">공태였음</button></div>` : ''}
         <div class="mut">${esc(r.date.slice(5))} ${esc(r.time)} · ${kpnMark(esc(r.kpn))} · ${esc(priceLabel(r))}${semenFee(r) && (due(r) > 0 || extraOf(r)) ? '+정액 ' + esc(won(semenFee(r))) : ''}${semen ? ` · ${semen}` : ''}${r.semenCost != null ? ` · 정액비 ${esc(won(r.semenCost))}원` : ''}</div>
         <div class="mut">${r.paid ? `<span class="badge paid">${esc(payBrief(r))}</span>${r.discount || extraOf(r, 'discount') ? ' 깎아 줌 ' + esc(won((Number(r.discount) || 0) + extraOf(r, 'discount'))) : ''} · ${esc(new Date(r.paidAt).toLocaleDateString('ko-KR'))}` : billable(r) ? `<span class="badge due">못 받음 ${esc(won(owe(r)))}</span>` : ''}
           ${(() => { const p = pstate(r); return p === null ? '<span class="badge wait">감정 대기</span>' : PLABEL[p] ? `<span class="badge">${esc(PLABEL[p])}</span>` : ''; })()}</div>
@@ -6487,6 +6545,12 @@ function recClick(e) {
   const fb = e.target.closest('[data-first]'); if (fb) return setFirst(fb.dataset.first);
   const p = e.target.closest('[data-pay]'); if (p) return openPay([p.dataset.pay]);
   const u = e.target.closest('[data-undo]'); if (u) return undoPay(u.dataset.undo);
+  const wo = e.target.closest('[data-was-open]'); // 분만 추정이 아니었던 소: 앞 수정을 공태로 → 회차가 이어짐
+  if (wo) {
+    const of = records().find((x) => x.id === wo.dataset.of);
+    if (setPreg(wo.dataset.wasOpen, 'N') && of?.resp && Number(of.price) > 0) toast(`회차만 바뀌었습니다. 이 수정의 청구 ${won(of.price)}원은 그대로입니다`);
+    return;
+  }
   const pu = e.target.closest('[data-pregundo]'); if (pu) return setPreg(pu.dataset.pregundo, null);
   const rv = e.target.closest('[data-revive]');
   if (rv) { // 지운 기록 되살리기
