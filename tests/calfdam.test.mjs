@@ -25,7 +25,7 @@ ${cut('let CALFDAM =', 'function cowMarkText(')}
 test('모양이 하나라도 틀리면 통째로 쓰지 않는다', () => {
   const { app } = make();
   assert.equal(app.parseCalfDams(book([row()])).length, 1);
-  for (const bad of [null, {}, { v: 2, rows: [] }, book([row(), null]), book([row({ 0: '123' })]), book([row({ 2: '12/14' })]), book([row({ 8: 0 })]), book([row({ 9: '500' })])]) assert.equal(app.parseCalfDams(bad), null);
+  for (const bad of [null, {}, { v: 2, rows: [] }, book([row(), null]), book([row({ 0: '123' })]), book([row({ 2: '12/14' })]), book([row({ 2: 20401214 })]), book([row({ 8: 0 })]), book([row({ 9: '500' })])]) assert.equal(app.parseCalfDams(bad), null);
 });
 test('지수는 시세를 100으로, 여러 마리면 평균. 비교 없는 송아지는 평균에서 뺀다', () => {
   const { app, show } = make();
@@ -42,10 +42,11 @@ test('농가 평균과 견주고, 모두 비교가 없으면 낙찰가만', () =
   assert.match(app.calfCard(A), /평균 100 \(2두\)보다 12 높음/); assert.match(app.calfCard(A), /&lt;가상/); assert.match(app.calfCard(B), /12 낮음/);
   assert.match(app.calfCard('002000000003'), /560만<\/b><span class="gen-top t3">비교 없음/);
 });
-test('농가를 옮긴 소는 마지막에 판 농가에서 판 것만 그 농가 평균과 견준다', () => {
+test('여러 농가에서 판 소와 농장을 모르는 소는 농가 평균과 견주지 않는다', () => {
   const { app, show } = make();
-  show([row(), row({ 1: '샬롬', 2: '20391201', 8: 400 }), row({ 0: B, 8: 440 })]); // A: 112(F900)·80(샬롬), B: 88
-  assert.match(app.calfCard(A), /평균 100 \(2두\)보다 12 높음/);
+  show([row(), row({ 1: 'F901', 2: '20391201', 8: 400 }), row({ 0: B, 8: 440 })]);
+  assert.doesNotMatch(app.calfCard(A), / 평균 \d/); assert.match(app.calfCard(B), /평균 100 \(2두\)보다 12 낮음/);
+  show([row({ 1: '농장 확인 필요' }), row({ 0: B, 1: '농장 확인 필요', 8: 440 })]); assert.doesNotMatch(app.calfCard(A), / 평균 \d/);
   show([row({ 8: 201, 9: 200 })]); assert.match(app.calfCard(A), /<b>101<\/b>/); // 100.5는 올림
 });
 test('다른 시트로 바꾸면 앞 시트 카드를 지운다', async () => {

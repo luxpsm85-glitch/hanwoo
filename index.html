@@ -2078,7 +2078,7 @@ function genomeCard(tag) {
 let CALFDAM = new Map(), CALFFARM = new Map(); // 어미번호 → 판매(최근 먼저), 농가번호 → {n, avg}
 function parseCalfDams(o) {
   if (!o || o.v !== 1 || !Array.isArray(o.rows)) return null;
-  const rows = o.rows.map((r) => ({ tag: r?.[0], farm: r?.[1], day: /^\d{8}$/.test(r?.[2]) ? `${r[2].slice(0, 4)}-${r[2].slice(4, 6)}-${r[2].slice(6)}` : '', market: r?.[3], sex: r?.[4], month: r?.[5], kpn: r?.[6], parity: r?.[7], price: r?.[8], mid: r?.[9], n: r?.[10], rank: r?.[11], wide: r?.[12] }));
+  const rows = o.rows.map((r) => ({ tag: r?.[0], farm: r?.[1], day: typeof r?.[2] === 'string' && /^\d{8}$/.test(r[2]) ? `${r[2].slice(0, 4)}-${r[2].slice(4, 6)}-${r[2].slice(6)}` : '', market: r?.[3], sex: r?.[4], month: r?.[5], kpn: r?.[6], parity: r?.[7], price: r?.[8], mid: r?.[9], n: r?.[10], rank: r?.[11], wide: r?.[12] }));
   return rows.every((s) => /^\d{12}$/.test(s.tag) && s.farm && s.day && s.price > 0 && [s.month, s.price, s.mid, s.n, s.rank].every(Number.isFinite)) ? rows : null; // 일부만 맞는 자료로 지수를 내지 않는다
 }
 const calfIndex = (s) => s.mid > 0 ? s.price * 100 / s.mid : null;
@@ -2096,8 +2096,8 @@ function calfCard(tag) {
   const own = calfAvg(list), key = 'calf:' + tag, farm = CALFFARM.get(list[0].farm), man = (x) => x.toLocaleString('ko-KR') + '만';
   const rows = list.map((s) => { const x = calfIndex(s); return `<div><div class="calf-row"><b>${man(s.price)}</b><span>${x === null ? '비교할 소 적음' : `시세 ${man(s.mid)} · ${esc(s.rank)}위/${esc(s.n)}두 · <b>지수 ${Math.round(x)}</b>`}</span></div>
     <div class="mut">${esc(s.day.slice(2).replace(/-/g, '.'))} ${esc(s.market)} · ${esc(s.month)}개월 ${esc(s.sex)}${s.kpn ? ' · ' + esc(s.kpn) : ''}${Number(s.parity) ? ` · ${esc(s.parity)}산` : ''}${s.wide ? ' · 앞뒤 한 달까지 비교' : ''}</div></div>`; }).join('');
-  const here = calfAvg(list.filter((s) => s.farm === list[0].farm)), gap = here && farm ? here.avg - farm.avg : 0; // 다른 농가에서 판 것은 이 농가 평균과 견주지 않는다
-  const versus = here && farm && farm.n > here.n ? `<div>${esc(farmById(list[0].farm)?.name || (/^F\d+$/.test(list[0].farm) ? '판 농가' : list[0].farm))} 평균 ${farm.avg} (${farm.n}두)${gap ? `보다 ${Math.abs(gap)} ${gap > 0 ? '높음' : '낮음'}` : '과 같음'}</div>` : '';
+  const one = list.every((s) => s.farm === list[0].farm) && list[0].farm !== '농장 확인 필요', gap = own && farm ? own.avg - farm.avg : 0; // 여러 농가에서 판 소는 한 농가 평균과 견주지 않는다
+  const versus = one && own && farm && farm.n > own.n ? `<div>${esc(farmById(list[0].farm)?.name || (/^F\d+$/.test(list[0].farm) ? '판 농가' : list[0].farm))} 평균 ${farm.avg} (${farm.n}두)${gap ? `보다 ${Math.abs(gap)} ${gap > 0 ? '높음' : '낮음'}` : '과 같음'}</div>` : '';
   return `<details class="gen-card" data-gen="${esc(key)}"${openGens.has(key) ? ' open' : ''}><summary><span class="gen-label">송아지값</span>${own ? `<b>${own.avg}</b><span class="gen-top t${calfTier(own.avg)}">${calfWord(own.avg)}</span>` : `<b>${man(list[0].price)}</b><span class="gen-top t3">비교 없음</span>`}<span class="gen-label">${list.length}두</span></summary>
     <div class="calf-sales">${rows}${versus}</div><div class="gen-note">100 = 같은 장날·성별·월령 낙찰 중앙값. 체중은 빠져 있음${own && own.n < 3 ? `. 비교한 송아지가 아직 ${own.n}두라 참고만` : ''}</div></details>`;
 }
@@ -2110,6 +2110,7 @@ async function refreshCalfDams() {
   calfDamBusy = true;
   try {
     for (const name of ['calfdams', 'calfdams2']) { // 올리다 실패해 비었거나 깨졌으면 예비 자리
+      if (LS.get('sheetUrl', '') !== url) return;
       let data = null; try { data = JSON.parse((await sheetCall('stashGet', { name })).data); } catch (e) { /* 다음 자리 */ }
       const rows = parseCalfDams(data);
       if (!rows) continue;
