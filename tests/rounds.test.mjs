@@ -50,3 +50,8 @@ test('300일 뒤 재수정: 연수정 한쪽의 임신 확인을 따르고(분�
   assert.deepEqual(st([R('a', '2026-01-01', 'Y'), R('b', '2026-01-02'), R('c', '2026-12-01')]), ['Y', 'Y', null]);
   assert.deepEqual(st([R('a', '2026-01-01'), { ...R('b', '2026-10-28'), otherSvc: '2026-06-01' }]), ['R', null]);
 });
+test('타사 수정으로 분만 추정이면 우리 앞 수정은 재수정 공태(R)', () => {
+  const api = env({}), rs = [R('a', '2025-01-01'), { ...R('b', '2026-01-01'), otherSvc: '2025-02-01' }];
+  api.refreshLater(rs);
+  assert.deepEqual(rs.map((r) => api.pstate(r)), ['R', null]);
+});

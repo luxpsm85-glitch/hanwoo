@@ -338,3 +338,13 @@ test('성과지표: 실제 분만으로 끝난 앞 수정은 다음 산차가 �
   assert.equal(api.performanceYear(sv, '2024', Date.parse('2026-12-30'), 60)[0].s, 'U');
   assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-10-28')], { ext: { x: { tag: TAG, result: 'N', svc: '', at: '2026-10-28T00:00:00Z' } } })[0], [1, 2]);
 });
+test('분만 추정: 타사 수정으로 분만한 것으로 보면 우리 앞 수정은 공태, 단추도 없음', () => {
+  for (const preg of [null, 'N']) {
+    const rows = [R('F1', '2025-01-01', preg), { ...R('F1', '2026-01-01'), otherSvc: '2025-02-01' }], [m, cow] = roundsOf(rows);
+    assert.deepEqual(m, [1, 1]);
+    const api = make({ records: rows });
+    assert.equal(api.performanceYear(cow.services, '2025', Date.parse('2026-12-30'), 60)[0].s, 'F');
+    assert.equal(api.presumedPrev(TAG, rows, '2026-01-01', null, '2025-02-01'), null);
+  }
+  assert.deepEqual(roundsOf([R('F1', '2026-01-01'), R('F1', '2026-01-02'), R('F1', '2026-01-03'), R('F1', '2026-12-01')], { ext: { x: { tag: TAG, result: 'N', svc: '2026-01-01', at: '2026-03-01T00:00:00Z' } } })[0], [1, 1, 1, 2]);
+});

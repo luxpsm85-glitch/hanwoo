@@ -19,7 +19,7 @@ function setup(records, more = {}, day = '2027-02-01') {
     allRecs: () => LS.get('records', []), records: () => LS.get('records', []).filter((r) => !r.deleted), saveAll: (r) => LS.set('records', r),
     sameGroup: (a, b) => a === b, holdState: () => { const list = LS.get('holds', []); return { list, valid: list, broken: false }; },
     extPregMap: () => LS.get('extPreg', {}), extPregRead: () => ({ map: LS.get('extPreg', {}), broken: false }),
-    editPedigree: () => ({ cow: null, sireIn: null }), recordFarm: () => null, inbFor: () => null, cowChain: () => [],
+    editPedigree: () => ({ cow: null, sireIn: null }), recordFarm: () => null, inbFor: () => null, otherSvcBefore: () => undefined, cowChain: () => [],
     confirm: (m) => { asked.push(m); return true; }, today: () => day, daysAgo: (d) => (Date.parse(day) - Date.parse(d)) / 864e5, localDay: (s) => s.slice(0, 10),
     pickCow: (c) => { ctx.picked = c; return true; },
     $: (id) => (dom[id] ??= { classList: { on: {}, toggle(k, v) { this.on[k] = v; } } }),

@@ -27,7 +27,7 @@ const source = [
   ...['isNoTag', 'tagWithFour', 'cowTag', 'esc', 'fl', 'dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'otherSvcBefore', 'shiftDay',
     'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'SEMEN_FEE', 'farmAskOf', 'semenFee', 'extraOf', 'semenDue', 'owe', 'depOrder', 'isHerdPregPending',
     'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'canFirst', 'farmInputBusy'].map(decl),
-  ...['cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'priceOptions', 'holdState', 'refreshBatchCows',
+  ...['cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'respJudge', 'priceOptions', 'holdState', 'refreshBatchCows',
     'activeDraftFarmFields', 'restoreDraftFarm', 'restoreDraftPrice', 'restorePendingDraft', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'presumedCalved', 'heatPreg', 'presumedPrev', 'nextCowRound',
     'supersededCows', 'farmTierOf', 'pregListOf', 'pregText', 'pregSearchPool', 'cowStatusGroups',
     'farmCowPool', 'saveExtPreg', 'extLabel', 'markReplacedFarms', 'copyLocalFarmCows',
