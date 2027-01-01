@@ -3276,9 +3276,11 @@ function farmScore(q, name) {
   }
   return 0;
 }
-// 농가명·농장주 양쪽으로 찾고 점수 순 정렬 (입력·미수·감정대기 공통)
+// 함께 찾을 이름(배우자 등). 시트 농가 목록의 등급 칸에 실려 온다(코어 tools/upload_to_sheet.mjs). 농장주 이름은 한우AI 대조에 쓰여 바꾸지 않는다
+const farmAka = (id) => { const v = farmById(id)?.grade?.aka; return Array.isArray(v) ? v.filter((n) => typeof n === 'string' && n) : []; };
+// 농가명·농장주·함께 찾을 이름으로 찾고 점수 순 정렬 (입력·미수·감정대기 공통)
 function rankFarms(q, items) {
-  let list = items.map((x) => ({ ...x, s: Math.max(farmScore(q, x.name), farmScore(q, x.owner) - 0.1) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
+  let list = items.map((x) => ({ ...x, s: Math.max(farmScore(q, x.name), farmScore(q, x.owner) - 0.1, ...farmAka(x.id).map((n) => farmScore(q, n) - 0.1)) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
   // 2글자 검색에서 정확히 맞는 농가가 있으면 오타 후보는 빼서 헷갈리지 않게
   if (q.length < 3 && list.some((x) => x.s >= 2)) list = list.filter((x) => x.s >= 2);
   return list;
@@ -3286,7 +3288,7 @@ function rankFarms(q, items) {
 function farmMatches(q, items = FARMS) {
   if (!isCho(q)) return rankFarms(q, items);
   return items.map((f) => {
-    const initials = [chosung(f.name), chosung(f.owner || '')];
+    const initials = [f.name, f.owner || '', ...farmAka(f.id)].map(chosung);
     const s = initials.some((c) => c.startsWith(q)) ? 3 : initials.some((c) => c.includes(q)) ? 2 : 0;
     return { ...f, s };
   }).filter((f) => f.s).sort((a, b) => b.s - a.s);
