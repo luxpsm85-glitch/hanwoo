@@ -2125,7 +2125,7 @@ function pastCard(tag, rows, cow, farm, day = today()) {
   const near = (d) => list.some((r) => Math.abs(dayGap(r.date, d)) <= 1);
   const all = Object.values(extPregMap()).filter((e) => validExt(e) && e.tag === tag);
   const exts = all.filter((e) => !e.svc || currentExt(all.filter((x) => x.svc === e.svc)) === e); // 같은 타사 수정을 두 번 감정했으면 나중 것만
-  const later = [...all.map(extDay), ...list.map((r) => r.otherSvc), cow?.ld].filter((d) => validDay(d) && !near(d)); // 다른 수정사의 수정·감정일
+  const later = [...all.filter((e) => !e.svc).map(extDay), ...[...all.map((e) => e.svc), ...list.map((r) => r.otherSvc), cow?.ld].filter((d) => validDay(d) && !near(d))]; // 다른 수정사의 수정·감정일
   const items = list.map((r, i) => {
     const p = pstate(r), gap = i ? dayGap(r.date, list[i - 1].date) : 0, n = dayGap(day, heatEnd(r)); // 연수정은 마지막 날부터 센다
     const state = p !== null ? PLABEL[p] || '' : calving > r.date || later.some((d) => d > r.date) ? '' : n < PRESUMED_PREG_DAYS ? '감정대기' : n < BREED_WAIT_DAY ? '추정임신' : '분만예정 지남'; // 뒤에 분만이나 타사 수정·감정이 있으면 그 줄이 답
@@ -5311,7 +5311,7 @@ async function depRefresh(manual) {
       keep.push(d);
     }
     depList = keep.map((d) => { const old = depList.find((x) => x.key === d.key); return old ? { ...d, farmId: old.farmId, sel: old.sel } : d; });
-  } catch (e) { error = e; if (e.tell) depList = []; } // 다른 중계로 바뀐 것일 수 있어 앞에서 받은 입금을 남겨 두지 않는다
+  } catch (e) { error = e; } // 실패하면 목록을 그대로 둔다: 비우면 손으로 고른 농가가 지워져 자동 수금이 다른 농가로 갈 수 있다
   depBusy = false;
   if (autoN) { toast(`입금 자동 수금 ${autoN}건`); renderList(); sync(); }
   if (error && (manual || error.tell)) toast(`입금 목록을 못 받았습니다 (${error.message})`);

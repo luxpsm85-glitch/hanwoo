@@ -110,3 +110,7 @@ test('뒤에 타사 감정이 있으면 앞 수정은 상태를 비우고, 같�
   const recs = [rec('a', '2040-07-01')], m = make({ recs, ext: { x: e('Y', '2040-11-01'), y: e('N', '2040-11-20') } }), h = m.pastCard(A, recs, {}, m.farms[0]);
   assert.doesNotMatch(h, /추정임신|<b>임신/); assert.match(h, /수정 2건/); assert.match(h, /<b>공태/);
 });
+test('수정일을 모르는 타사 감정이 바로 다음 날이어도 앞 수정을 추정임신으로 두지 않는다', () => {
+  const recs = [rec('a', '2040-06-01')], m = make({ recs, ext: { x: { farmId: 'F1', tag: A, result: 'Y', svc: '', at: '2040-06-02T01:00:00Z' } } });
+  assert.doesNotMatch(m.pastCard(A, recs, {}, m.farms[0]), /추정임신|지남/);
+});
