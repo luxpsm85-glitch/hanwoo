@@ -11,20 +11,20 @@ const decl = (n) => cut(`const ${n} =`, '\n');
 const day = '2040-12-30', A = '002000000001', B = '002000000002', C = '002000000003';
 const cow = (tag, o = {}) => ({ mid: tag.slice(0, 3), nine: tag.slice(3), ...o });
 const rec = (id, date, o = {}) => ({ id, tag: A, date, farmId: 'F1', farm: '가상1', kpn: 'KPN1', preg: null, ...o });
-function make({ recs = [], calvings = {}, ext = {}, confirm = () => true } = {}) {
+function make({ recs = [], calvings = {}, ext = {}, other, confirm = () => true } = {}) {
   const store = { records: recs, calvings, extPreg: ext }, asked = [];
   const ctx = vm.createContext({
     FARMS: [{ id: 'F1', name: '가상1', cows: [cow(A)], techs: ['<나>'] }, { id: 'F2', name: '<가상2>', cows: [cow(B)] }, { id: 'F3', name: '새 농가', cows: [] }],
     LS: { get: (k, d) => store[k] ?? d }, localStorage: { getItem: (k) => JSON.stringify(store[k] ?? null) },
     LATER: new Map(), BYTAG: new Map(), CALV: {}, openGens: new Set(), today: () => day, localDay: (s) => s.slice(0, 10),
-    sameGroup: (a, b) => a === b, farmCowInseminations: () => [], otherServices: () => new Map(), judgesOther: () => true,
+    sameGroup: (a, b) => a === b, farmCowInseminations: () => [], otherServices: () => new Map(other ? [[A, { d: other }]] : []),
     recordFarm: () => null, editPedigree: () => ({}), inbFor: () => null, cowChain: () => [], otherSvcBefore: () => undefined, respreadPays: (r) => r,
     crypto: { randomUUID: () => 'new' }, confirm: (t) => { asked.push(t); return confirm(t); }, saveAll: (v) => { store.records = v; return true; },
   });
   vm.runInContext([cut('const validDay =', '\n};') + '\n};', cut('const validExt =', 'const extDay ='), cut('function refreshLater(', '\n'),
-    ...['esc', 'allRecs', 'records', 'cowTag', 'isNoTag', 'ymd', 'kpnName', 'kpnMark', 'dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'PRESUMED_PREG_DAYS', 'PREG_FROM', 'PLABEL',
+    ...['esc', 'allRecs', 'records', 'cowTag', 'isNoTag', 'ymd', 'kpnName', 'kpnMark', 'dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'PRESUMED_PREG_DAYS', 'BREED_WAIT_DAY', 'PREG_FROM', 'PLABEL',
       'calvDay', 'heatStart', 'heatEnd', 'calvedLater', 'pstate', 'extDay', 'extPregMap', 'EARLY_PREG_DAY', 'earlyPregWarning', 'editLockedMsg', 'editKeysLocked', 'markRecordDeleted', 'depDupText'].map(decl),
-    ...['extPregRead', 'calvingOf', 'currentExt', 'extEffective', 'heatPreg', 'heatFirst', 'presumedCalved', 'nextCowRound', 'cowRounds', 'tagWarning', 'insemWarnings', 'pastCard', 'saveRecordEdit'].map(fn),
+    ...['extPregRead', 'calvingOf', 'currentExt', 'heatPreg', 'heatFirst', 'presumedCalved', 'nextCowRound', 'cowRounds', 'tagWarning', 'insemWarnings', 'pastCard', 'saveRecordEdit'].map(fn),
     'refreshLater(records()); this.api = { insemWarnings, tagWarning, earlyPregWarning, pastCard, saveRecordEdit, depDupText };'].join('\n'), ctx);
   const warn = (d, id) => [...ctx.api.insemWarnings(A, d, recs.filter((r) => r.tag === A), id)];
   return { ...ctx.api, warn, asked, store, openGens: ctx.openGens, farms: ctx.FARMS };
@@ -89,4 +89,19 @@ test('농가 목록의 최근 수정은 앱 기록과 하루 넘게 다를 때�
 test('두 농가에 걸린 이름은 중복 의심과 다르게 적는다', () => {
   const m = make();
   assert.match(m.depDupText({ farm: '확인필요(동명 2곳)', dup: true }), /두 농가에 있는 이름/); assert.equal(m.depDupText({ farm: '가상1', dup: true }), '중복 의심'); assert.equal(m.depDupText({ farm: '가상1' }), '');
+});
+test('지난 날짜로 넣어도 그날까지의 임신과 같은 날 타사 수정을 알린다', () => {
+  const ext = { x: { farmId: 'F1', tag: A, result: 'Y', svc: '2040-10-01', at: '2040-11-05T01:00:00Z' } };
+  const m = make({ recs: [rec('a', '2040-12-20')], ext });
+  assert.match(m.warn('2040-11-10')[0], /이미 임신.*40일 전/); assert.match(m.warn('2040-10-01')[0], /같은 날 다른 수정사/);
+  assert.match(make({ other: '2040-12-10' }).warn('2040-12-10')[0], /같은 날 다른 수정사/);
+  assert.match(make({ recs: [rec('a', '2040-12-20', { otherSvc: '2040-12-01' })] }).warn('2040-12-01')[0], /같은 날 다른 수정사/);
+  assert.deepEqual(make({ recs: [rec('a', '2040-08-01', { preg: 'Y' })], other: '2040-11-01' }).warn('2040-12-30'), []); // 뒤에 타사가 다시 수정
+});
+test('과거 기록 상태: 분만한 수정은 추정임신이 아니고, 연수정은 마지막 날 기준, 적어 둔 타사 수정일도 보인다', () => {
+  const show = (o, now) => { const m = make(o); return m.pastCard(A, o.recs, {}, m.farms[0], now); };
+  assert.doesNotMatch(show({ recs: [rec('a', '2040-02-01')], calvings: { [A]: '2040-11-12' } }), /추정임신|지남/);
+  const two = { recs: [rec('a', '2040-09-01'), rec('b', '2040-09-02')] }; // 120일·119일 전
+  assert.equal(show(two).match(/감정대기/g).length, 2); assert.match(show({ recs: [rec('a', '2040-02-01')] }), /분만예정 지남/);
+  assert.match(show({ recs: [rec('a', '2040-12-01', { otherSvc: '2040-10-20' })] }), /수정 2건[\s\S]*40\.10\.20[\s\S]*다른 수정사 수정/);
 });

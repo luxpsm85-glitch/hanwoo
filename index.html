@@ -2124,8 +2124,8 @@ function pastCard(tag, rows, cow, farm, day = today()) {
   const list = rows.filter((r) => validDay(r.date)).sort(compareCowRecords), calving = calvingOf(tag), rounds = cowRounds(new Map([[tag, { rows: list }]]));
   const near = (d) => list.some((r) => Math.abs(dayGap(r.date, d)) <= 1);
   const items = list.map((r, i) => {
-    const p = pstate(r), gap = i ? dayGap(r.date, list[i - 1].date) : 0;
-    const state = p === null ? (dayGap(day, r.date) < PRESUMED_PREG_DAYS ? '감정대기' : '추정임신') : PLABEL[p] || '';
+    const p = pstate(r), gap = i ? dayGap(r.date, list[i - 1].date) : 0, n = dayGap(day, heatEnd(r)); // 연수정은 마지막 날부터 센다
+    const state = p !== null ? PLABEL[p] || '' : calving > r.date ? '' : n < PRESUMED_PREG_DAYS ? '감정대기' : n < BREED_WAIT_DAY ? '추정임신' : '분만예정 지남'; // 뒤에 분만이 적혀 있으면 분만 줄이 답
     return { d: r.date, svc: true, head: [r.kpn ? kpnMark(esc(kpnName(r.kpn))) : '', `${rounds.get(r.id) || 1}회차`, state && `<b>${state}</b>`],
       sub: [gap > 0 ? `앞 수정 ${gap}일 뒤` : '', farm && !sameGroup(r.farmId, farm.id) ? esc(r.farm) : '', esc(String(r.memo || '').trim())] };
   });
@@ -2135,6 +2135,8 @@ function pastCard(tag, rows, cow, farm, day = today()) {
     const tech = Array.isArray(farm?.techs) && Number.isInteger(cow.lt) && cow.lt >= 0 ? String(farm.techs[cow.lt] ?? '') : '';
     items.push({ d: cow.ld, svc: true, head: ['농가 목록의 최근 수정'], sub: [tech && `수정사 ${esc(tech)}`] });
   }
+  // 우리 수정을 저장할 때 적어 둔 그 앞 타사 수정일. 목록의 최근 수정이 우리 것으로 바뀌어도 남는다
+  for (const d of new Set(list.map((r) => r.otherSvc))) if (validDay(d) && !near(d) && !items.some((x) => x.svc && Math.abs(dayGap(x.d, d)) <= 1)) items.push({ d, svc: true, head: ['다른 수정사 수정'], sub: [] });
   if (calving) items.push({ d: calving, head: ['<b>분만</b>'], sub: [] });
   if (!items.length) return '';
   items.sort((a, b) => b.d.localeCompare(a.d));
@@ -2640,11 +2642,14 @@ function tagWarning(tag, farmId) {
 function insemWarnings(tag, day, rows, id) {
   if (/0{9}$/.test(tag)) return [];
   const out = [], calving = calvingOf(tag), list = rows.filter((r) => r.id !== id && validDay(r.date) && r.date <= day).sort(compareCowRecords), last = list.at(-1);
+  // 수정일(day)까지의 것만 본다: 지난 날짜로 넣을 때 그 뒤 기록에 가려지지 않게
+  const exts = Object.values(extPregMap()).filter((x) => validExt(x) && x.tag === tag && extDay(x) <= day), e = currentExt(exts), other = otherServices().get(tag);
   if (last?.date === day) out.push('같은 날 수정 기록이 이미 있습니다');
+  else if (other?.d === day || exts.some((x) => x.svc === day) || rows.some((r) => r.id !== id && r.otherSvc === day)) out.push('같은 날 다른 수정사의 수정이 이미 있습니다');
   let svc = last && heatPreg(list, list.length - 1, calving) === 'Y' ? last.date : '';
-  const e = extEffective().get(tag); // 우리 기록보다 늦은 다른 수정사 수정·감정
-  if (e && e.d <= day && (!last || e.d > last.date)) svc = e.result === 'Y' && !e.calved ? e.d : '';
-  if (svc && !crossesCalving(svc, day, calving) && dayGap(day, svc) < CALVED_GAP_DAY) out.push(`이미 임신으로 적힌 소입니다 (${ymd(svc)} 기록, ${dayGap(day, svc)}일 전)`);
+  if (e && (!last || extDay(e) > last.date)) svc = e.result === 'Y' ? extDay(e) : '';
+  if (svc && [other?.d, ...rows.map((r) => r.otherSvc)].some((d) => d <= day && dayGap(d, svc) > 1)) svc = ''; // 그 뒤에 타사 수정이 있으면 임신이 아니었던 소
+  if (svc && calving !== svc && !crossesCalving(svc, day, calving) && dayGap(day, svc) < CALVED_GAP_DAY) out.push(`이미 임신으로 적힌 소입니다 (${ymd(svc)} 기록, ${dayGap(day, svc)}일 전)`);
   if (calving > day) out.push(`적어 둔 분만일(${ymd(calving)})보다 앞선 수정일입니다`);
   return out;
 }
@@ -3866,8 +3871,9 @@ function setExtSvc(id) {
 function setExtResult(id, result) {
   const e = extPregMap()[id];
   if (!validExt(e) || e.result === result || (result !== 'Y' && result !== 'N')) return;
+  const early = result === 'Y' && earlyPregWarning(e.svc, localDay(e.at)); // 결과만 바꾸고 감정한 날은 그대로다
   if (!confirm(`${extLabel(e.farmId, e.tag)}
-다른 수정사 감정을 ${PLABEL[e.result]} → ${PLABEL[result]}(으)로 바꿀까요?`)) return;
+다른 수정사 감정을 ${PLABEL[e.result]} → ${PLABEL[result]}(으)로 바꿀까요?${early ? `\n⚠ ${early}` : ''}`)) return;
   if (!extPregWrite((cur) => { if (JSON.stringify(cur[id]) !== JSON.stringify(e)) { toast('그 사이 바뀌었습니다. 다시 눌러 주세요'); return null; } cur[id] = { ...e, result }; return cur; })) return;
   toast(`${PLABEL[result]}(으)로 바꿈`);
   extPregSaved();
@@ -4174,7 +4180,7 @@ function finishCalving(remove = false) {
     error.textContent = from ? `해당 수정일(${from}) 다음 날부터 오늘 사이의 날짜를 입력하세요.` : '오늘까지의 올바른 날짜를 입력하세요.';
     return;
   }
-  if (!remove && from && dayGap(date, from) < EARLY_CALVING_DAY && !confirm(`수정(${ymd(from)}) ${dayGap(date, from)}일 만의 분만입니다. 보통은 285일쯤입니다.\n이대로 기록할까요?`)) return;
+  if (!remove && from && !(row.ext && !row.ext.svc) && dayGap(date, from) < EARLY_CALVING_DAY && !confirm(`수정(${ymd(from)}) ${dayGap(date, from)}일 만의 분만입니다. 보통은 285일쯤입니다.\n이대로 기록할까요?`)) return;
   const calvings = LS.get('calvings', {});
   const current = cowStatusRows(tab).find((r) => r.farm.id === farm.id && r.tag === tag);
   if (oldDate !== calvingOf(tag, calvings) || current?.lastDate !== lastDate || calvingInseminationDay(current) !== from) {
@@ -5219,7 +5225,7 @@ async function depCall(action, body = {}) {
     const res = await fetch(`${c.url}${sep}token=${encodeURIComponent(c.token)}&op=app`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: c.key, dev: depDev(), action, ...body }), signal: ctl.signal });
     const j = await res.json();
     if (!j.ok) throw new Error(j.error === 'key' ? '앱 전용 코드가 맞지 않습니다' : (j.error || '중계 오류'));
-    if (action === 'deposits' && (!(Number(j.ver) >= 5) || !Array.isArray(j.deposits))) throw new Error('입금 중계 프로그램이 옛 판이거나 주소가 다릅니다');
+    if (action === 'deposits' && (!(Number(j.ver) >= 5) || !Array.isArray(j.deposits))) throw Object.assign(new Error('입금 중계 프로그램이 옛 판이거나 주소가 다릅니다'), { tell: true });
     return j;
   } catch (e) { throw e.name === 'AbortError' ? new Error('시간 초과') : e; } finally { clearTimeout(t); }
 }
@@ -5306,7 +5312,7 @@ async function depRefresh(manual) {
   } catch (e) { error = e; }
   depBusy = false;
   if (autoN) { toast(`입금 자동 수금 ${autoN}건`); renderList(); sync(); }
-  if (error && manual) toast(`입금 목록을 못 받았습니다 (${error.message})`);
+  if (error && (manual || error.tell)) toast(`입금 목록을 못 받았습니다 (${error.message})`);
   else if (manual && !autoN) toast(depList.length ? `확인할 입금 ${depList.length}건` : '새 입금이 없습니다');
   renderUnpaid(); // 안에서 입금 확인 목록도 다시 그림
 }
