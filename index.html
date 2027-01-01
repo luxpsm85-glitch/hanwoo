@@ -3279,7 +3279,7 @@ function farmScore(q, name) {
   return 0;
 }
 // 함께 찾을 이름(배우자 등). 시트 농가 목록의 등급 칸에 실려 온다(코어 tools/upload_to_sheet.mjs). 농장주 이름은 한우AI 대조에 쓰여 바꾸지 않는다
-const farmAka = (id) => { const v = farmById(id)?.grade?.aka; return Array.isArray(v) ? v.filter((n) => typeof n === 'string' && n) : []; };
+const farmAka = (id) => { const v = farmById(id)?.grade?.aka; return Array.isArray(v) ? v.filter((n) => typeof n === 'string' && n.trim()) : []; };
 const akaFarms = (name) => FARMS.filter((f) => farmAka(f.id).some((n) => farmNameKey(n) === farmNameKey(name))); // 이 이름이 이미 있는 농가의 다른 이름인지 (새 농가로 또 만들지 않게)
 // 농가명·농장주·함께 찾을 이름으로 찾고 점수 순 정렬 (입력·미수·감정대기 공통)
 function rankFarms(q, items) {
@@ -7224,7 +7224,7 @@ function renderCalfCust(data) {
     return;
   }
   calfCustId = '';
-  const q = farmNameKey($('calfSearch').value), shown = groups.filter((x) => !q || [x.name, x.owner, ...x.list.flatMap((s) => { const f = farmById(s.farm); return f ? [f.name, f.owner, ...farmAka(f.id)] : []; })].some((n) => farmNameKey(n).includes(q)));
+  const q = farmNameKey($('calfSearch').value), shown = groups.filter((x) => !q || [x.name, x.owner, ...farmAka(x.id), ...x.list.flatMap((s) => { const f = farmById(s.farm); return f ? [f.name, f.owner, ...farmAka(f.id)] : []; })].some((n) => farmNameKey(n).includes(q)));
   $('calfSummary').innerHTML = groups.length ? `<p class="mut">${groups.length}농가 · ${groups.reduce((a, x) => a + x.list.length, 0)}두 (최근 경매 순)</p>` : '<p class="card mut">아직 받은 거래농가 판매 자료가 없습니다.</p>';
   $('calfList').innerHTML = shown.map((x) => `<button type="button" class="calf-farm" data-calf-cust="${esc(x.id)}"><span class="calf-row"><strong>${esc(calfFarmTitle(x))}</strong><span>평균 ${calfWon(x.avg)}</span></span>
     <span class="calf-row mut"><span>${x.list.length}두 · 최근 ${monthDay(x.list[0].day)}</span>${x.gap === null ? '' : x.gap === 0 ? '<span>시세와 비슷</span>' : `<span class="${x.gap > 0 ? 'calf-up' : 'calf-down'}">${x.gap > 0 ? '▲' : '▼'} 시세보다 평균 ${Math.abs(x.gap).toLocaleString('ko-KR')}만</span>`}</span></button>`).join('') || (groups.length ? '<p class="card mut">찾는 농가가 없습니다.</p>' : '');
