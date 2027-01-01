@@ -2123,13 +2123,15 @@ function pastCard(tag, rows, cow, farm, day = today()) {
   if (/0{9}$/.test(tag)) return ''; // 번호 없이 적은 옛 기록은 여러 소가 섞인다
   const list = rows.filter((r) => validDay(r.date)).sort(compareCowRecords), calving = calvingOf(tag), rounds = cowRounds(new Map([[tag, { rows: list }]]));
   const near = (d) => list.some((r) => Math.abs(dayGap(r.date, d)) <= 1);
+  const all = Object.values(extPregMap()).filter((e) => validExt(e) && e.tag === tag);
+  const exts = all.filter((e) => !e.svc || currentExt(all.filter((x) => x.svc === e.svc)) === e); // 같은 타사 수정을 두 번 감정했으면 나중 것만
+  const later = [...all.map(extDay), ...list.map((r) => r.otherSvc), cow?.ld].filter((d) => validDay(d) && !near(d)); // 다른 수정사의 수정·감정일
   const items = list.map((r, i) => {
     const p = pstate(r), gap = i ? dayGap(r.date, list[i - 1].date) : 0, n = dayGap(day, heatEnd(r)); // 연수정은 마지막 날부터 센다
-    const state = p !== null ? PLABEL[p] || '' : calving > r.date ? '' : n < PRESUMED_PREG_DAYS ? '감정대기' : n < BREED_WAIT_DAY ? '추정임신' : '분만예정 지남'; // 뒤에 분만이 적혀 있으면 분만 줄이 답
+    const state = p !== null ? PLABEL[p] || '' : calving > r.date || later.some((d) => d > r.date) ? '' : n < PRESUMED_PREG_DAYS ? '감정대기' : n < BREED_WAIT_DAY ? '추정임신' : '분만예정 지남'; // 뒤에 분만이나 타사 수정·감정이 있으면 그 줄이 답
     return { d: r.date, svc: true, head: [r.kpn ? kpnMark(esc(kpnName(r.kpn))) : '', `${rounds.get(r.id) || 1}회차`, state && `<b>${state}</b>`],
       sub: [gap > 0 ? `앞 수정 ${gap}일 뒤` : '', farm && !sameGroup(r.farmId, farm.id) ? esc(r.farm) : '', esc(String(r.memo || '').trim())] };
   });
-  const exts = Object.values(extPregMap()).filter((e) => validExt(e) && e.tag === tag);
   for (const e of exts) items.push({ d: extDay(e), svc: !!e.svc, head: ['다른 수정사', `<b>${PLABEL[e.result]}</b>`], sub: [e.svc ? '' : '수정일 모름 · 감정한 날', esc(String(e.memo || '').trim())] });
   if (validDay(cow?.ld) && !near(cow.ld) && !exts.some((e) => e.svc && Math.abs(dayGap(e.svc, cow.ld)) <= 1)) {
     const tech = Array.isArray(farm?.techs) && Number.isInteger(cow.lt) && cow.lt >= 0 ? String(farm.techs[cow.lt] ?? '') : '';
@@ -5309,7 +5311,7 @@ async function depRefresh(manual) {
       keep.push(d);
     }
     depList = keep.map((d) => { const old = depList.find((x) => x.key === d.key); return old ? { ...d, farmId: old.farmId, sel: old.sel } : d; });
-  } catch (e) { error = e; }
+  } catch (e) { error = e; if (e.tell) depList = []; } // 다른 중계로 바뀐 것일 수 있어 앞에서 받은 입금을 남겨 두지 않는다
   depBusy = false;
   if (autoN) { toast(`입금 자동 수금 ${autoN}건`); renderList(); sync(); }
   if (error && (manual || error.tell)) toast(`입금 목록을 못 받았습니다 (${error.message})`);

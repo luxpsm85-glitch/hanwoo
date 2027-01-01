@@ -105,3 +105,8 @@ test('과거 기록 상태: 분만한 수정은 추정임신이 아니고, 연�
   assert.equal(show(two).match(/감정대기/g).length, 2); assert.match(show({ recs: [rec('a', '2040-02-01')] }), /분만예정 지남/);
   assert.match(show({ recs: [rec('a', '2040-12-01', { otherSvc: '2040-10-20' })] }), /수정 2건[\s\S]*40\.10\.20[\s\S]*다른 수정사 수정/);
 });
+test('뒤에 타사 감정이 있으면 앞 수정은 상태를 비우고, 같은 타사 수정의 감정 두 번은 한 건이다', () => {
+  const e = (result, at) => ({ farmId: 'F1', tag: A, result, svc: '2040-10-01', at: at + 'T01:00:00Z' });
+  const recs = [rec('a', '2040-07-01')], m = make({ recs, ext: { x: e('Y', '2040-11-01'), y: e('N', '2040-11-20') } }), h = m.pastCard(A, recs, {}, m.farms[0]);
+  assert.doesNotMatch(h, /추정임신|<b>임신/); assert.match(h, /수정 2건/); assert.match(h, /<b>공태/);
+});
