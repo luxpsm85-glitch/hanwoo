@@ -27,7 +27,7 @@ const source = [
   ...['isNoTag', 'tagWithFour', 'cowTag', 'esc', 'fl', 'dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'otherSvcBefore', 'shiftDay',
     'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'SEMEN_FEE', 'farmAskOf', 'semenFee', 'extraOf', 'semenDue', 'owe', 'depOrder', 'isHerdPregPending',
     'depUnpaid', 'depTrusted', 'farmCowKey', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'canFirst', 'farmInputBusy'].map(decl),
-  ...['cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'respJudge', 'priceOptions', 'holdState', 'refreshBatchCows',
+  ...['cowHistoryIndex', 'cowRounds', 'cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'respJudge', 'priceOptions', 'holdState', 'refreshBatchCows',
     'activeDraftFarmFields', 'restoreDraftFarm', 'restoreDraftPrice', 'restorePendingDraft', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'presumedCalved', 'heatPreg', 'heatFirst', 'presumedPrev', 'nextCowRound',
     'supersededCows', 'farmTierOf', 'pregListOf', 'pregText', 'pregSearchPool', 'cowStatusGroups',
     'farmCowPool', 'saveExtPreg', 'extLabel', 'markReplacedFarms', 'copyLocalFarmCows',
@@ -63,7 +63,7 @@ function setup(data = {}, farms = [
     localStorage: ls, LS, brokenKeys: new Set(), pendingDraft: null, restoring: false, farmRosterPreview: null, farmGroupTarget: null, sheetListsFresh: true, curTab: 'input',
     AUTO_FARM_KM: 0.3, setSheetOpen: noop, renderTab: noop,
     day, inputAmpm: '01', pos: null, RESP_FEE: 100000, OWN_TECH_NAME: '수정사 A',
-    farmCowInseminationsCache: undefined,
+    farmCowInseminationsCache: undefined, cowHistoryCache: undefined,
     $: (id) => {
       if (!dom.has(id)) dom.set(id, { value: id === 'date' ? day : '', addEventListener: (_, cb) => handlers.set(id, cb), focus: noop, classList: { contains: () => false, toggle: noop } });
       return dom.get(id);
@@ -81,7 +81,7 @@ function setup(data = {}, farms = [
     initDate: () => false, batchFeeLimit: () => false, saveDraft: () => true, cardPriceLabel: () => '',
     toast: (s) => messages.push(s), confirm: () => true, askInSheet: (run) => run((t) => ctx.confirm(t)), inbFor: () => null, cowChain: () => [],
     saveRecords: (rs) => LS.set('records', rs), saveMyFarm: noop,
-    invalidateCowHistory: () => { ctx.farmCowInseminationsCache = undefined; },
+    invalidateCowHistory: () => { ctx.farmCowInseminationsCache = ctx.cowHistoryCache = undefined; },
     selectFarm: (f) => { ctx.st.farm = f; },
     pickFarm: (f) => { ctx.st.farm = ctx.runInputFarm(f); return true; },
     pickCow: (c) => { ctx.st.batch.push(c); },

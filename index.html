@@ -610,6 +610,7 @@
   .ask-sum { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
   .ask-sum .badge { padding:6px 11px; border-radius:10px; font-size:15px; }
   .ask-rows { max-height:42vh; max-height:42dvh; margin:0; padding:4px 14px; overflow-y:auto; overscroll-behavior:contain; border-radius:16px; background:var(--fill); }
+  #saveAskRows .ask-warn { padding-top:0; border-top:0; color:var(--warn); font-weight:700; }
   .ask-rows p { margin:0; padding:10px 0; font-size:15px; line-height:1.45; overflow-wrap:anywhere; }
   .ask-rows p + p { border-top:1px solid #dde4df; }
   .ask-rows b { display:block; font-size:17px; }
@@ -1260,7 +1261,7 @@ const won = (n) => (Number(n) || 0).toLocaleString('ko-KR');
 const RESP_FEE = 100000; // 책임수정: 임신 확인 1두당
 const HIST_VER = 1; // 과거 기록 파일 버전 (history.json을 새로 만들면 올림)
 const AUTO_FARM_KM = 0.3; // 이 거리 안의 가장 가까운 농가를 자동 선택
-const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v72'; // 바뀌면 잠시 뒤 백업
+const BK_KEYS = ['schedule', 'farmGeo', 'farmPrice', 'farmSemen', 'farmKpn', 'respFarms', 'respFees', 'respStart', 'respSetAt', 'records', 'lastSync', 'calvings', 'farmTier', 'extPreg', 'absence', 'farmGroups', 'excludedFarms', 'noTagFix', 'farmAsk'], APP_VER = 'insem-v73'; // 바뀌면 잠시 뒤 백업
 let bkTimer = null;
 const brokenKeys = new Set(), storageWarnings = new Set();
 const storageFailure = '휴대폰 저장 실패: 저장 안 됨. 설정에서 저장 사용량을 확인하세요';
@@ -2116,6 +2117,31 @@ function calfCard(tag) {
   return `<details class="gen-card" data-gen="${esc(key)}"${openGens.has(key) ? ' open' : ''}><summary><span class="gen-label">송아지값</span>${own ? `<b>${own.avg}</b><span class="gen-top t${calfTier(own.avg)}">${calfWord(own.avg)}</span>` : `<b>${man(list[0].price)}</b><span class="gen-top t3">비교 없음</span>`}<span class="gen-label">${list.length}두</span></summary>
     <div class="calf-sales">${rows}${versus}</div><div class="gen-note">100 = 같은 장날·성별·월령 낙찰 중앙값. 체중은 빠져 있음${own && own.n < 3 ? `. 비교한 송아지가 아직 ${own.n}두라 참고만` : ''}</div></details>`;
 }
+// 과거 기록 카드 (대표 지시 2027-01-01): 입력 탭에서 이 소의 수정·감정·분만을 최근 것부터. 처음엔 접혀 있고 누르면 펼친다
+// 앱 기록 + 다른 수정사 감정 + 농가 목록의 최근 수정 + 적어 둔 분만일. 같은 발정(하루 차이)은 앱 기록만 보인다
+function pastCard(tag, rows, cow, farm, day = today()) {
+  if (/0{9}$/.test(tag)) return ''; // 번호 없이 적은 옛 기록은 여러 소가 섞인다
+  const list = rows.filter((r) => validDay(r.date)).sort(compareCowRecords), calving = calvingOf(tag), rounds = cowRounds(new Map([[tag, { rows: list }]]));
+  const near = (d) => list.some((r) => Math.abs(dayGap(r.date, d)) <= 1);
+  const items = list.map((r, i) => {
+    const p = pstate(r), gap = i ? dayGap(r.date, list[i - 1].date) : 0;
+    const state = p === null ? (dayGap(day, r.date) < PRESUMED_PREG_DAYS ? '감정대기' : '추정임신') : PLABEL[p] || '';
+    return { d: r.date, svc: true, head: [r.kpn ? kpnMark(esc(kpnName(r.kpn))) : '', `${rounds.get(r.id) || 1}회차`, state && `<b>${state}</b>`],
+      sub: [gap > 0 ? `앞 수정 ${gap}일 뒤` : '', farm && !sameGroup(r.farmId, farm.id) ? esc(r.farm) : '', esc(String(r.memo || '').trim())] };
+  });
+  const exts = Object.values(extPregMap()).filter((e) => validExt(e) && e.tag === tag);
+  for (const e of exts) items.push({ d: extDay(e), svc: !!e.svc, head: ['다른 수정사', `<b>${PLABEL[e.result]}</b>`], sub: [e.svc ? '' : '수정일 모름 · 감정한 날', esc(String(e.memo || '').trim())] });
+  if (validDay(cow?.ld) && !near(cow.ld) && !exts.some((e) => e.svc && Math.abs(dayGap(e.svc, cow.ld)) <= 1)) {
+    const tech = Array.isArray(farm?.techs) && Number.isInteger(cow.lt) && cow.lt >= 0 ? String(farm.techs[cow.lt] ?? '') : '';
+    items.push({ d: cow.ld, svc: true, head: ['농가 목록의 최근 수정'], sub: [tech && `수정사 ${esc(tech)}`] });
+  }
+  if (calving) items.push({ d: calving, head: ['<b>분만</b>'], sub: [] });
+  if (!items.length) return '';
+  items.sort((a, b) => b.d.localeCompare(a.d));
+  const key = 'past:' + tag, n = items.filter((x) => x.svc).length, join = (v) => v.filter(Boolean).join(' · ');
+  return `<details class="gen-card" data-gen="${esc(key)}"${openGens.has(key) ? ' open' : ''}><summary><span class="gen-label">과거 기록</span><b>${n ? `수정 ${n}건` : `${items.length}건`}</b><span class="gen-label">최근 ${esc(ymd(items[0].d))}</span></summary>
+    <div class="calf-sales">${items.map((x) => `<div><div class="calf-row"><b>${esc(ymd(x.d))}</b> <span>${join(x.head)}</span></div>${join(x.sub) ? `<div class="mut">${join(x.sub)}</div>` : ''}</div>`).join('')}</div></details>`;
+}
 let calfDamBusy = false;
 async function refreshCalfDams() {
   const url = LS.get('sheetUrl', ''), old = LS.get('calfDams', null), mine = old && url && old.url === url ? old : null;
@@ -2601,6 +2627,28 @@ function commitCardSave({ readHolds, addHolds, writeHolds, writeRecords }) {
   }
   return { ok: true };
 }
+// 저장 전 경고 (2027-01-01): 막지 않고 확인 창에 한 줄로 알린다. 유산 뒤 재수정·조산처럼 실제로 있는 일이 있다
+const EARLY_PREG_DAY = 25, EARLY_CALVING_DAY = 260; // 수정 뒤 이 날수보다 이른 임신 감정·분만은 되묻는다
+function tagWarning(tag, farmId) {
+  if (isNoTag(tag)) return '';
+  const has = (f) => f.cows.some((c) => cowTag(c) === tag), mine = FARMS.filter((f) => sameGroup(f.id, farmId));
+  if (mine.some(has)) return '';
+  const other = FARMS.find((f) => !mine.includes(f) && has(f));
+  return other ? `다른 농가(${other.name}) 목록에 있는 번호입니다` : mine.some((f) => f.cows.length) ? '이 농가 소 목록에 없는 번호입니다' : '';
+}
+// id: 지금 저장하거나 고치는 기록 (스스로와 견주지 않게)
+function insemWarnings(tag, day, rows, id) {
+  if (/0{9}$/.test(tag)) return [];
+  const out = [], calving = calvingOf(tag), list = rows.filter((r) => r.id !== id && validDay(r.date) && r.date <= day).sort(compareCowRecords), last = list.at(-1);
+  if (last?.date === day) out.push('같은 날 수정 기록이 이미 있습니다');
+  let svc = last && heatPreg(list, list.length - 1, calving) === 'Y' ? last.date : '';
+  const e = extEffective().get(tag); // 우리 기록보다 늦은 다른 수정사 수정·감정
+  if (e && e.d <= day && (!last || e.d > last.date)) svc = e.result === 'Y' && !e.calved ? e.d : '';
+  if (svc && !crossesCalving(svc, day, calving) && dayGap(day, svc) < CALVED_GAP_DAY) out.push(`이미 임신으로 적힌 소입니다 (${ymd(svc)} 기록, ${dayGap(day, svc)}일 전)`);
+  if (calving > day) out.push(`적어 둔 분만일(${ymd(calving)})보다 앞선 수정일입니다`);
+  return out;
+}
+const earlyPregWarning = (svc, day = today()) => (svc && dayGap(day, svc) < EARLY_PREG_DAY ? `수정 ${dayGap(day, svc)}일째입니다. 임신 감정이 너무 이르지 않은지 확인하세요` : '');
 // 저장 전 확인 창 글. lastOf(tag)=대상 기록, fmt(c)=개체번호 글, extraOf(c)={same,note}
 function saveSummary(batch, lastOf, fmt, extraOf = () => ({})) {
   const n = cardCounts(batch);
@@ -2611,7 +2659,7 @@ function saveSummary(batch, lastOf, fmt, extraOf = () => ({})) {
     const what = a === 'ins' ? `수정 ${c.kpn}${c.semenBy === 'farm' ? ' (농가 정액)' : ''}${x.price ? ` · ${x.price}` : ''}`
       : a === 'preg' || a === 'open' ? (x.same ? `${label} (변경 없음)` : `${label}${was && was !== label ? ` (기존 ${was}→${label})` : ''}${x.note ? ` · ${x.note}` : ''}`)
       : a === 'hold' ? `보류: ${cardMemoText(c).trim()}` : '결과 없음';
-    return `${i + 1}. ${fmt(c)} — ${what}`;
+    return [`${i + 1}. ${fmt(c)} — ${what}`, ...(x.warn || []).filter(Boolean).map((w) => `⚠ ${w}`)].join('\n');
   });
   return { counts: n, head, lines, text: `${head}\n\n${lines.join('\n')}` };
 }
@@ -2727,7 +2775,7 @@ function checkDup() {
           </div>`}
         </div>
       </div>
-      ${genomeCard(cowTag(c))}${calfCard(cowTag(c))}
+      ${pastCard(cowTag(c), history?.rows || [], c, farmById(cardFarmId(c, st.farm.id)) || st.farm)}${genomeCard(cowTag(c))}${calfCard(cowTag(c))}
       ${isIns ? `<div class="batch-inb" style="color:${inbTone(c.kpn, cowChain(c))}"><button type="button" class="ped-btn" data-ped="${esc(i)}" aria-expanded="${openPeds.has(c)}" aria-label="근친 혈통 ${esc(pedNames(cowChain(c)))}">근친 <span data-cells>${pedCells(cowChain(c))}</span></button> <span data-inb>${esc(batchInb(c))}</span><div class="ped-names" data-ped-names${openPeds.has(c) ? '' : ' hidden'}>${esc(pedNames(cowChain(c)))}</div></div>` : ''}
       ${lastInsem ? `<div class="cow-history cow-last-insem">${lastInsem}</div>` : ''}
       ${guess ? `<div class="calved-guess"><span>앞 수정 ${esc(dayGap(d, guess.date))}일 전 · 분만으로 봄</span><button type="button" class="x" data-was-open="${esc(guess.id)}">공태였음</button></div>` : ''}
@@ -3595,7 +3643,8 @@ function setPreg(id, v) {
   const later = otherServices().get(r.tag); // 더 늦은 타사 수정. 그 뒤 감정·분만이 있어 화면 상태에서 빠졌어도 청구 전에는 확인한다
   const awayNote = v && later ? `\n※ 다른 수정사 수정(${later.d})이 더 뒤에 있습니다. 우리 수정(${r.date})의 감정으로 기록합니다.` : '';
   if (v === 'Y' && later && !sameGroup(later.farmId, r.farmId)) { toast('다른 농가에 더 늦은 타사 수정이 있는 소라 이 기록을 임신으로 바꾸지 않습니다'); return false; }
-  if (!confirm(`${tag}\n${label}할까요?${payNote}${sibNote}${othersNote}${awayNote}`)) return;
+  const early = v === 'Y' && earlyPregWarning(heatEnd(r));
+  if (!confirm(`${tag}\n${label}할까요?${early ? `\n⚠ ${early}` : ''}${payNote}${sibNote}${othersNote}${awayNote}`)) return;
   if (v && away && !away.tech) { toast('다른 수정사 감정이 더 최근인 소입니다. 감정대기 검색에서 확인하세요'); return; } // 우리 옛 수정에 감정·책임수정 청구가 붙지 않게
   const all = records();
   refreshLater(all);
@@ -3793,6 +3842,8 @@ function saveExtPreg(farmId, tag, result, guess) {
   const label = extLabel(farmId, tag);
   const svc = askSvcDay(`${label}\n다른 수정사 수정 소 · ${result === 'Y' ? '임신' : '공태'}으로 기록합니다 (청구 없음)`, guess, tag); // 공태도 수정일을 받아 앱 기록과 순서를 맞춤
   if (svc === null) return false;
+  const early = result === 'Y' && earlyPregWarning(svc);
+  if (early && !confirm(`${label}\n⚠ ${early}\n이대로 기록할까요?`)) return false;
   const f = FARMS.find((x) => x.id === farmId);
   const rec = f ? null : records().find((r) => r.farmId === farmId); // 농가 목록을 아직 못 읽었으면 기록의 농가명
   const id = 'x-' + (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -4123,6 +4174,7 @@ function finishCalving(remove = false) {
     error.textContent = from ? `해당 수정일(${from}) 다음 날부터 오늘 사이의 날짜를 입력하세요.` : '오늘까지의 올바른 날짜를 입력하세요.';
     return;
   }
+  if (!remove && from && dayGap(date, from) < EARLY_CALVING_DAY && !confirm(`수정(${ymd(from)}) ${dayGap(date, from)}일 만의 분만입니다. 보통은 285일쯤입니다.\n이대로 기록할까요?`)) return;
   const calvings = LS.get('calvings', {});
   const current = cowStatusRows(tab).find((r) => r.farm.id === farm.id && r.tag === tag);
   if (oldDate !== calvingOf(tag, calvings) || current?.lastDate !== lastDate || calvingInseminationDay(current) !== from) {
@@ -5167,6 +5219,7 @@ async function depCall(action, body = {}) {
     const res = await fetch(`${c.url}${sep}token=${encodeURIComponent(c.token)}&op=app`, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: c.key, dev: depDev(), action, ...body }), signal: ctl.signal });
     const j = await res.json();
     if (!j.ok) throw new Error(j.error === 'key' ? '앱 전용 코드가 맞지 않습니다' : (j.error || '중계 오류'));
+    if (action === 'deposits' && (!(Number(j.ver) >= 5) || !Array.isArray(j.deposits))) throw new Error('입금 중계 프로그램이 옛 판이거나 주소가 다릅니다');
     return j;
   } catch (e) { throw e.name === 'AbortError' ? new Error('시간 초과') : e; } finally { clearTimeout(t); }
 }
@@ -5265,6 +5318,8 @@ function depPlan(d) {
   const chosen = d.sel ? recs.filter((r) => d.sel.includes(r.id)) : recs;
   return { ids, farmId, recs, alloc: depAlloc(chosen, d.amount) };
 }
+// 중계는 두 농가에 걸린 이름도 dup으로 보낸다. 진짜 중복인지는 구분해 주지 않으므로 함께 보라고 적는다
+const depDupText = (d) => (/^확인필요/.test(d.farm || '') ? '두 농가에 있는 이름 · 같은 입금이 또 있는지도 확인' : d.dup ? '중복 의심' : '');
 function depCard(d) {
   const p = depPlan(d), fr = p.recs[0];
   const group = groupFarm(fr?.farmId ?? p.farmId, fr?.farm || farmById(p.farmId)?.name || d.farm || '', fr ? ownerOf(fr.farmId, fr.owner) : '');
@@ -5276,7 +5331,7 @@ function depCard(d) {
   const warn = near.length ? `<div style="color:var(--warn);font-weight:700;margin-top:6px">이 무렵 이미 누른 수금 ${esc(won(near.reduce((a, x) => a + x.nominal, 0)))}원(${esc(near.map((x) => mdOf(x.day)).filter((x, i, a) => a.indexOf(x) === i).join(', '))})이 있습니다. 겹치는지 먼저 보세요.</div>` : '';
   const k = esc(d.key);
   return `<div class="card" data-dep="${k}">
-    <div class="frow"><div class="m"><div style="font-weight:700">${esc(d.payer)} · ${esc(won(d.amount))}원</div><div class="mut">${esc(depWhen(d))} 입금${d.dup ? ' · <b style="color:var(--warn)">중복 의심</b>' : ''}</div></div></div>
+    <div class="frow"><div class="m"><div style="font-weight:700">${esc(d.payer)} · ${esc(won(d.amount))}원</div><div class="mut">${esc(depWhen(d))} 입금${depDupText(d) ? ` · <b style="color:var(--warn)">${depDupText(d)}</b>` : ''}</div></div></div>
     <div style="margin-top:6px">${farmLabel}</div>${lines}${rest}${warn}${pick}
     <div class="wrap-row">
       ${p.alloc.items.length ? '<button class="btn1" data-dep-act="apply">이 소들 수금 처리</button>' : ''}
@@ -6357,14 +6412,19 @@ function saveBatch(ask) {
   // 팝업 확인은 여기 한 번 (개체별 결과 목록)
   const planned = new Map(plan0.items.map((x) => [x.tag, x]));
   const extTags = new Map(plan0.exts.map((x) => [x.tag, x]));
+  refreshLater(recs0);
+  const pastIndex = cowHistoryIndex();
   const sum = saveSummary(st.batch, (tag) => planned.get(tag)?.rec, (c) => fmtTag(c.mid, c.nine), (c) => {
-    const x = planned.get(cowTag(c)), ext = extTags.get(cowTag(c));
-    if (ext) return { note: `다른 수정사 수정 ${ext.other.d} · 청구 없음` };
-    if (!x) return cardAct(c) === 'ins' ? { price: cardPriceLabel(c, recs0) || `단가 ${won(price)}원` } : {};
+    const tag = cowTag(c), x = planned.get(tag), ext = extTags.get(tag);
+    if (ext) return { note: `다른 수정사 수정 ${ext.other.d} · 청구 없음`, warn: [ext.want === 'Y' && earlyPregWarning(ext.other.d)] };
+    if (!x) {
+      const warn = [tagWarning(tag, cardFarmId(c, st.farm.id))];
+      return cardAct(c) === 'ins' ? { price: cardPriceLabel(c, recs0) || `단가 ${won(price)}원`, warn: [...insemWarnings(tag, d, pastIndex.get(tag)?.rows || [], 'r-' + c.cid), ...warn] } : { warn };
+    }
     const oldR = x.rec.resp && !isNewR(x.rec);
     const bill = x.want === 'Y' && oldR ? ` · 책임수정 청구 ${won(RESP_FEE)}원` : x.want === 'N' && oldR && x.rec.preg === 'Y' ? ' · 책임수정 청구 0원으로' : '';
     const paidNote = !x.same && pregLocked(x.rec) ? ` · 받은 돈 ${won(x.rec.received || 0)}원${x.rec.discount ? `·할인 ${won(x.rec.discount)}원` : ''} 그대로` : '';
-    return { same: x.same, note: `수정일 ${x.rec.date}${bill}${paidNote}` };
+    return { same: x.same, note: `수정일 ${x.rec.date}${bill}${paidNote}`, warn: [x.want === 'Y' && !x.same && earlyPregWarning(heatEnd(x.rec))] };
   });
   const dayNote = saveDayNote(d, today());
   // 글에 다 나오지 않는 것(감정이 들어갈 기록, 정액 제공, 메모, 오전/오후)도 확인한 그대로인지 보려고 함께 넘긴다
@@ -6579,10 +6639,10 @@ function saveRecordEdit(id, { tag, kpn, semenBy, memo }) {
     if (editKeysLocked(r)) return editLockedMsg;
     if (!/^\d{12}$/.test(tag)) return '개체번호는 숫자 12자리로 입력하세요';
     if (!kpn.trim()) return '정액을 선택하세요';
-    if (tag !== r.tag && all.some((x) => !x.deleted && x.id !== id && x.date === r.date
-      && (x.farmId && r.farmId ? currentFarmId(x.farmId) === currentFarmId(r.farmId) : x.farm === r.farm) && x.tag === tag)
-      && !confirm('같은 날 같은 농가에 이 개체의 기록이 있습니다. 계속할까요?')) return false;
-    if (!confirm('개체번호/정액을 바꾸면 옛 기록은 삭제로, 새 기록으로 다시 저장됩니다. 한우AI도 밤에 지우고 다시 등록합니다. 진행할까요?')) return false;
+    if (tag !== r.tag && /0{9}$/.test(tag)) return '0만 있는 번호는 쓸 수 없습니다';
+    const farmId = r.farmId ?? recordFarm(r)?.id;
+    const warn = tag === r.tag ? [] : [...insemWarnings(tag, r.date, all.filter((x) => !x.deleted && x.tag === tag), id), farmId == null ? '' : tagWarning(tag, farmId)].filter(Boolean);
+    if (!confirm(warn.map((w) => `⚠ ${w}\n`).join('') + '개체번호/정액을 바꾸면 옛 기록은 삭제로, 새 기록으로 다시 저장됩니다. 한우AI도 밤에 지우고 다시 등록합니다. 진행할까요?')) return false;
     const newId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const created = r.created || new Date().toISOString(); // 원래 입력 시각 유지 (책임수정 전환 자격 보존)
     const { cow, sireIn } = editPedigree(r, tag, recordFarm(r));
@@ -7816,6 +7876,7 @@ function showSaveAsk(run, text, key, notice = '') {
   const notes = rest.filter((x) => x.startsWith('※'));
   $('saveAskRows').replaceChildren(...rest.filter((x) => !x.startsWith('※')).map((x) => {
     const p = document.createElement('p'), i = x.indexOf(' — ');
+    if (x.startsWith('⚠')) { p.className = 'ask-warn'; p.textContent = x; return p; }
     if (i < 0) { p.textContent = x; return p; }
     const b = document.createElement('b');
     b.textContent = x.slice(0, i);
