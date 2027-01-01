@@ -26,7 +26,7 @@ const source = [
   between('const validExt =', 'const extDay ='),
   ...['isNoTag', 'tagWithFour', 'cowTag', 'esc', 'fl', 'dayGap', 'compareCowRecords', 'crossesCalving', 'CALVED_GAP_DAY', 'otherSvcBefore', 'shiftDay',
     'respFee', 'respStartOf', 'isNewR', 'billable', 'remainingDue', 'due', 'SEMEN_FEE', 'farmAskOf', 'semenFee', 'extraOf', 'semenDue', 'owe', 'depOrder', 'isHerdPregPending',
-    'depUnpaid', 'depTrusted', 'farmCowKey', 'extDay', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'CHO', 'chosung', 'farmAka', 'canFirst', 'farmInputBusy'].map(decl),
+    'depUnpaid', 'depTrusted', 'farmCowKey', 'extDay', 'isCho', 'allRecs', 'records', 'ownerOf', 'dist', 'validExcludedFarms', 'CHO', 'chosung', 'farmAka', 'akaFarms', 'canFirst', 'farmInputBusy'].map(decl),
   ...['cowHistoryIndex', 'cowRounds', 'currentExt', 'cardSaveProblem', 'learnFarmGeo', 'autoFarm', 'addNewFarmCows', 'respSuggest', 'respJudge', 'priceOptions', 'holdState', 'refreshBatchCows',
     'activeDraftFarmFields', 'restoreDraftFarm', 'restoreDraftPrice', 'restorePendingDraft', 'groupCowRecords', 'lastStintRows', 'farmCowInseminations', 'presumedCalved', 'heatPreg', 'heatFirst', 'presumedPrev', 'nextCowRound',
     'supersededCows', 'farmTierOf', 'pregListOf', 'pregText', 'pregSearchPool', 'cowStatusGroups',
@@ -586,5 +586,6 @@ test('신규(임시) 농가: 합칠 때 정식 목록에서 다른 농가에 있
 test('함께 찾을 이름으로도 농가가 나오고, 농가 이름·농장주는 그대로다', () => {
   const e = setup({}, [{ ...farm('a', '나나나', [], '나나나'), grade: { g: 'red', aka: ['홍길동', 3] } }, farm('b', 'B농장'), { ...farm('x', 'A-1'), grade: { aka: '깨진값' } }]);
   for (const q of ['홍길동', '길동', 'ㅎㄱㄷ']) assert.deepEqual(e.json(`inputFarmMatches('${q}').map(f=>[f.id,f.name,f.owner])`), [['a', '나나나', '나나나']]);
+  assert.deepEqual(e.json("[akaFarms('홍 길동').length, akaFarms('길동').length, akaFarms('나나나').length]"), [1, 0, 0]); // 온 이름이 맞을 때만 새 농가 단추를 감춘다
   assert.deepEqual(e.json("rankFarms('홍길동', [{id:'a',name:'나나나',owner:''}]).map(f=>f.id)"), ['a']); // 미수·감정대기처럼 이름만 있는 목록
 });
